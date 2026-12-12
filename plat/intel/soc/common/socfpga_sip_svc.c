@@ -1,7 +1,8 @@
+
 /*
  * Copyright (c) 2019-2025, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2019-2023, Intel Corporation. All rights reserved.
- * Copyright (c) 2024-2025, Altera Corporation. All rights reserved.
+ * Copyright (c) 2024-2026, Altera Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -13,9 +14,11 @@
 #include <lib/mmio.h>
 #include <tools_share/uuid.h>
 
+#include "lib/utils/alignment_utils.h"
 #include "socfpga_fcs.h"
 #include "socfpga_mailbox.h"
 #include "socfpga_plat_def.h"
+#include "socfpga_private.h"
 #include "socfpga_reset_manager.h"
 #include "socfpga_sip_svc.h"
 #include "socfpga_system_manager.h"
@@ -368,6 +371,21 @@ static int is_out_of_sec_range(uint64_t reg_addr)
 	return 0;
 #endif
 
+#if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
+	if (is_agilex5_A5F4() == true) {
+		switch (reg_addr) {
+		/* TSN stream control registers — only accessible on Agilex5 B0 */
+		case SOCFPGA_SYSMGR(TSN_TBU_STREAM_CTRL_REG_3_TSN0):
+		case SOCFPGA_SYSMGR(TSN_TBU_STREAM_CTRL_REG_3_TSN1):
+		case SOCFPGA_SYSMGR(TSN_TBU_STREAM_CTRL_REG_3_TSN2):
+			return 0;
+
+		default:
+			break;
+		}
+	}
+#endif
+
 #if PLATFORM_MODEL != PLAT_SOCFPGA_AGILEX5
 	switch (reg_addr) {
 	case(0xF8011100):	/* ECCCTRL1 */
@@ -393,7 +411,6 @@ static int is_out_of_sec_range(uint64_t reg_addr)
 	case(0xFA028038):	/* SMMU CB8_PRRR_MIR0 */
 	case(0xFA02803C):	/* SMMU CB8_PRRR_MIR1 */
 	case(0xFA028010):	/* SMMU_CB8)TCR2 */
-	case(0xFFD080A4):	/* SDM SMMU STREAM ID REG */
 	case(0xFA001820):	/* SMMU_CBA2R8 */
 	case(0xFA000074):	/* SMMU_STLBGSTATUS */
 	case(0xFA0287F4):	/* SMMU_CB8_TLBSTATUS */
@@ -791,7 +808,7 @@ void intel_smmu_hps_remapper_init(uint64_t *mem)
 int intel_smmu_hps_remapper_config(uint32_t remapper_bypass)
 {
 	/* Read out the JTAG-ID from boot scratch register */
-	if (is_agilex5_A5F0() || is_agilex5_A5F4()) {
+	if (!is_agilex5_SM7_A0()) {
 		if (remapper_bypass == 0x01) {
 			g_remapper_bypass = remapper_bypass;
 			mmio_write_32(SOCFPGA_SYSMGR(SDM_BE_ARADDR_REMAP), 0);
@@ -854,13 +871,15 @@ uint8_t sip_smc_ret_nbytes_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_arg
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mailbox_err 0%x, nbytes_ret %d\n",
 		__func__, resp->err_code, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -908,7 +927,7 @@ uint8_t sip_smc_cmd_cb_rsu_status(void *resp_desc, void *cmd_desc, uint64_t *ret
 	/* Config State */
 	ret_args[ret_args_len++] = resp->resp_data[4];
 	/* Version */
-	ret_args[ret_args_len++] = (GENMASK(16, 0) & resp->resp_data[5]);
+	ret_args[ret_args_len++] = resp->resp_data[5];
 	/* Failure Source */
 	ret_args[ret_args_len++] = ((GENMASK(32, 17) & resp->resp_data[5]) >> 16);
 	/* Error location */
@@ -1032,42 +1051,29 @@ static inline bool is_gen_mbox_cmd_allowed(uint32_t cmd)
 	bool is_cmd_allowed = false;
 
 	switch (cmd) {
-	case ALTERA_SIP_SMC_ASYNC_FCS_OPEN_CS_SESSION:
-	case ALTERA_SIP_SMC_ASYNC_FCS_CLOSE_CS_SESSION:
-	case ALTERA_SIP_SMC_ASYNC_FCS_IMPORT_CS_KEY:
-	case ALTERA_SIP_SMC_ASYNC_FCS_EXPORT_CS_KEY:
-	case ALTERA_SIP_SMC_ASYNC_FCS_REMOVE_CS_KEY:
-	case ALTERA_SIP_SMC_ASYNC_FCS_GET_CS_KEY_INFO:
-	case ALTERA_SIP_SMC_ASYNC_FCS_CREATE_CS_KEY:
-	case ALTERA_SIP_SMC_ASYNC_FCS_RANDOM_NUMBER_EXT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_GET_DIGEST_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_GET_DIGEST_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_GET_DIGEST_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_MAC_VERIFY_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_MAC_VERIFY_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_MAC_VERIFY_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_HASH_SIGN_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_HASH_SIGN_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIGN_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIGN_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIGN_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIGN_SMMU_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIGN_SMMU_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_HASH_SIG_VERIFY_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_HASH_SIG_VERIFY_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIG_VERIFY_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIG_VERIFY_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIG_VERIFY_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIG_VERIFY_SMMU_UPDATE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_SHA2_DATA_SIG_VERIFY_SMMU_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_GET_PUBKEY_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDSA_GET_PUBKEY_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDH_REQUEST_INIT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_ECDH_REQUEST_FINALIZE:
-	case ALTERA_SIP_SMC_ASYNC_FCS_HKDF_REQUEST:
-	case ALTERA_SIP_SMC_ASYNC_FCS_CRYPTION_EXT:
-	case ALTERA_SIP_SMC_ASYNC_FCS_CRYPTION:
-		/* These commands are not supported in the generic mailbox format. */
+	case MBOX_FCS_OPEN_CS_SESSION:
+	case MBOX_FCS_CLOSE_CS_SESSION:
+	case MBOX_FCS_IMPORT_CS_KEY:
+	case MBOX_FCS_EXPORT_CS_KEY:
+	case MBOX_FCS_REMOVE_CS_KEY:
+	case MBOX_FCS_GET_CS_KEY_INFO:
+	case MBOX_FCS_CREATE_CS_KEY:
+	case MBOX_FCS_GET_DIGEST_REQ:
+	case MBOX_FCS_MAC_VERIFY_REQ:
+	case MBOX_FCS_ECDSA_HASH_SIGN_REQ:
+	case MBOX_FCS_GET_PROVISION:
+	case MBOX_FCS_CNTR_SET_PREAUTH:
+	case MBOX_FCS_ENCRYPT_REQ:
+	case MBOX_FCS_DECRYPT_REQ:
+	case MBOX_FCS_RANDOM_GEN:
+	case MBOX_FCS_AES_CRYPT_REQ:
+	case MBOX_FCS_ECDSA_SHA2_DATA_SIGN_REQ:
+	case MBOX_FCS_ECDSA_HASH_SIG_VERIFY:
+	case MBOX_FCS_ECDSA_SHA2_DATA_SIGN_VERIFY:
+	case MBOX_FCS_ECDSA_GET_PUBKEY:
+	case MBOX_FCS_ECDH_REQUEST:
+	case MBOX_FCS_HKDF_REQUEST:
+		/* These mailbox commands are not supported in the generic mailbox format. */
 		break;
 
 	default:
@@ -1409,18 +1415,18 @@ static uintptr_t sip_smc_handler_v3(uint32_t smc_fid,
 
 	case ALTERA_SIP_SMC_ASYNC_GEN_MBOX_CMD:
 	{
-		/* Filter the required commands here. */
-		if (!is_gen_mbox_cmd_allowed(smc_fid)) {
-			status = INTEL_SIP_SMC_STATUS_REJECTED;
-			SMC_RET1(handle, status);
-		}
-
 		/* Collect all the args passed in, and send the mailbox command. */
 		uint32_t mbox_cmd = (uint32_t)x2;
 		uint32_t *cmd_payload_addr = NULL;
 		uint32_t cmd_payload_len = (uint32_t)x4 / MBOX_WORD_BYTE;
 		uint32_t *resp_payload_addr = NULL;
 		uint32_t resp_payload_len = (uint32_t)x6 / MBOX_WORD_BYTE;
+
+		/* Filter the required commands here. */
+		if (!is_gen_mbox_cmd_allowed(mbox_cmd)) {
+			status = INTEL_SIP_SMC_STATUS_REJECTED;
+			SMC_RET1(handle, status);
+		}
 
 		if ((cmd_payload_len > MBOX_GEN_CMD_MAX_WORDS) ||
 		    (resp_payload_len > MBOX_GEN_CMD_MAX_WORDS)) {

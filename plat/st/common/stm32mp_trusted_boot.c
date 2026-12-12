@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <limits.h>
 
+#include <arch_helpers.h>
 #include <common/debug.h>
 #include <common/tbbr/cot_def.h>
 #include <drivers/clk.h>
@@ -16,13 +17,12 @@
 #include <lib/fconf/fconf_dyn_cfg_getter.h>
 #include <lib/fconf/fconf_tbbr_getter.h>
 #include <lib/mmio.h>
+#include <lib/utils.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 #include <plat/common/platform.h>
 
 #include <boot_api.h>
 #include <platform_def.h>
-
-#define HEADER_AND_EXT_TOTAL_SIZE 512
 
 static uint8_t der_sha256_header[] = {0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60,
 	0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20};
@@ -97,8 +97,7 @@ static int get_rotpk_hash(void *cookie, uint8_t *hash, size_t len)
 	uint32_t pk_idx = 0U;
 	uint8_t calc_hash[BOOT_API_SHA256_DIGEST_SIZE_IN_BYTES];
 	uint8_t otp_hash[BOOT_API_SHA256_DIGEST_SIZE_IN_BYTES];
-	boot_api_image_header_t *hdr = (boot_api_image_header_t *)(SRAM3_BASE + SRAM3_SIZE -
-								   HEADER_AND_EXT_TOTAL_SIZE);
+	boot_api_image_header_t *hdr = (boot_api_image_header_t *)stm32_get_header_address();
 	boot_extension_header_t *ext_header = (boot_extension_header_t *)hdr->ext_header;
 	boot_ext_header_params_authentication_t *param;
 
@@ -192,18 +191,51 @@ int plat_set_nv_ctr(void *cookie, unsigned int nv_ctr)
 
 int plat_get_mbedtls_heap(void **heap_addr, size_t *heap_size)
 {
+	static void *heap_addr_static;
+	static size_t heap_size_static;
+	int err __maybe_unused;
+
 	assert(heap_addr != NULL);
 	assert(heap_size != NULL);
 
+	if (heap_addr_static == NULL) {
 #if STM32MP_USE_EXTERNAL_HEAP
-	/* Retrieve the already allocated heap's info from DTB */
-	*heap_addr = FCONF_GET_PROPERTY(tbbr, dyn_config, mbedtls_heap_addr);
-	*heap_size = FCONF_GET_PROPERTY(tbbr, dyn_config, mbedtls_heap_size);
+		/* Retrieve the already allocated heap's info from DTB, once */
+		heap_addr_static = FCONF_GET_PROPERTY(tbbr, dyn_config, mbedtls_heap_addr);
+		heap_size_static = FCONF_GET_PROPERTY(tbbr, dyn_config, mbedtls_heap_size);
 
-	/* We expect heap already statically mapped */
+		if (heap_addr_static == NULL) {
+			ERROR("Bad mbedtls heap address\n");
+			panic();
+		}
+
+		/* We expect heap already statically mapped */
+#else
+		err = get_mbedtls_heap_helper(&heap_addr_static, &heap_size_static);
+
+		if (err != 0) {
+			return err;
+		}
+#endif
+	}
+
+	*heap_addr = heap_addr_static;
+	*heap_size = heap_size_static;
 
 	return 0;
-#else
-	return get_mbedtls_heap_helper(heap_addr, heap_size);
+}
+
+void stm32mp_erase_mbedtls_heap(void)
+{
+	void *heap_addr;
+	size_t heap_size;
+
+	if ((plat_get_mbedtls_heap(&heap_addr, &heap_size) != 0) || (heap_size == 0U)) {
+		return;
+	}
+
+	zeromem(heap_addr, heap_size);
+#if STM32MP_USE_EXTERNAL_HEAP
+	flush_dcache_range((uintptr_t)heap_addr, heap_size);
 #endif
 }

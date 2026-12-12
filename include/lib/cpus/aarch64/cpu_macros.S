@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2014-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -42,6 +42,52 @@
 	.endm
 
 	/*
+	 * Helper to emit an entry in the e_handler_funcs array. If a handler is
+	 * registered then it will be defined as a symbol. Otherwise leave a
+	 * NULL hole. Do not emit anything if the #slots is fewer.
+	 */
+	.macro declare_e_handler_func _name:req, _slot:req, _slots:req
+	.if \_slot < \_slots
+		.ifdef \_name\()_e_handler_func_\_slot
+			.quad \_name\()_e_handler_func_\_slot
+		.else
+			.quad 0
+		.endif
+	.endif
+	.endm
+
+	/*
+	 * Declare the e_handlers array referenced by cpu_ops.
+	 *
+	 * _name: same as declare_cpu_ops_base
+	 *
+	 * _slots: number of spaces to allocate
+	 *
+	 * _handler: optional pointer to a handler if a single slot is needed
+	 */
+	.macro declare_e_handler_funcs _name:req, _slots:req, _handler
+	.pushsection .rodata
+	.align 3
+	\_name\()_e_handler_funcs:
+
+	.ifnb \_handler
+	.quad \_handler
+	.else
+	/* Placeholders for up to 8 slots, the maximum possible at the moment. */
+	declare_e_handler_func \_name, 0, \_slots
+	declare_e_handler_func \_name, 1, \_slots
+	declare_e_handler_func \_name, 2, \_slots
+	declare_e_handler_func \_name, 3, \_slots
+	declare_e_handler_func \_name, 4, \_slots
+	declare_e_handler_func \_name, 5, \_slots
+	declare_e_handler_func \_name, 6, \_slots
+	declare_e_handler_func \_name, 7, \_slots
+	.endif
+
+	.popsection
+	.endm
+
+	/*
 	 * Declare CPU operations
 	 *
 	 * _name:
@@ -51,7 +97,7 @@
 	 * _resetfunc:
 	 *	Reset function for the CPU.
 	 * _e_handler:
-	 *	This is a placeholder for future per CPU exception handlers.
+	 *	Pointer to a list of IMP DEF exception handlers.
 	 * _power_down_ops:
 	 *	Comma-separated list of functions to perform power-down
 	 *	operatios on the CPU. At least one, and up to
@@ -62,7 +108,7 @@
 	 *	used to handle power down at subsequent levels
 	 */
 	.macro declare_cpu_ops_base _name:req, _midr:req, _resetfunc:req, \
-		_e_handler:req, _power_down_ops:vararg
+		_e_handler_ptr, _power_down_ops:vararg
 	.section .cpu_ops, "a"
 	.align 3
 	.type cpu_ops_\_name, %object
@@ -70,7 +116,7 @@
 #if defined(IMAGE_AT_EL3)
 	.quad \_resetfunc
 #endif
-	.quad \_e_handler
+	.quad \_e_handler_ptr
 #ifdef IMAGE_BL31
 	/* Insert list of functions */
 	fill_constants CPU_MAX_PWR_DWN_OPS, \_power_down_ops
@@ -84,7 +130,7 @@
 	 * that we are at the end of the list. Some cpus call declare_cpu_ops
 	 * twice, so only do this once.
 	 */
-	.pushsection .rodata.errata_entries
+	.pushsection .rodata.errata.errata_entries
 	.ifndef \_name\()_errata_list_start
 		\_name\()_errata_list_start:
 	.endif
@@ -104,13 +150,11 @@
 	   * it in the data section.
 	   */
 	  .pushsection .data
-	  define_asm_spinlock \_name\()_errata_lock
-	  \_name\()_errata_reported:
-	  .word	0
+	  define_asm_spinlock \_name\()_errata_reported
 	  .popsection
 
 	  /* Place CPU string in rodata */
-	  .pushsection .rodata
+	  .pushsection .rodata.errata
 	  \_name\()_cpu_str:
 	  .asciz "\_name"
 	  .popsection
@@ -120,25 +164,50 @@
 
 #ifdef IMAGE_BL31
 	/* Pointers to errata lock and reported flag */
-	.quad \_name\()_errata_lock
 	.quad \_name\()_errata_reported
 #endif /* IMAGE_BL31 */
 #endif /* REPORT_ERRATA */
 
-#if defined(IMAGE_BL31) && CRASH_REPORTING
-	.quad \_name\()_cpu_reg_dump
-#endif
 	.endm
 
+	/* Base high-level macro for a standard CPU */
 	.macro declare_cpu_ops _name:req, _midr:req, _resetfunc:req, \
 		_power_down_ops:vararg
 		declare_cpu_ops_base \_name, \_midr, \_resetfunc, 0, \_power_down_ops
 	.endm
 
+	/*
+	 * High-level macro for a CPU that needs to handle a single IMP DEF trap.
+	 * ESR_EL3.ISS must be 0 when this trap happens.
+	 */
 	.macro declare_cpu_ops_eh _name:req, _midr:req, _resetfunc:req, \
 		_e_handler:req, _power_down_ops:vararg
+
+		declare_e_handler_funcs \_name, 1, \_e_handler
+
 		declare_cpu_ops_base \_name, \_midr, \_resetfunc, \
-			\_e_handler, \_power_down_ops
+			\_name\()_e_handler_funcs, \_power_down_ops
+	.endm
+
+	/*
+	 * High-level macro for a CPU that needs to handle a number of IMP DEF
+	 * traps. ESR_EL3.ISS will report the trap number.
+	 */
+	.macro declare_cpu_ops_eh_traps _name:req, _midr:req, _resetfunc:req, \
+		_patch_slots:req, _power_down_ops:vararg
+
+		/* check thata slot has been allocated for each patch in use */
+		.ifndef \_name\()_required_slots
+		.error "CPU declared patch slots but didn't use them"
+		.endif
+		.if \_name\()_required_slots > \_patch_slots
+		.error "CPU did not declare enough patch slots"
+		.endif
+
+		declare_e_handler_funcs \_name, \_patch_slots
+
+		declare_cpu_ops_base \_name, \_midr, \_resetfunc, \
+			\_name\()_e_handler_funcs, \_power_down_ops
 	.endm
 
 	/*
@@ -167,6 +236,12 @@
 	bne	\_label
 	.endm
 
+	.macro get_midr_pn _cpu_midr
+	mrs	x0, midr_el1
+	ubfx	x0, x0, MIDR_PN_SHIFT, #12
+	cmp	w0, #((\_cpu_midr >> MIDR_PN_SHIFT) & MIDR_PN_MASK)
+	.endm
+
 	/*
 	 * Helper macro that reads the part number of the current
 	 * CPU and jumps to the given label if it matches the CPU
@@ -175,12 +250,14 @@
 	 * Clobbers x0.
 	 */
 	.macro  jump_if_cpu_midr _cpu_midr, _label
-	mrs	x0, midr_el1
-	ubfx	x0, x0, MIDR_PN_SHIFT, #12
-	cmp	w0, #((\_cpu_midr >> MIDR_PN_SHIFT) & MIDR_PN_MASK)
+	get_midr_pn	\_cpu_midr
 	b.eq	\_label
 	.endm
 
+	.macro  jump_if_not_cpu_midr _cpu_midr, _label
+	get_midr_pn	\_cpu_midr
+	b.ne	\_label
+	.endm
 
 /*
  * Workaround wrappers for errata that apply at reset or runtime. Reset errata
@@ -205,7 +282,7 @@
  */
 .macro add_erratum_entry _cpu:req, _cve:req, _id:req, _chosen:req, _split_wa=0
 #if INCLUDE_ERRATA_LIST
-	.pushsection .rodata.errata_entries
+	.pushsection .rodata.errata.errata_entries
 		.align	3
 		.ifndef \_cpu\()_errata_list_start
 		\_cpu\()_errata_list_start:
@@ -243,7 +320,8 @@
  *	Compile time flag on whether the erratum is included
  *
  * _split_wa:
- *	Flag that indicates whether an erratum has split workaround or not.
+ *	Flag that indicates whether an erratum is worked around at EL3 but also
+ *	requires mitigation at a lower EL.
  *	Default value is 0.
  *
  * in body:
@@ -259,11 +337,11 @@
 
 	.if \_chosen
 		/* put errata directly into the reset function */
-		.pushsection .text.asm.\_cpu\()_reset_func, "ax"
+		.pushsection .text.errata.\_cpu\()_reset_func, "ax"
 	.else
 		/* or something else that will get garbage collected by the
 		 * linker */
-		.pushsection .text.asm.erratum_\_cpu\()_\_id\()_wa, "ax"
+		.pushsection .text.errata.erratum_\_cpu\()_\_id\()_wa, "ax"
 	.endif
 		/* revision is stored in x14, get it */
 		mov	x0, x14
@@ -283,7 +361,7 @@
 .macro workaround_runtime_start _cpu:req, _cve:req, _id:req, _chosen:req, _midr
 	add_erratum_entry \_cpu, \_cve, \_id, \_chosen
 
-	func erratum_\_cpu\()_\_id\()_wa
+	errata_func_compat erratum_\_cpu\()_\_id\()_wa
 		mov	x8, x30
 	/*
 	 * Let errata specify if they need MIDR checking. Sadly, storing the
@@ -331,7 +409,7 @@
 	.endif
 	erratum_\_cpu\()_\_id\()_skip_runtime:
 		ret	x8
-	endfunc erratum_\_cpu\()_\_id\()_wa
+	errata_endfunc_compat erratum_\_cpu\()_\_id\()_wa
 .endm
 
 /*******************************************************************************
@@ -407,6 +485,57 @@
 	mrs	x0, \_reg
 	bfi	x0, x1, #\_lsb, #\_width
 	msr	\_reg, x0
+.endm
+
+/*
+ * Lazy read-modify-write helpers for system registers.
+ *
+ * When multiple bit operations target the same register, these macros collapse
+ * them into a single mrs at start and a single msr at commit, with pure
+ * register-form operations in between.  This avoids the redundant reads and
+ * writes that would result from calling sysreg_bit_set / sysreg_bit_clear /
+ * sysreg_bitfield_insert once per bit.
+ *
+ * Usage:
+ *   sysreg_lazy_start  _reg
+ *   sysreg_lazy_set    _bit
+ *   sysreg_lazy_clear  _bit
+ *   sysreg_lazy_insert _src, _lsb, _width
+ *   sysreg_lazy_commit _reg
+ *
+ * _reg must be the same identifier in sysreg_lazy_start and
+ * sysreg_lazy_commit.  Any combination of sysreg_lazy_set,
+ * sysreg_lazy_clear, and sysreg_lazy_insert may appear between them.
+ *
+ * Clobbers: x0 (scratch), x1 (holds register value between start and commit)
+ */
+
+/* Read _reg into x1 to begin a lazy sequence. */
+.macro sysreg_lazy_start _reg:req
+	mrs	x1, \_reg
+.endm
+
+/* ORR _bit into x1.  _bit may be any 64-bit mask. */
+.macro sysreg_lazy_set _bit:req
+	mov_imm	x0, (\_bit)
+	orr	x1, x1, x0
+.endm
+
+/* BIC _bit from x1.  _bit may be any 64-bit mask. */
+.macro sysreg_lazy_clear _bit:req
+	mov_imm	x0, (\_bit)
+	bic	x1, x1, x0
+.endm
+
+/* BFI _src into x1 at position _lsb for _width bits. */
+.macro sysreg_lazy_insert _src:req, _lsb:req, _width:req
+	mov_imm	x0, (\_src)
+	bfi	x1, x0, #\_lsb, #\_width
+.endm
+
+/* Write x1 back to _reg to end a lazy sequence. */
+.macro sysreg_lazy_commit _reg:req
+	msr	\_reg, x1
 .endm
 
 /*
@@ -499,7 +628,7 @@
 .endm
 
 
-#if __clang_major__ < 17
+#if defined(__clang_major__) && __clang_major__ < 17
 /*
  * A problem with clang version < 17 can cause resolving nested
  * 'cfi_startproc' to fail compilation.
@@ -518,6 +647,16 @@
 #endif
 .endm
 
+.macro errata_func_compat _name, _align=2
+	.section .text.errata.\_name, "ax"
+	.type \_name, %function
+	.align \_align
+	\_name:
+#if ENABLE_BTI
+	BTI	jc
+#endif
+.endm
+
 /*
  * This macro is used to mark the end of a function.
  */
@@ -527,10 +666,31 @@
 
 #else
 
-#define func_compat func
-#define endfunc_compat endfunc
+.macro func_compat _name
+	func \_name
+.endm
+
+.macro errata_func_compat _name, _align=2
+	.cfi_sections .debug_frame
+	.section .text.errata.\_name, "ax"
+	.type \_name, %function
+	.cfi_startproc
+	.align \_align
+	\_name:
+#if ENABLE_BTI
+	BTI	jc
+#endif
+.endm
+
+.macro endfunc_compat _name
+	endfunc \_name
+.endm
 
 #endif /* __clang_version__ < 17 */
+
+.macro errata_endfunc_compat _name
+	endfunc_compat \_name
+.endm
 
 /*
  * Helpers to select which revisions errata apply to.
@@ -553,35 +713,35 @@
  *	argument: x0 - cpu_rev_var
  */
 .macro check_erratum_ls _cpu:req, _cve:req, _id:req, _rev_num:req
-	func_compat check_erratum_\_cpu\()_\_id
+	errata_func_compat check_erratum_\_cpu\()_\_id
 		cpu_rev_var_ls \_rev_num
 		ret
-	endfunc_compat check_erratum_\_cpu\()_\_id
+	errata_endfunc_compat check_erratum_\_cpu\()_\_id
 .endm
 
 .macro check_erratum_hs _cpu:req, _cve:req, _id:req, _rev_num:req
-	func_compat check_erratum_\_cpu\()_\_id
+	errata_func_compat check_erratum_\_cpu\()_\_id
 		cpu_rev_var_hs \_rev_num
 		ret
-	endfunc_compat check_erratum_\_cpu\()_\_id
+	errata_endfunc_compat check_erratum_\_cpu\()_\_id
 .endm
 
 .macro check_erratum_range _cpu:req, _cve:req, _id:req, _rev_num_lo:req, _rev_num_hi:req
-	func_compat check_erratum_\_cpu\()_\_id
+	errata_func_compat check_erratum_\_cpu\()_\_id
 		cpu_rev_var_range \_rev_num_lo, \_rev_num_hi
 		ret
-	endfunc_compat check_erratum_\_cpu\()_\_id
+	errata_endfunc_compat check_erratum_\_cpu\()_\_id
 .endm
 
 .macro check_erratum_chosen _cpu:req, _cve:req, _id:req, _chosen:req
-	func_compat check_erratum_\_cpu\()_\_id
+	errata_func_compat check_erratum_\_cpu\()_\_id
 		.if \_chosen
 			mov	x0, #ERRATA_APPLIES
 		.else
 			mov	x0, #ERRATA_MISSING
 		.endif
 		ret
-	endfunc_compat check_erratum_\_cpu\()_\_id
+	errata_endfunc_compat check_erratum_\_cpu\()_\_id
 .endm
 
 /*
@@ -589,7 +749,7 @@
  * body: clobber x0 to x4
  */
 .macro check_erratum_custom_start _cpu:req, _cve:req, _id:req
-	func_compat check_erratum_\_cpu\()_\_id
+	errata_func_compat check_erratum_\_cpu\()_\_id
 .endm
 
 .macro check_erratum_custom_end _cpu:req, _cve:req, _id:req
@@ -608,7 +768,7 @@
  *	Name of cpu as given to declare_cpu_ops
  */
 .macro cpu_reset_prologue _cpu:req
-	func_compat \_cpu\()_reset_func
+	errata_func_compat \_cpu\()_reset_func
 		mov	x15, x30
 		get_rev_var x14, x0
 .endm
@@ -627,13 +787,13 @@
 .macro cpu_reset_func_start _cpu:req
 	/* the func/endfunc macros will change sections. So change the section
 	 * back to the reset function's */
-	.section .text.asm.\_cpu\()_reset_func, "ax"
+	.section .text.errata.\_cpu\()_reset_func, "ax"
 .endm
 
 .macro cpu_reset_func_end _cpu:req
 		isb
 		ret	x15
-	endfunc_compat \_cpu\()_reset_func
+	errata_endfunc_compat \_cpu\()_reset_func
 .endm
 
 /*
@@ -662,6 +822,76 @@
  */
 .macro signal_pabandon_handled
 	mov_imm	x0, PABANDON_ACK
+.endm
+
+/*
+ * Configure an instruction patch in a CPU.
+ *
+ * Arguments
+ *   _slot:
+ *       Patch slot index to configure.
+ *   _cpu.*:
+ *       Value for the corresponding register.
+ *
+ * Clobbers
+ *   x0
+ */
+.macro setup_instruction_patch _slot _cpupor _cpupmr _cpupcr _cpupor2=0 _cpupmr2=0
+	/* Frist select which slot to configure */
+	mov	x0, #\_slot
+	msr	CPUPSELR_EL3, x0
+
+/* Set _cpupor2 and _cpupmr2 if used */
+.if \_cpupor2 && \_cpupmr2
+	ldr 	x0, =\_cpupor2
+	msr	CPUPOR2_EL3, x0
+
+	ldr	x0, =\_cpupmr2
+	msr	CPUPMR2_EL3, x0
+.endif
+
+	ldr 	x0, =\_cpupor
+	msr	CPUPOR_EL3, x0
+
+	ldr	x0, =\_cpupmr
+	msr	CPUPMR_EL3, x0
+
+	ldr	x0, =\_cpupcr
+	msr	CPUPCR_EL3, x0
+
+	/* No ISB here since errata framework does ISB. */
+.endm
+
+/*
+ * Configure an instruction patch in a CPU that reports which patch slot fired
+ * in ESR_EL3.ISS. Behaves the same as setup_instruction_patch but will also
+ * dispatch the correct handler.
+ *
+ * New arguments:
+ *   _handler:
+*        function to call when this instruction patch fires
+ *
+ * Clobbers
+ *   x0
+ */
+.macro setup_multiple_instruction_patch _name:req, _slot:req, _cpupor:req, \
+	_cpupmr:req, _cpupcr:req, _handler:req, _cpupor2=0, _cpupmr2=0
+	/* This is just an instruction patch with trap enabled in config. */
+	setup_instruction_patch \_slot \_cpupor \_cpupmr \_cpupcr \_cpupor2 \_cpupmr2
+
+	/*
+	 * stash the number of slots needed so that declare_cpu_ops_eh_traps can
+	 * check it is allocating enough
+	 */
+	.ifndef \_name\()_required_slots
+	.equ \_name\()_required_slots, \_slot + 1
+	.endif
+	.if (\_slot + 1) > \_name\()_required_slots
+	.equ \_name\()_required_slots, \_slot + 1
+	.endif
+
+	/* Store the trap handler pointer. */
+	.equiv \_name\()_e_handler_func_\_slot, \_handler
 .endm
 
 #endif /* CPU_MACROS_S */

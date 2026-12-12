@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -288,6 +288,7 @@ static int auth_signature(const auth_method_param_sig_t *param,
 		if (rc != 0) {
 			VERBOSE("[TBB] %s():%d failed with error code %d.\n",
 				__func__, __LINE__, rc);
+			return rc;
 		}
 	}
 
@@ -389,15 +390,24 @@ static int auth_nvctr(const auth_method_param_nv_ctr_t *param,
 		/* Invalid NV-counter */
 		return 1;
 	} else if (*cert_nv_ctr > plat_nv_ctr) {
-#if PSA_FWU_SUPPORT && IMAGE_BL2
+#if PSA_FWU_SUPPORT && defined(IMAGE_BL2)
 		if (fwu_get_active_bank_state() == FWU_BANK_STATE_ACCEPTED) {
 			*need_nv_ctr_upgrade = true;
 		} else {
 			*need_nv_ctr_upgrade = false;
 		}
+#elif PSA_FWU_SUPPORT && defined(IMAGE_BL1)
+		/* The check is for bl1 only */
+		if (bl1_plat_is_shared_nv_ctr() == false) {
+			/* If NV ctr is not shared, it can be upgraded */
+			*need_nv_ctr_upgrade = true;
+		} else {
+			/* If NV ctr is shared, the upgrade should happens in BL2 */
+			*need_nv_ctr_upgrade = false;
+		}
 #else
 		*need_nv_ctr_upgrade = true;
-#endif /* PSA_FWU_SUPPORT && IMAGE_BL2 */
+#endif /* PSA_FWU_SUPPORT && defined(IMAGE_BL2) */
 	}
 
 	return 0;
@@ -572,6 +582,7 @@ int auth_mod_verify_img(unsigned int img_id,
 				if (rc != 0) {
 					VERBOSE("[TBB] %s():%d failed with error code %d.\n",
 						__func__, __LINE__, rc);
+					return rc;
 				}
 			}
 		}

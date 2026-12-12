@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2019-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2019-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/101430/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-1401784/latest
+ * MinRevision: r1p1
  */
 
 #include <arch.h>
@@ -26,6 +30,84 @@
 
 cpu_reset_prologue cortex_a78
 
+workaround_reset_start cortex_a78, ERRATUM(1467580), ERRATA_A78_1467580
+	ldr x0,=0x7
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0xf3d08000
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0xfff0f0ff
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x80000002003ff
+	msr s3_6_c15_c8_1,x0
+	isb
+workaround_reset_end cortex_a78, ERRATUM(1467580)
+
+check_erratum_ls cortex_a78, ERRATUM(1467580), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a78, ERRATUM(1479939), ERRATA_A78_1479939
+	sysreg_bit_set CORTEX_A78_CPUACTLR_EL1, BIT(13)
+workaround_reset_end cortex_a78, ERRATUM(1479939)
+
+check_erratum_ls cortex_a78, ERRATUM(1479939), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a78, ERRATUM(1492189), ERRATA_A78_1492189
+	sysreg_bit_set CORTEX_A78_ACTLR5_EL1, BIT(8)
+workaround_reset_end cortex_a78, ERRATUM(1492189)
+
+check_erratum_ls cortex_a78, ERRATUM(1492189), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a78, ERRATUM(1503072), ERRATA_A78_1503072
+	ldr x0,=0x0
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0xee070f14
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0xffff0fff
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x4005027ff
+	msr s3_6_c15_c8_1,x0
+	ldr x0,=0x1
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0x00e8400000
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0x00fff00000
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x4001027ff
+	msr s3_6_c15_c8_1,x0
+	ldr x0,=0x2
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0x00e8c00040
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0x00fff00040
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x4001027ff
+	msr s3_6_c15_c8_1,x0
+	ldr x0,=0x3
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0x00e8400000
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0x00fff00000
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x4004027ff
+	msr s3_6_c15_c8_1,x0
+	ldr x0,=0x4
+	msr s3_6_c15_c8_0,x0
+	ldr x0,=0x00e8c00040
+	msr s3_6_c15_c8_2,x0
+	ldr x0,=0x00fff00040
+	msr s3_6_c15_c8_3,x0
+	ldr x0,=0x4004027ff
+	msr s3_6_c15_c8_1,x0
+	isb
+workaround_reset_end cortex_a78, ERRATUM(1503072)
+
+check_erratum_ls cortex_a78, ERRATUM(1503072), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a78, ERRATUM(1515634), ERRATA_A78_1515634
+	sysreg_bit_set CORTEX_A78_CPUACTLR_EL1, BIT(11)
+workaround_reset_end cortex_a78, ERRATUM(1515634)
+
+check_erratum_ls cortex_a78, ERRATUM(1515634), CPU_REV(0, 0)
+
 workaround_reset_start cortex_a78, ERRATUM(1688305), ERRATA_A78_1688305
 	sysreg_bit_set CORTEX_A78_ACTLR2_EL1, CORTEX_A78_ACTLR2_EL1_BIT_1
 workaround_reset_end cortex_a78, ERRATUM(1688305)
@@ -37,6 +119,12 @@ workaround_reset_start cortex_a78, ERRATUM(1821534), ERRATA_A78_1821534
 workaround_reset_end cortex_a78, ERRATUM(1821534)
 
 check_erratum_ls cortex_a78, ERRATUM(1821534), CPU_REV(1, 0)
+
+workaround_reset_start cortex_a78, ERRATUM(1827429), ERRATA_A78_1827429
+	sysreg_bit_set CORTEX_A78_CPUECTLR_EL1, BIT(53)
+workaround_reset_end cortex_a78, ERRATUM(1827429)
+
+check_erratum_ls cortex_a78, ERRATUM(1827429), CPU_REV(1, 0)
 
 workaround_reset_start cortex_a78, ERRATUM(1941498), ERRATA_A78_1941498
 	sysreg_bit_set CORTEX_A78_CPUECTLR_EL1, CORTEX_A78_CPUECTLR_EL1_BIT_8
@@ -124,6 +212,17 @@ workaround_reset_end cortex_a78, ERRATUM(2395406)
 
 check_erratum_ls cortex_a78, ERRATUM(2395406), CPU_REV(1, 2)
 
+add_erratum_entry cortex_a78, ERRATUM(2712571), ERRATUM_NO_EL3_WA
+
+check_erratum_custom_start cortex_a78, ERRATUM(2712571)
+#if ERRATA_NON_ARM_INTERCONNECT
+	cpu_rev_var_ls	CPU_REV(1, 2)
+#else
+	mov	x0, #ERRATA_NOT_APPLIES
+#endif
+	ret
+check_erratum_custom_end cortex_a78, ERRATUM(2712571)
+
 workaround_reset_start cortex_a78, ERRATUM(2742426), ERRATA_A78_2742426
 	/* Apply the workaround */
 	mrs	x1, CORTEX_A78_ACTLR5_EL1
@@ -147,8 +246,20 @@ workaround_reset_end cortex_a78, ERRATUM(2779479)
 
 check_erratum_ls cortex_a78, ERRATUM(2779479), CPU_REV(1, 2)
 
+workaround_reset_start cortex_a78, ERRATUM(3888017), ERRATA_A78_3888017
+	sysreg_bit_set CORTEX_A78_ACTLR2_EL1, BIT(22)
+workaround_reset_end cortex_a78, ERRATUM(3888017)
+
+check_erratum_chosen cortex_a78, ERRATUM(3888017), ERRATA_A78_3888017
+
+workaround_reset_start cortex_a78, ERRATUM(4302972), ERRATA_A78_4302972
+	sysreg_bit_set CORTEX_A78_ACTLR5_EL1, BIT(50)
+workaround_reset_end cortex_a78, ERRATUM(4302972)
+
+check_erratum_chosen cortex_a78, ERRATUM(4302972), ERRATA_A78_4302972
+
 workaround_reset_start cortex_a78, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/*
 	 * The Cortex-X1 generic vectors are overridden to apply errata
 	 * mitigation on exception entry from lower ELs.
@@ -164,7 +275,10 @@ workaround_reset_start cortex_a78, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
 	sysreg_bit_set CORTEX_A78_CPUECTLR_EL1, BIT(46)
 workaround_reset_end cortex_a78, CVE(2024, 5660)
 
-check_erratum_ls cortex_a78, CVE(2024, 5660), CPU_REV(1, 2)
+check_erratum_chosen cortex_a78, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
+
+add_erratum_entry cortex_a78, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen cortex_a78, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
 
 cpu_reset_func_start cortex_a78
 #if ENABLE_FEAT_AMU
@@ -197,24 +311,6 @@ func cortex_a78_core_pwr_dwn
 	ret
 endfunc cortex_a78_core_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides cortex_a78 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a78_regs, "aS"
-cortex_a78_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
-
-func cortex_a78_cpu_reg_dump
-	adr	x6, cortex_a78_regs
-	mrs	x8, CORTEX_A78_CPUECTLR_EL1
-	ret
-endfunc cortex_a78_cpu_reg_dump
 
 declare_cpu_ops cortex_a78, CORTEX_A78_MIDR, \
 	cortex_a78_reset_func, \

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -41,12 +41,32 @@
  *  within the power-state parameter.
  */
 /* Local power state for power domains in Run state. */
-#define ARM_LOCAL_STATE_RUN	U(0)
+#define ARM_LOCAL_STATE_RUN		U(0)
 /* Local power state for retention. Valid only for CPU power domains */
-#define ARM_LOCAL_STATE_RET	U(1)
-/* Local power state for OFF/power-down. Valid for CPU and cluster power
-   domains */
-#define ARM_LOCAL_STATE_OFF	U(2)
+
+
+/* Define the minimum and maximum off and retention states for PDs.
+ * MIN_OFF may only be valid for certain PDs, OFF is valid for all PDs.
+ */
+#if DSU_PDL2_SUPPORT
+
+/* Retention states are valid only for CPU power domains. */
+#define ARM_LOCAL_STATE_RETL1		U(1)
+#define ARM_LOCAL_STATE_MIN_RET		ARM_LOCAL_STATE_RETL1
+#define ARM_LOCAL_STATE_RET		U(2)
+
+#define ARM_LOCAL_STATE_OFFL1		U(3)
+#define ARM_LOCAL_STATE_MIN_OFF		ARM_LOCAL_STATE_OFFL1
+#define ARM_LOCAL_STATE_OFF		U(4)
+#else
+
+/* Retention states are valid only for CPU power domains. */
+#define ARM_LOCAL_STATE_MIN_RET		U(1)
+#define ARM_LOCAL_STATE_RET		U(1)
+
+#define ARM_LOCAL_STATE_MIN_OFF		U(2)
+#define ARM_LOCAL_STATE_OFF		U(2)
+#endif
 
 /* Memory location options for TSP */
 #define ARM_TRUSTED_SRAM_ID		0
@@ -62,7 +82,7 @@
 #define ARM_SHARED_RAM_BASE		ARM_TRUSTED_SRAM_BASE
 #define ARM_SHARED_RAM_SIZE		UL(0x00001000)	/* 4 KB */
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 /* Store level 0 GPT at the top of the Trusted SRAM */
 #define ARM_L0_GPT_BASE			(ARM_TRUSTED_SRAM_BASE + \
 					 PLAT_ARM_TRUSTED_SRAM_SIZE - \
@@ -89,6 +109,8 @@
  *   - Event Log: Area for Event Log if MEASURED_BOOT feature is enabled
  *   - AP TZC DRAM: The remaining TZC secured DRAM reserved for AP use
  *
+ *   TODO: update this layout
+ *
  *              RME enabled(64MB)                RME not enabled(16MB)
  *              --------------------             -------------------
  *              |                  |             |                 |
@@ -111,8 +133,18 @@
  *              |       (~1MB)     |
  *  0xFFFF_FFFF --------------------
  */
-#if ENABLE_RME
-#define ARM_TZC_DRAM1_SIZE              UL(0x04000000) /* 64MB */
+#ifdef PLAT_ARM_TZC_DRAM1_SIZE
+#define ARM_TZC_DRAM1_SIZE		PLAT_ARM_TZC_DRAM1_SIZE
+#else /* !PLAT_ARM_TZC_DRAM1_SIZE */
+#if ENABLE_FEAT_RME
+#define ARM_TZC_DRAM1_SIZE		UL(0x04000000) /* 64MB */
+#else /* !ENABLE_FEAT_RME */
+#define ARM_TZC_DRAM1_SIZE		UL(0x01000000) /* 16MB */
+#endif /* ENABLE_FEAT_RME */
+#endif /* PLAT_ARM_TZC_DRAM1_SIZE */
+
+
+#if ENABLE_FEAT_RME
 /*
  * Define a region within the TZC secured DRAM for use by EL3 runtime
  * firmware. This region is meant to be NOLOAD and will not be zero
@@ -122,17 +154,21 @@
 #define ARM_EL3_TZC_DRAM1_SIZE		UL(0x00300000) /* 3MB */
 /* 8 x 128KB L1 pages (L0GPTSZ = 1GB, PGS = 4KB) */
 #define ARM_L1_GPT_SIZE			UL(0x00100000) /* 1MB */
+
+#else /* !ENABLE_FEAT_RME */
+#define ARM_EL3_TZC_DRAM1_SIZE		UL(0x00200000) /* 2MB */
+#define ARM_L1_GPT_SIZE			UL(0)
+#endif /* ENABLE_FEAT_RME */
+
+#if ENABLE_RMM
 /* 32MB - ARM_EL3_RMM_SHARED_SIZE */
 #define ARM_REALM_SIZE			(UL(0x02000000) -		\
 						ARM_EL3_RMM_SHARED_SIZE)
 #define ARM_EL3_RMM_SHARED_SIZE		(PAGE_SIZE)    /* 4KB */
-#else
-#define ARM_TZC_DRAM1_SIZE		UL(0x01000000) /* 16MB */
-#define ARM_EL3_TZC_DRAM1_SIZE		UL(0x00200000) /* 2MB */
-#define ARM_L1_GPT_SIZE			UL(0)
+#else /* !ENABLE_RMM */
 #define ARM_REALM_SIZE			UL(0)
 #define ARM_EL3_RMM_SHARED_SIZE		UL(0)
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
 
 #define ARM_SCP_TZC_DRAM1_BASE		(ARM_DRAM1_BASE +		\
 					ARM_DRAM1_SIZE -		\
@@ -144,15 +180,17 @@
 
 # if (defined(SPD_tspd) || defined(SPD_opteed) || defined(SPD_spmd)) && \
 MEASURED_BOOT
-#define ARM_EVENT_LOG_DRAM1_SIZE	UL(0x00001000)	/* 4KB */
+#define ARM_EVENT_LOG_DRAM1_SIZE                                               \
+	((((PLAT_ARM_EVENT_LOG_MAX_SIZE + PAGE_SIZE_MASK) >> PAGE_SIZE_SHIFT)) \
+	 << PAGE_SIZE_SHIFT)
 
-#if ENABLE_RME
+#if ENABLE_RMM
 #define ARM_EVENT_LOG_DRAM1_BASE	(ARM_REALM_BASE -		\
 					 ARM_EVENT_LOG_DRAM1_SIZE)
 #else
 #define ARM_EVENT_LOG_DRAM1_BASE	(ARM_EL3_TZC_DRAM1_BASE -	\
 					 ARM_EVENT_LOG_DRAM1_SIZE)
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
 #define ARM_EVENT_LOG_DRAM1_END		(ARM_EVENT_LOG_DRAM1_BASE +	\
 					 ARM_EVENT_LOG_DRAM1_SIZE -	\
 					 1U)
@@ -160,13 +198,14 @@ MEASURED_BOOT
 #define ARM_EVENT_LOG_DRAM1_SIZE	UL(0)
 #endif /* (SPD_tspd || SPD_opteed || SPD_spmd) && MEASURED_BOOT */
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #define ARM_L1_GPT_BASE			(ARM_DRAM1_BASE +		\
 					ARM_DRAM1_SIZE -		\
 					ARM_L1_GPT_SIZE)
 #define ARM_L1_GPT_END			(ARM_L1_GPT_BASE +		\
 					ARM_L1_GPT_SIZE - 1U)
 
+#if ENABLE_RMM
 #define ARM_REALM_BASE			(ARM_EL3_RMM_SHARED_BASE -	\
 					 ARM_REALM_SIZE)
 
@@ -181,7 +220,8 @@ MEASURED_BOOT
 
 #define ARM_EL3_RMM_SHARED_END		(ARM_EL3_RMM_SHARED_BASE +	\
 					 ARM_EL3_RMM_SHARED_SIZE - 1U)
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
+#endif /* ENABLE_FEAT_RME */
 
 #define ARM_EL3_TZC_DRAM1_BASE		(ARM_SCP_TZC_DRAM1_BASE -	\
 					ARM_EL3_TZC_DRAM1_SIZE)
@@ -322,7 +362,7 @@ MEASURED_BOOT
 #define ARM_MAP_BL31_SEC_DRAM	MAP_REGION_FLAT(			\
 					BL31_BASE,			\
 					PLAT_ARM_MAX_BL31_SIZE,		\
-					MT_MEMORY | MT_RW | MT_SECURE)
+					MT_MEMORY | MT_RW | EL3_PAS)
 #endif
 
 #define ARM_MAP_EL3_TZC_DRAM	MAP_REGION_FLAT(			\
@@ -344,7 +384,28 @@ MEASURED_BOOT
 					MT_MEMORY | MT_RW | MT_SECURE)
 #endif /* (SPD_tspd || SPD_opteed || SPD_spmd) && MEASURED_BOOT */
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
+#define ARM_MAP_GPT_L1_DRAM	MAP_REGION_FLAT(			\
+					ARM_L1_GPT_BASE,		\
+					ARM_L1_GPT_SIZE,		\
+					MT_MEMORY | MT_RW | EL3_PAS)
+#endif
+
+#if ENABLE_LFA_BL31
+#define ARM_MAP_LFA_RELOCATABLE_CODE \
+				MAP_REGION_FLAT(			\
+					BL31_LIMIT - (2 * PAGE_SIZE),	\
+					PAGE_SIZE,			\
+					MT_CODE | EL3_PAS)
+
+#define ARM_MAP_LFA_RELOCATABLE_DATA \
+				MAP_REGION_FLAT(			\
+					BL31_LIMIT - PAGE_SIZE,		\
+					PAGE_SIZE,			\
+					MT_MEMORY | MT_RW | EL3_PAS)
+#endif /* ENABLE_LFA_BL31 */
+
+#if ENABLE_RMM
 /*
  * We add the EL3_RMM_SHARED size to RMM mapping to map the region as a block.
  * Else we end up requiring more pagetables in BL2 for ROMLIB build.
@@ -356,17 +417,12 @@ MEASURED_BOOT
 					MT_MEMORY | MT_RW | MT_REALM)
 
 
-#define ARM_MAP_GPT_L1_DRAM	MAP_REGION_FLAT(			\
-					ARM_L1_GPT_BASE,		\
-					ARM_L1_GPT_SIZE,		\
-					MT_MEMORY | MT_RW | EL3_PAS)
-
 #define ARM_MAP_EL3_RMM_SHARED_MEM					\
 				MAP_REGION_FLAT(			\
 					ARM_EL3_RMM_SHARED_BASE,	\
 					ARM_EL3_RMM_SHARED_SIZE,	\
 					MT_MEMORY | MT_RW | MT_REALM)
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
 
 /*
  * Mapping for the BL1 RW region. This mapping is needed by BL2 in order to
@@ -438,7 +494,7 @@ MEASURED_BOOT
 /*
  * Map L0_GPT with read and write permissions
  */
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #define ARM_MAP_L0_GPT_REGION		MAP_REGION_FLAT(ARM_L0_GPT_BASE,	\
 						ARM_L0_GPT_SIZE,		\
 						MT_MEMORY | MT_RW | MT_ROOT)
@@ -537,6 +593,8 @@ MEASURED_BOOT
 #define ARM_FW_CONFIG_BASE		(ARM_BL_RAM_BASE + sizeof(meminfo_t))
 #define ARM_FW_CONFIG_LIMIT		((ARM_BL_RAM_BASE + PAGE_SIZE) \
 					+ (PAGE_SIZE / 2U))
+#define ARM_FW_CONFIG_MAX_SIZE		(ARM_FW_CONFIG_LIMIT - \
+					 ARM_FW_CONFIG_BASE)
 
 /*
  * Boot parameters passed from BL2 to BL31/BL32 are stored here
@@ -568,7 +626,7 @@ MEASURED_BOOT
 #endif
 
 /*
- * With ENABLE_RME=1 put BL1 RW below L0 GPT,
+ * With ENABLE_RMM=1 put BL1 RW below L0 GPT,
  * or at the top of Trusted SRAM otherwise.
  */
 #define BL1_RW_BASE			(ARM_BL_RAM_BASE +		\
@@ -661,9 +719,11 @@ MEASURED_BOOT
 /******************************************************************************
  * RMM specific defines
  *****************************************************************************/
-#if ENABLE_RME
+#if ENABLE_RMM
 #define RMM_BASE			(ARM_REALM_BASE)
 #define RMM_LIMIT			(RMM_BASE + ARM_REALM_SIZE)
+#define RMM_PAYLOAD_LIMIT		(RMM_BASE + PLAT_ARM_RMM_PAYLOAD_SIZE)
+#define RMM_BANK_SIZE			(PLAT_ARM_RMM_PAYLOAD_SIZE / 2U)
 #define RMM_SHARED_BASE			(ARM_EL3_RMM_SHARED_BASE)
 #define RMM_SHARED_SIZE			(ARM_EL3_RMM_SHARED_SIZE)
 #endif
@@ -700,7 +760,7 @@ MEASURED_BOOT
  * Trusted DRAM (if available) or the DRAM region secured by the TrustZone
  * controller.
  */
-# if SPM_MM || SPMC_AT_EL3
+# if SPMC_AT_EL3
 #  define TSP_SEC_MEM_BASE		(ARM_AP_TZC_DRAM1_BASE + ULL(0x200000))
 #  define TSP_SEC_MEM_SIZE		(ARM_AP_TZC_DRAM1_SIZE - ULL(0x200000))
 #  define BL32_BASE			(ARM_AP_TZC_DRAM1_BASE + ULL(0x200000))
@@ -746,13 +806,13 @@ MEASURED_BOOT
 
 /*
  * BL32 is mandatory in AArch32. In AArch64, undefine BL32_BASE if there is no
- * SPD and no SPM-MM and no SPMC-AT-EL3, as they are the only ones that can be
+ * SPD and no SPMC-AT-EL3, as they are the only ones that can be
  * used as BL32.
  */
 #if defined(__aarch64__) && !JUNO_AARCH32_EL3_RUNTIME
-# if defined(SPD_none) && !SPM_MM && !SPMC_AT_EL3
+# if defined(SPD_none) && !SPMC_AT_EL3
 #  undef BL32_BASE
-# endif /* defined(SPD_none) && !SPM_MM || !SPMC_AT_EL3 */
+# endif /* defined(SPD_none) && !SPMC_AT_EL3 */
 #endif /* defined(__aarch64__) && !JUNO_AARCH32_EL3_RUNTIME */
 
 #if RESET_TO_BL31 && defined(SPD_spmd) && defined(PLAT_ARM_SPMC_MANIFEST_BASE)

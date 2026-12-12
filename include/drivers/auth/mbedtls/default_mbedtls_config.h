@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2023-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -11,9 +11,9 @@
  */
 
 /*
- * This file is compatible with versions >= 3.6.3
+ * This file is compatible with versions >= 3.6.7
  */
-#define MBEDTLS_CONFIG_VERSION         0x03060300
+#define MBEDTLS_CONFIG_VERSION         0x03060700
 
 /*
  * Key algorithms currently supported on mbed TLS libraries
@@ -79,16 +79,26 @@
 #endif
 
 /* Enable hash algorithms based on TBB or Measured Boot */
-#if (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA256) || defined(TF_MBEDTLS_MBOOT_USE_SHA256)
-    #define MBEDTLS_SHA256_C
+#if MEASURED_BOOT || (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA256)
+	#define MBEDTLS_SHA256_C
+	#if (ENABLE_FEAT_CRYPTO == 1)
+		#define MBEDTLS_SHA256_USE_ARMV8_A_CRYPTO_ONLY
+	#endif
 #endif
 
-#if (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA384) || defined(TF_MBEDTLS_MBOOT_USE_SHA384)
-    #define MBEDTLS_SHA384_C
+#if MEASURED_BOOT || (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA384)
+	#define MBEDTLS_SHA384_C
+	#if (ENABLE_FEAT_CRYPTO_SHA3 == 1)
+		#define MBEDTLS_SHA512_C
+		#define MBEDTLS_SHA512_USE_A64_CRYPTO_ONLY
+	#endif
 #endif
 
-#if (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA512) || defined(TF_MBEDTLS_MBOOT_USE_SHA512)
-    #define MBEDTLS_SHA512_C
+#if MEASURED_BOOT || (TF_MBEDTLS_HASH_ALG_ID == TF_MBEDTLS_SHA512)
+	#define MBEDTLS_SHA512_C
+	#if (ENABLE_FEAT_CRYPTO_SHA3 == 1)
+		#define MBEDTLS_SHA512_USE_A64_CRYPTO_ONLY
+	#endif
 #endif
 
 #define MBEDTLS_VERSION_C
@@ -96,10 +106,24 @@
 #define MBEDTLS_X509_USE_C
 #define MBEDTLS_X509_CRT_PARSE_C
 
-#if TF_MBEDTLS_USE_AES_GCM
+#if TF_MBEDTLS_USE_AES_CCM || TF_MBEDTLS_USE_AES_GCM
+#if (ENABLE_FEAT_CRYPTO == 1)
+#define MBEDTLS_AESCE_C
+/*
+ * Only use the CPU-accelerated AES backend; do not keep the
+ * portable plain-C AES path around
+ */
+#define MBEDTLS_AES_USE_HARDWARE_ONLY
+#endif /* ENABLE_FEAT_CRYPTO */
+
 #define MBEDTLS_AES_C
 #define MBEDTLS_CIPHER_C
+
+#if TF_MBEDTLS_USE_AES_CCM
+#define MBEDTLS_CCM_C
+#elif TF_MBEDTLS_USE_AES_GCM
 #define MBEDTLS_GCM_C
+#endif
 #endif
 
 /* MPI / BIGNUM options */

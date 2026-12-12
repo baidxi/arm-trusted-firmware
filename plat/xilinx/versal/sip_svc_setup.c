@@ -18,18 +18,18 @@
 #include "pm_svc_main.h"
 
 /* SMC function IDs for SiP Service queries */
-#define VERSAL_SIP_SVC_UID		U(0x8200ff01)
-#define VERSAL_SIP_SVC_VERSION		U(0x8200ff03)
+#define VERSAL_SIP_SVC_UID		0x8200ff01U
+#define VERSAL_SIP_SVC_VERSION		0x8200ff03U
 
 /* SiP Service Calls version numbers */
-#define SIP_SVC_VERSION_MAJOR	U(0)
-#define SIP_SVC_VERSION_MINOR	U(2)
+#define SIP_SVC_VERSION_MAJOR	0U
+#define SIP_SVC_VERSION_MINOR	2U
 
 /* These macros are used to identify PM calls from the SMC function ID */
 #define SIP_FID_MASK	GENMASK(23, 16)
 #define XLNX_FID_MASK	GENMASK(23, 12)
-#define PM_FID_VALUE	0u
-#define IPI_FID_VALUE	0x1000u
+#define PM_FID_VALUE	0U
+#define IPI_FID_VALUE	0x1000U
 #define is_pm_fid(_fid) (((_fid) & XLNX_FID_MASK) == PM_FID_VALUE)
 #define is_ipi_fid(_fid) (((_fid) & XLNX_FID_MASK) == IPI_FID_VALUE)
 
@@ -48,7 +48,9 @@ DEFINE_SVC_UUID2(versal_sip_uuid,
 static int32_t sip_svc_setup(void)
 {
 	/* PM implementation as SiP Service */
+#if (TFA_NO_PM == 0)
 	(void)pm_setup();
+#endif
 
 	return 0;
 }
@@ -62,7 +64,7 @@ static int32_t sip_svc_setup(void)
  * @x4: SMC64 Arguments 4 from kernel.
  * @cookie: Unused
  * @handle: Pointer to caller's context structure.
- * @flags: SECURE_FLAG or NON_SECURE_FLAG.
+ * @flags: SECURE or NON_SECURE.
  *
  * Handler for all SiP SMC calls. Handles standard SIP requests
  * and calls PM SMC handler if the call is for a PM-API function.
@@ -86,11 +88,13 @@ static uintptr_t sip_svc_smc_handler(uint32_t smc_fid,
 		SMC_RET1(handle, SMC_UNK);
 	}
 
+#if (TFA_NO_PM == 0)
 	/* Let PM SMC handler deal with PM-related requests */
 	if (is_pm_fid(smc_fid)) {
 		return pm_smc_handler(smc_fid, x1, x2, x3, x4, cookie, handle,
 				      flags);
 	}
+#endif
 
 	/* Let IPI SMC handler deal with IPI-related requests */
 	if (is_ipi_fid(smc_fid)) {
@@ -122,6 +126,6 @@ DECLARE_RT_SVC(
 		sip_svc,
 		OEN_SIP_START,
 		OEN_SIP_END,
-		(uint8_t)SMC_TYPE_FAST,
+		SMC_TYPE_FAST,
 		sip_svc_setup,
 		sip_svc_smc_handler);

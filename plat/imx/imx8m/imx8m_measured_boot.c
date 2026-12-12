@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2022-2026, Arm Limited. All rights reserved.
  * Copyright (c) 2022, Linaro.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -7,10 +7,15 @@
 
 #include <string.h>
 
-#include "./include/imx8m_measured_boot.h"
-#include <drivers/measured_boot/event_log/event_log.h>
-#include <drivers/measured_boot/metadata.h>
 #include <plat/arm/common/plat_arm.h>
+
+#include <common/measured_boot.h>
+#include <drivers/auth/crypto_mod.h>
+#include <drivers/measured_boot/metadata.h>
+#include <event_measure.h>
+#include <event_print.h>
+
+#include "./include/imx8m_measured_boot.h"
 
 /* Event Log data */
 static uint8_t event_log[PLAT_IMX_EVENT_LOG_MAX_SIZE];
@@ -27,11 +32,22 @@ static const event_log_metadata_t imx8m_event_log_metadata[] = {
 
 int plat_mboot_measure_image(unsigned int image_id, image_info_t *image_data)
 {
+	const event_log_metadata_t *metadata_ptr;
+	int err;
+
+	metadata_ptr = mboot_find_event_log_metadata(imx8m_event_log_metadata,
+						     image_id);
+	if (metadata_ptr == NULL) {
+		ERROR("Unable to find metadata for image %u.\n", image_id);
+		return -1;
+	}
+
 	/* Calculate image hash and record data in Event Log */
-	int err = event_log_measure_and_record(image_data->image_base,
-					       image_data->image_size,
-					       image_id,
-					       imx8m_event_log_metadata);
+	err = event_log_measure_and_record(metadata_ptr->pcr,
+					   image_data->image_base,
+					   image_data->image_size,
+					   metadata_ptr->name,
+					   strlen(metadata_ptr->name) + 1U);
 	if (err != 0) {
 		ERROR("%s%s image id %u (%i)\n",
 		      "Failed to ", "record", image_id, err);
@@ -43,8 +59,34 @@ int plat_mboot_measure_image(unsigned int image_id, image_info_t *image_data)
 
 void bl2_plat_mboot_init(void)
 {
-	event_log_init(event_log, event_log + sizeof(event_log));
-	event_log_write_header();
+	int rc;
+	tpm_alg_id algos[] = {
+#ifdef TPM_ALG_ID
+		TPM_ALG_ID,
+#else
+		/*
+		 * TODO: with MEASURED_BOOT=1 several algorithms are now compiled into
+		 * Mbed-TLS, we ought to query the backend to figure out what algorithms
+		 * to use.
+		 */
+		EVLOG_TPM_ALG_SHA256,
+		EVLOG_TPM_ALG_SHA384,
+		EVLOG_TPM_ALG_SHA512,
+#endif
+	};
+
+	rc = event_log_init_and_reg(event_log, event_log + sizeof(event_log),
+				    0U, crypto_mod_tcg_hash);
+	if (rc < 0) {
+		ERROR("Failed to initialize event log (%d).\n", rc);
+		panic();
+	}
+
+	rc = event_log_write_header(algos, ARRAY_SIZE(algos), 0, NULL, 0);
+	if (rc < 0) {
+		ERROR("Failed to write event log header (%d).\n", rc);
+		panic();
+	}
 }
 
 void bl2_plat_mboot_finish(void)

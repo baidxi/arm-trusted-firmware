@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2021-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -35,6 +35,7 @@
 #define OTG_GINTSTS				0x014U
 #define OTG_GINTMSK				0x018U
 #define OTG_GRXSTSP				0x020U
+#define OTG_GGPIO				0x038U
 #define OTG_GLPMCFG				0x054U
 #define OTG_DCFG				0x800U
 #define OTG_DCTL				0x804U
@@ -123,6 +124,9 @@
 #define STS_XFER_COMP				3U
 #define STS_SETUP_COMP				4U
 #define STS_SETUP_UPDT				6U
+
+/* Bit definitions for OTG_GGPIO register */
+#define OTG_GGPIO_IDPULLUP_DIS			BIT(28)
 
 /* Bit definitions for OTG_GLPMCFG register */
 #define OTG_GLPMCFG_BESL			GENMASK(5, 2)
@@ -403,8 +407,8 @@ static enum usb_status usb_dwc2_ep0_out_start(void *handle)
  * len: Number of bytes to write.
  * return: USB status.
  */
-static enum usb_status usb_dwc2_write_packet(void *handle, uint8_t *src,
-					  uint8_t ch_ep_num, uint16_t len)
+static enum usb_status usb_dwc2_write_packet(const void *handle, uint8_t *src,
+					     uint8_t ch_ep_num, uint16_t len)
 {
 	uint32_t reg_offset;
 	uint32_t count32b = (len + 3U) / 4U;
@@ -436,7 +440,7 @@ static enum usb_status usb_dwc2_write_packet(void *handle, uint8_t *src,
  * len: Number of bytes to read.
  * return: Pointer to destination buffer.
  */
-static void *usb_dwc2_read_packet(void *handle, uint8_t *dest, uint16_t len)
+static void *usb_dwc2_read_packet(const void *handle, uint8_t *dest, uint16_t len)
 {
 	uint32_t reg_offset;
 	uint32_t count32b = (len + 3U) / 4U;
@@ -700,6 +704,10 @@ static enum usb_status usb_dwc2_stop_device(void *handle)
 	/* Disconnect the USB device by disabling the pull-up/pull-down */
 	mmio_setbits_32((uintptr_t)handle + OTG_DCTL, OTG_DCTL_SDIS);
 
+#if STM32MP21
+	mmio_clrbits_32(usb_base_addr + OTG_GGPIO, OTG_GGPIO_IDPULLUP_DIS);
+#endif
+
 	return USBD_OK;
 }
 
@@ -710,7 +718,7 @@ static enum usb_status usb_dwc2_stop_device(void *handle)
  *         This parameter can be a value from 0 to 255.
  * return: USB status.
  */
-static enum usb_status usb_dwc2_set_address(void *handle, uint8_t address)
+static enum usb_status usb_dwc2_set_address(const void *handle, uint8_t address)
 {
 	uintptr_t usb_base_addr = (uintptr_t)handle;
 
@@ -731,7 +739,7 @@ static enum usb_status usb_dwc2_set_address(void *handle, uint8_t address)
  * xfer_buff: Buffer pointer.
  * return: USB status.
  */
-static enum usb_status usb_dwc2_write_empty_tx_fifo(void *handle,
+static enum usb_status usb_dwc2_write_empty_tx_fifo(const void *handle,
 						    uint32_t epnum,
 						    uint32_t xfer_len,
 						    uint32_t *xfer_count,
@@ -1055,7 +1063,9 @@ static enum usb_status usb_dwc2_start_device(void *handle)
 
 	mmio_clrbits_32(usb_base_addr + OTG_DCTL, OTG_DCTL_SDIS);
 	mmio_setbits_32(usb_base_addr + OTG_GAHBCFG, OTG_GAHBCFG_GINT);
-
+#if STM32MP21
+	mmio_setbits_32(usb_base_addr + OTG_GGPIO, OTG_GGPIO_IDPULLUP_DIS);
+#endif
 	return USBD_OK;
 }
 

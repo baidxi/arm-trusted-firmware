@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -13,7 +13,7 @@
 #if defined(SPD_spmd)
 #include <services/spm_core_manifest.h>
 #endif
-#if ENABLE_RME
+#if ENABLE_RMM
 #include <services/rmm_core_manifest.h>
 #include <services/rmm_el3_token_sign.h>
 #endif
@@ -39,7 +39,6 @@ struct image_desc;
 struct bl_load_info;
 struct bl_params;
 struct mmap_region;
-struct spm_mm_boot_info;
 struct sp_res_desc;
 struct rmm_manifest;
 enum fw_enc_status_t;
@@ -53,6 +52,18 @@ struct plat_try_images_ops {
 };
 
 extern const struct plat_try_images_ops *plat_try_img_ops;
+
+/*******************************************************************************
+ * Structure populated by platform specific code to log if the primary GPT
+ * is corrupted
+ ******************************************************************************/
+struct plat_log_gpt_corrupted {
+	uint8_t gpt_corrupted_info;
+	void (*plat_set_gpt_corruption)(uintptr_t gpt_corrupted_info_ptr, uint8_t flags);
+	void (*plat_log_gpt_corruption)(uintptr_t log_address, uint8_t gpt_corrupted_info);
+};
+
+extern const struct plat_log_gpt_corrupted *plat_log_gpt_ptr;
 
 /*******************************************************************************
  * plat_get_rotpk_info() flags
@@ -133,9 +144,9 @@ uint32_t plat_interrupt_type_to_line(uint32_t type,
  * Optional interrupt management functions, depending on chosen EL3 components.
  ******************************************************************************/
 unsigned int plat_ic_get_running_priority(void);
-int plat_ic_is_spi(unsigned int id);
-int plat_ic_is_ppi(unsigned int id);
-int plat_ic_is_sgi(unsigned int id);
+bool plat_ic_is_spi(unsigned int id);
+bool plat_ic_is_ppi(unsigned int id);
+bool plat_ic_is_sgi(unsigned int id);
 unsigned int plat_ic_get_interrupt_active(unsigned int id);
 void plat_ic_disable_interrupt(unsigned int id);
 void plat_ic_enable_interrupt(unsigned int id);
@@ -165,10 +176,10 @@ int plat_crash_console_putc(int c);
 void plat_crash_console_flush(void);
 void plat_error_handler(int err) __dead2;
 void plat_panic_handler(void) __dead2;
-void plat_system_reset(void) __dead2;
 const char *plat_log_get_prefix(unsigned int log_level);
 void bl2_plat_preload_setup(void);
 void plat_setup_try_img_ops(const struct plat_try_images_ops *plat_try_ops);
+void plat_setup_log_gpt_corrupted(const struct plat_log_gpt_corrupted *log_gpt);
 
 #if MEASURED_BOOT
 int plat_mboot_measure_image(unsigned int image_id, image_info_t *image_data);
@@ -229,6 +240,8 @@ void plat_default_ea_handler(unsigned int ea_reason, uint64_t syndrome, void *co
 		void *handle, uint64_t flags);
 void plat_ea_handler(unsigned int ea_reason, uint64_t syndrome, void *cookie,
 		void *handle, uint64_t flags);
+void plat_handle_double_fault(uint32_t ea_reason, u_register_t esr_el3);
+void plat_handle_uncontainable_ea(void);
 
 /*
  * The following function is mandatory when the
@@ -268,6 +281,8 @@ int bl1_plat_handle_post_image_load(unsigned int image_id);
 /* Utility functions */
 void bl1_plat_calc_bl2_layout(const meminfo_t *bl1_mem_layout,
 			      meminfo_t *bl2_mem_layout);
+
+bool bl1_plat_is_shared_nv_ctr(void);
 
 #if MEASURED_BOOT
 void bl1_plat_mboot_init(void);
@@ -322,17 +337,9 @@ static inline void bl2_plat_mboot_finish(void)
 #endif /* MEASURED_BOOT || DICE_PROTECTION_ENVIRONMENTs */
 
 /*******************************************************************************
- * Mandatory BL2 at EL3 functions: Must be implemented
- * if RESET_TO_BL2 image is supported
+ * Optional BL2 functions (may be overridden)
  ******************************************************************************/
-void bl2_el3_early_platform_setup(u_register_t arg0, u_register_t arg1,
-				  u_register_t arg2, u_register_t arg3);
-void bl2_el3_plat_arch_setup(void);
-
-/*******************************************************************************
- * Optional BL2 at EL3 functions (may be overridden)
- ******************************************************************************/
-void bl2_el3_plat_prepare_exit(void);
+void bl2_plat_prepare_exit(void);
 
 /*******************************************************************************
  * Mandatory BL2U functions.
@@ -381,9 +388,9 @@ plat_local_state_t plat_get_target_pwr_state(unsigned int lvl,
 			unsigned int ncpu);
 
 /*******************************************************************************
- * Mandatory BL31 functions when ENABLE_RME=1
+ * Mandatory BL31 functions when ENABLE_RMM=1
  ******************************************************************************/
-#if ENABLE_RME
+#if ENABLE_RMM
 
 int plat_rmmd_get_cca_attest_token(uintptr_t buf, size_t *len,
 				   uintptr_t hash, size_t hash_size,
@@ -401,8 +408,9 @@ int plat_rmmd_el3_token_sign_push_req(
 int plat_rmmd_el3_token_sign_pull_resp(struct el3_token_sign_response *resp);
 size_t plat_rmmd_get_el3_rmm_shared_mem(uintptr_t *shared);
 int plat_rmmd_load_manifest(struct rmm_manifest *manifest);
-int plat_rmmd_mecid_key_update(uint16_t mecid);
+uintptr_t plat_rmmd_reserve_memory(size_t size, unsigned long alignment);
 
+#if RMMD_ENABLE_IDE_KEY_PROG
 /* The following 4 functions are to be implemented if
  * RMMD_ENABLE_IDE_KEY_PROG=1.
  * The following functions are expected to return E_RMM_* error codes.
@@ -420,7 +428,26 @@ int plat_rmmd_el3_ide_key_set_stop(uint64_t ecam_address, uint64_t root_port_id,
 int plat_rmmd_el3_ide_km_pull_response(uint64_t ecam_address, uint64_t root_port_id,
 				   uint64_t *req_resp, uint64_t *request_id,
 				   uint64_t *cookie);
-#endif /* ENABLE_RME */
+#endif /* RMMD_ENABLE_IDE_KEY_PROG */
+
+#endif /* ENABLE_RMM */
+
+#if (FIRME_SUPPORT_IDE_KM)
+int plat_get_root_complex_index(uint64_t ecam_address);
+int plat_ide_km_keyset_prog(uint64_t ecam_address, uint64_t flags,
+			    uint64_t keyset_id, uint64_t keyqw0,
+			    uint64_t keyqw1, uint64_t keyqw2, uint64_t keyqw3);
+int plat_ide_km_keyset_go(uint64_t ecam_address, uint64_t flags,
+			  uint64_t keyset_id);
+int plat_ide_km_keyset_stop(uint64_t ecam_address, uint64_t flags,
+			    uint64_t keyset_id);
+
+#if (PLAT_IDE_KM_PENDING_OPS_MAX != 0)
+int plat_ide_km_keyset_poll(uint64_t ecam_address, uint64_t keyset_id);
+int plat_ide_km_poll(uint64_t ecam_address, uint64_t *keyset_id_ret);
+#endif /* (PLAT_IDE_KM_PENDING_OPS_MAX != 0) */
+
+#endif /* FIRME_SUPPORT_IDE_KM */
 
 /*******************************************************************************
  * Optional BL31 functions (may be overridden)
@@ -449,18 +476,17 @@ int plat_get_enc_key_info(enum fw_enc_status_t fw_enc_status, uint8_t *key,
 /*******************************************************************************
  * Secure Partitions functions
  ******************************************************************************/
-const struct mmap_region *plat_get_secure_partition_mmap(void *cookie);
-const struct spm_mm_boot_info *plat_get_secure_partition_boot_info(
-		void *cookie);
-int plat_spm_sp_rd_load(struct sp_res_desc *rd, const void *ptr, size_t size);
-int plat_spm_sp_get_next_address(void **sp_base, size_t *sp_size,
-				 void **rd_base, size_t *rd_size);
 #if defined(SPD_spmd)
 int plat_spm_core_manifest_load(spmc_manifest_attribute_t *manifest,
 				const void *pm_addr);
 #endif
 #if defined(SPMC_AT_EL3)
+struct ffa_mtd;
 int plat_spmc_shmem_datastore_get(uint8_t **datastore, size_t *size);
+int plat_spmc_shmem_begin(struct ffa_mtd *desc);
+int plat_spmc_shmem_reclaim(struct ffa_mtd *desc);
+bool plat_spmc_rxtx_validate(uintptr_t rx_address, uintptr_t tx_address,
+			size_t buffer_size);
 #endif
 
 /*******************************************************************************
@@ -504,6 +530,12 @@ int32_t plat_get_soc_name(char *soc_name);
  * Optional function to check for SMCCC function availability for platform
  */
 int32_t plat_is_smccc_feature_available(u_register_t fid);
+
+/*
+ * Optional function to retrieve the base address of hardware DT from the
+ * platform.
+ */
+uintptr_t plat_get_hw_dt_base(void);
 
 /*******************************************************************************
  * FWU platform specific functions

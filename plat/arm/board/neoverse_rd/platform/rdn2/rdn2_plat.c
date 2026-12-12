@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -108,10 +108,10 @@ static struct gic600_multichip_data rdn2mc_multichip_data __init = {
 };
 #endif
 
-#if (NRD_PLATFORM_VARIANT == 2)
 static uintptr_t rdn2mc_multichip_gicr_frames[] = {
 	/* Chip 0's GICR Base */
 	PLAT_ARM_GICR_BASE,
+#if (NRD_PLATFORM_VARIANT == 2)
 #if NRD_CHIP_COUNT > 1
 	/* Chip 1's GICR BASE */
 	PLAT_ARM_GICR_BASE + NRD_REMOTE_CHIP_MEM_OFFSET(1),
@@ -124,9 +124,9 @@ static uintptr_t rdn2mc_multichip_gicr_frames[] = {
 	/* Chip 3's GICR BASE */
 	PLAT_ARM_GICR_BASE + NRD_REMOTE_CHIP_MEM_OFFSET(3),
 #endif
+#endif
 	UL(0)	/* Zero Termination */
 };
-#endif
 #endif /* IMAGE_BL31 */
 
 unsigned int plat_arm_nrd_get_platform_id(void)
@@ -148,6 +148,20 @@ unsigned int plat_arm_nrd_get_multi_chip_mode(void)
 }
 
 #if defined(IMAGE_BL31)
+
+void __init bl31_plat_arch_setup(void)
+{
+	arm_bl31_plat_arch_setup();
+
+#if (NRD_PLATFORM_VARIANT == 2)
+	if (plat_arm_nrd_get_multi_chip_mode()) {
+		gic600_multichip_init(&rdn2mc_multichip_data);
+	}
+#endif
+
+	gic_set_gicr_frames(rdn2mc_multichip_gicr_frames);
+}
+
 void bl31_platform_setup(void)
 {
 #if (NRD_PLATFORM_VARIANT == 2)
@@ -173,10 +187,6 @@ void bl31_platform_setup(void)
 				panic();
 			}
 		}
-
-		plat_arm_override_gicr_frames(
-			rdn2mc_multichip_gicr_frames);
-		gic600_multichip_init(&rdn2mc_multichip_data);
 	}
 #endif
 
@@ -213,6 +223,16 @@ int plat_spmc_shmem_begin(struct ffa_mtd *desc)
 int plat_spmc_shmem_reclaim(struct ffa_mtd *desc)
 {
 	return 0;
+}
+
+/*
+ * Allow the platform to validate the memory regions supplied for the
+ * RX/TX buffers.
+ */
+bool plat_spmc_rxtx_validate(uintptr_t rx_address, uintptr_t tx_address,
+			size_t buffer_size)
+{
+	return true;
 }
 
 int plat_spmd_handle_group0_interrupt(uint32_t intid)

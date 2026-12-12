@@ -1,10 +1,11 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
 #include <arch.h>
@@ -22,11 +23,8 @@
 #include <lib/xlat_tables/xlat_tables_compat.h>
 #include <platform_def.h>
 #include <services/arm_arch_svc.h>
+#include <services/firme/firme_mecid.h>
 #include <services/rmm_core_manifest.h>
-#if SPM_MM
-#include <services/spm_mm_partition.h>
-#endif
-
 #include <plat/arm/common/arm_config.h>
 #include <plat/arm/common/plat_arm.h>
 #include <plat/common/platform.h>
@@ -107,6 +105,12 @@ arm_config_t arm_config;
 #endif
 #endif
 
+#if ENABLE_LFA_BL31
+#define MAP_LFA_STORE						\
+	MAP_REGION_FLAT(PLAT_LFA_STORE_BASE, PLAT_LFA_STORE_SIZE,		\
+			MT_MEMORY | MT_RO | MT_NS)
+#endif /* ENABLE_LFA_BL31 */
+
 /*
  * Table of memory regions for various BL stages to map using the MMU.
  * This doesn't include Trusted SRAM as setup_page_tables() already takes care
@@ -156,10 +160,12 @@ defined(SPD_spmd))
 	ARM_MAP_EVENT_LOG_DRAM1,
 #endif /* MEASURED_BOOT && (SPD_tspd || SPD_opteed || SPD_spmd) */
 
-#if ENABLE_RME
+#if ENABLE_RMM
 	ARM_MAP_RMM_DRAM,
+#endif /* ENABLE_RMM */
+#if ENABLE_FEAT_RME
 	ARM_MAP_GPT_L1_DRAM,
-#endif /* ENABLE_RME */
+#endif
 #ifdef SPD_tspd
 	ARM_MAP_TSP_SEC_MEM,
 #endif
@@ -175,7 +181,7 @@ defined(SPD_spmd))
 	 */
 	ARM_MAP_BL1_RW,
 #endif /* CRYPTO_SUPPORT && !RESET_TO_BL2 */
-#if SPM_MM || SPMC_AT_EL3
+#if SPMC_AT_EL3
 	ARM_SP_IMAGE_MMAP,
 #endif
 #if ARM_BL31_IN_DRAM
@@ -218,11 +224,10 @@ const mmap_region_t plat_arm_mmap[] = {
 	MAP_DEVICE1,
 #endif /* FVP_GICR_REGION_PROTECTION */
 	ARM_V2M_MAP_MEM_PROTECT,
-#if SPM_MM
-	ARM_SPM_BUF_EL3_MMAP,
-#endif
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 	ARM_MAP_GPT_L1_DRAM,
+#endif
+#if ENABLE_RMM
 	ARM_MAP_EL3_RMM_SHARED_MEM,
 #endif
 #ifdef MAP_FW_NS_HANDOFF
@@ -231,27 +236,14 @@ const mmap_region_t plat_arm_mmap[] = {
 #if defined(MAP_EL3_FW_HANDOFF) && !RESET_TO_BL31
 	MAP_EL3_FW_HANDOFF,
 #endif
+#if ENABLE_LFA_BL31
+	ARM_MAP_LFA_RELOCATABLE_DATA,
+	ARM_MAP_LFA_RELOCATABLE_CODE,
+	MAP_LFA_STORE,
+#endif /* ENABLE_LFA_BL31 */
 	{ 0 }
 };
 
-#if defined(IMAGE_BL31) && SPM_MM
-const mmap_region_t plat_arm_secure_partition_mmap[] = {
-	V2M_MAP_IOFPGA_EL0, /* for the UART */
-	V2M_MAP_SECURE_SYSTEMREG_EL0, /* for initializing flash */
-#if PSA_FWU_SUPPORT
-	V2M_MAP_FLASH0_RW_EL0, /* for firmware update service in standalone mm */
-#endif
-	V2M_MAP_FLASH1_RW_EL0, /* for secure variable service in standalone mm */
-	MAP_REGION_FLAT(DEVICE0_BASE,
-			DEVICE0_SIZE,
-			MT_DEVICE | MT_RO | MT_SECURE | MT_USER),
-	ARM_SP_IMAGE_MMAP,
-	ARM_SP_IMAGE_NS_BUF_MMAP,
-	ARM_SP_IMAGE_RW_MMAP,
-	ARM_SPM_BUF_EL0_MMAP,
-	{0}
-};
-#endif
 #endif
 #ifdef IMAGE_BL32
 const mmap_region_t plat_arm_mmap[] = {
@@ -302,56 +294,6 @@ static unsigned int get_interconnect_master(void)
 
 	assert(master < FVP_CLUSTER_COUNT);
 	return master;
-}
-#endif
-
-#if defined(IMAGE_BL31) && SPM_MM
-/*
- * Boot information passed to a secure partition during initialisation. Linear
- * indices in MP information will be filled at runtime.
- */
-static spm_mm_mp_info_t sp_mp_info[] = {
-	[0] = {0x80000000, 0},
-	[1] = {0x80000001, 0},
-	[2] = {0x80000002, 0},
-	[3] = {0x80000003, 0},
-	[4] = {0x80000100, 0},
-	[5] = {0x80000101, 0},
-	[6] = {0x80000102, 0},
-	[7] = {0x80000103, 0},
-};
-
-const spm_mm_boot_info_t plat_arm_secure_partition_boot_info = {
-	.h.type              = PARAM_SP_IMAGE_BOOT_INFO,
-	.h.version           = VERSION_1,
-	.h.size              = sizeof(spm_mm_boot_info_t),
-	.h.attr              = 0,
-	.sp_mem_base         = ARM_SP_IMAGE_BASE,
-	.sp_mem_limit        = ARM_SP_IMAGE_LIMIT,
-	.sp_image_base       = ARM_SP_IMAGE_BASE,
-	.sp_stack_base       = PLAT_SP_IMAGE_STACK_BASE,
-	.sp_heap_base        = ARM_SP_IMAGE_HEAP_BASE,
-	.sp_ns_comm_buf_base = PLAT_SP_IMAGE_NS_BUF_BASE,
-	.sp_shared_buf_base  = PLAT_SPM_BUF_BASE,
-	.sp_image_size       = ARM_SP_IMAGE_SIZE,
-	.sp_pcpu_stack_size  = PLAT_SP_IMAGE_STACK_PCPU_SIZE,
-	.sp_heap_size        = ARM_SP_IMAGE_HEAP_SIZE,
-	.sp_ns_comm_buf_size = PLAT_SP_IMAGE_NS_BUF_SIZE,
-	.sp_shared_buf_size  = PLAT_SPM_BUF_SIZE,
-	.num_sp_mem_regions  = ARM_SP_IMAGE_NUM_MEM_REGIONS,
-	.num_cpus            = PLATFORM_CORE_COUNT,
-	.mp_info             = &sp_mp_info[0],
-};
-
-const struct mmap_region *plat_get_secure_partition_mmap(void *cookie)
-{
-	return plat_arm_secure_partition_mmap;
-}
-
-const struct spm_mm_boot_info *plat_get_secure_partition_boot_info(
-		void *cookie)
-{
-	return &plat_arm_secure_partition_boot_info;
 }
 #endif
 
@@ -589,41 +531,45 @@ int32_t plat_get_soc_name(char *soc_name)
 			plat_get_soc_revision());
 	return SMC_ARCH_CALL_SUCCESS;
 }
-#if ENABLE_RME
 
+#if ENABLE_RMM
 /* BDF mappings for RP0 RC0 */
-const struct bdf_mapping_info rc0rp0_bdf_data[] = {
-	/* BDF0 */
+static struct bdf_mapping_info rc0rp0_bdf_data[] = {
+	/* BDF range [0x0000, 0x7FFF] (inclusive) */
 	{0U,		/* mapping_base */
-	 0x8000U,	/* mapping_top */
+	 0x7FFFU,	/* mapping_top */
 	 0U,		/* mapping_off */
 	 0U		/* smmu_idx */
 	}
 };
 
-/* Root ports for RC0 */
-const struct root_port_info rc0rp_data[] = {
-	/* RP0 */
-	{0U,						/* root_port_id */
-	 0U,						/* padding */
-	 ARRAY_SIZE(rc0rp0_bdf_data),			/* num_bdf_mappings */
-	 (struct bdf_mapping_info *)rc0rp0_bdf_data	/* bdf_mappings */
+/* BDF mappings for RP1 RC0 */
+static struct bdf_mapping_info rc0rp1_bdf_data[] = {
+	/* BDF range [0x8000, 0xFFFF] (inclusive) */
+	{0x8000U,	/* mapping_base */
+	 0xFFFFU,	/* mapping_top */
+	 0U,		/* mapping_off */
+	 0U		/* smmu_idx */
 	}
+};
+
+/* Root Port IDs for FVP */
+#define RC0_RP0_BDF		0x8U		/* Bus: 0x0 Dev: 0x1 Func: 0x0 */
+#define RC0_RP1_BDF		0x10U		/* Bus: 0x0 Dev: 0x2 Func: 0x0 */
+
+/* Root ports for RC0 */
+static struct root_port_info rc0_ports[] = {
+	ROOT_PORT(RC0_RP0_BDF, rc0rp0_bdf_data),
+	ROOT_PORT(RC0_RP1_BDF, rc0rp1_bdf_data),
 };
 
 /* Root complexes */
-const struct root_complex_info rc_data[] = {
-	/* RC0 */
-	{PCIE_EXP_BASE,				/* ecam_base */
-	 0U,					/* segment */
-	 {0U, 0U, 0U},				/* padding */
-	 ARRAY_SIZE(rc0rp_data),		/* num_root_ports */
-	 (struct root_port_info *)rc0rp_data	/* root_ports */
-	}
+static struct root_complex_info fvp_rc_info[] = {
+	ROOT_COMPLEX(PCIE_EXP_BASE, 0U, rc0_ports),
 };
 
 /* Number of PCIe Root Complexes */
-#define FVP_RMM_RC_COUNT	ARRAY_SIZE(rc_data)
+#define FVP_RMM_RC_COUNT	ARRAY_SIZE(fvp_rc_info)
 
 /*
  * Get a pointer to the RMM-EL3 Shared buffer and return it
@@ -805,11 +751,11 @@ int plat_rmmd_load_manifest(struct rmm_manifest *manifest)
 
 	/* Scan all root complex entries */
 	for (unsigned long i = 0UL; i < num_root_complex; i++) {
-		num_root_ports += rc_data[i].num_root_ports;
+		num_root_ports += fvp_rc_info[i].num_root_ports;
 
 		/* Scan all root ports entries in root complex */
-		for (unsigned int j = 0U; j < rc_data[i].num_root_ports; j++) {
-			num_bdf_mappings += rc_data[i].root_ports[j].num_bdf_mappings;
+		for (unsigned int j = 0U; j < fvp_rc_info[i].num_root_ports; j++) {
+			num_bdf_mappings += fvp_rc_info[i].root_ports[j].num_bdf_mappings;
 		}
 	}
 
@@ -926,8 +872,6 @@ int plat_rmmd_load_manifest(struct rmm_manifest *manifest)
 
 	/* Set number of device non-coherent address ranges based on DT */
 	num_ncoh_regions = FCONF_GET_PROPERTY(hw_config, pci_props, num_ncoh_regions);
-	/* At least 1 PCIe region need to be described in DT */
-	assert((num_ncoh_regions > 0) && (num_ncoh_regions <= 2));
 
 	for (unsigned long i = 0UL; i < num_ncoh_regions; i++) {
 		ncoh_region_ptr[i].base =
@@ -991,25 +935,21 @@ int plat_rmmd_load_manifest(struct rmm_manifest *manifest)
 
 	/* Fill PCIe root complex info structures */
 	for (unsigned long i = 0U; i < num_root_complex; i++) {
-		const struct root_complex_info *rc_info = &rc_data[i];
+		const struct root_complex_info *rc_info = &fvp_rc_info[i];
 		const struct root_port_info *rp_info = rc_info->root_ports;
 
-		/* Copy root complex data, except root_ports pointer */
-		(void)memcpy((void *)rc_ptr, (void *)rc_info,
-			sizeof(struct root_complex_info) - sizeof(struct root_port_info *));
-
-		/* Set root_ports for root complex */
+		rc_ptr->ecam_base = rc_info->ecam_base;
+		rc_ptr->segment = rc_info->segment;
+		rc_ptr->num_root_ports = rc_info->num_root_ports;
 		rc_ptr->root_ports = rp_ptr;
 
 		/* Scan root ports */
 		for (unsigned int j = 0U; j < rc_ptr->num_root_ports; j++) {
 			const struct bdf_mapping_info *bdf_info = rp_info->bdf_mappings;
 
-			/* Copy root port data, except bdf_mappings pointer */
-			(void)memcpy((void *)rp_ptr, (void *)rp_info,
-				sizeof(struct root_port_info) - sizeof(struct bdf_mapping_info *));
-
-			/* Set bdf_mappings for root port */
+			rp_ptr->root_port_id = rp_info->root_port_id;
+			rp_ptr->padding = rp_info->padding;
+			rp_ptr->num_bdf_mappings = rp_info->num_bdf_mappings;
 			rp_ptr->bdf_mappings = bdf_ptr;
 
 			/* Copy all BDF mappings for root port */
@@ -1041,7 +981,7 @@ int plat_rmmd_load_manifest(struct rmm_manifest *manifest)
 /*
  * Update encryption key associated with @mecid.
  */
-int plat_rmmd_mecid_key_update(uint16_t mecid)
+int plat_firme_mec_refresh(uint16_t mecid, uint8_t reason)
 {
 	/*
 	 * FVP does not provide an interface to change the encryption key associated
@@ -1049,4 +989,14 @@ int plat_rmmd_mecid_key_update(uint16_t mecid)
 	 */
 	return 0;
 }
-#endif /* ENABLE_RME */
+
+uint8_t plat_firme_get_common_mecid_width(void)
+{
+
+	/*
+	 * Use the PE MECID width as the system MECID width is expected to be the same for all
+	 * system components on FVP.
+	 */
+	return (uint8_t)EXTRACT(MECIDR_EL2_MECIDWidthm1, read_mecidr_el2());
+}
+#endif /* ENABLE_RMM */

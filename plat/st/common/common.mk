@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2023-2025, STMicroelectronics - All Rights Reserved
+# Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved
 # Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
@@ -12,6 +12,9 @@ STM32MP_UART_BAUDRATE		?=	115200
 
 TRUSTED_BOARD_BOOT		?=	0
 STM32MP_USE_EXTERNAL_HEAP	?=	0
+
+# Don't have the Linux kernel as a BL33 image by default
+ARM_LINUX_KERNEL_AS_BL33	:=	0
 
 # Use secure library from the ROM code for authentication
 STM32MP_CRYPTO_ROM_LIB		?=	0
@@ -32,6 +35,47 @@ ifeq ($(findstring clang,$(notdir $(CC))),)
 TF_CFLAGS			+=	-Wformat-signedness
 endif
 
+# TODO: those flags should be removed from here when they are enabled in cflags.mk
+BL_FLAGS			+=	-Wundef
+BL_FLAGS			+=	-Wold-style-definition
+BL_FLAGS			+=	-Wmissing-prototypes
+
+# Boot devices
+STM32MP_EMMC			?=	0
+STM32MP_SDMMC			?=	0
+STM32MP_RAW_NAND		?=	0
+STM32MP_SPI_NAND		?=	0
+STM32MP_SPI_NOR			?=	0
+STM32MP_HYPERFLASH		?=	0
+
+# Put both BL2 and FIP in eMMC boot partition
+STM32MP_EMMC_BOOT		?=	0
+
+# Serial boot devices
+STM32MP_UART_PROGRAMMER		?=	0
+STM32MP_USB_PROGRAMMER		?=	0
+
+STM32MP_PSA_FWU_AB_SUPPORT	?=	0
+
+ifeq ($(STM32MP_PSA_FWU_AB_SUPPORT)-$(PSA_FWU_SUPPORT),1-0)
+$(info Disable STM32MP_PSA_FWU_AB_SUPPORT flag. PSA_FWU_SUPPORT is disabled )
+override STM32MP_PSA_FWU_AB_SUPPORT	:=	0
+endif
+
+ifneq ($(filter 1,${STM32MP_UART_PROGRAMMER} ${STM32MP_USB_PROGRAMMER}),)
+ifeq (${PSA_FWU_SUPPORT},1)
+$(info Disable PSA_FWU_SUPPORT flag for serial device)
+override PSA_FWU_SUPPORT	:=	0
+endif
+# Stub Power Management functions for serial boot
+STM32MP_SUPPORT_PM		:=	0
+else
+STM32MP_SUPPORT_PM		:=	1
+endif
+
+# Halt CPU on panic
+STM32MP_HALT_ON_PANIC		?=	${DEBUG}
+
 # Number of TF-A copies in the device
 STM32_TF_A_COPIES		:=	2
 
@@ -41,7 +85,11 @@ PLAT_PARTITION_MAX_ENTRIES	:=	$(shell echo $$(($(STM32_TF_A_COPIES) + $(STM32_EX
 ifeq (${PSA_FWU_SUPPORT},1)
 # Number of banks of updatable firmware
 NR_OF_FW_BANKS			:=	2
+ifeq (${STM32MP_PSA_FWU_AB_SUPPORT},1)
+NR_OF_IMAGES_IN_FW_BANK		:=	3
+else
 NR_OF_IMAGES_IN_FW_BANK		:=	1
+endif
 
 FWU_MAX_PART = $(shell echo $$(($(STM32_TF_A_COPIES) + 2 + $(NR_OF_FW_BANKS))))
 ifeq ($(shell test $(FWU_MAX_PART) -gt $(PLAT_PARTITION_MAX_ENTRIES); echo $$?),0)
@@ -50,22 +98,8 @@ $(PLAT_PARTITION_MAX_ENTRIES)")
 endif
 endif
 
-# Boot devices
-STM32MP_EMMC			?=	0
-STM32MP_SDMMC			?=	0
-STM32MP_RAW_NAND		?=	0
-STM32MP_SPI_NAND		?=	0
-STM32MP_SPI_NOR			?=	0
-
-# Put both BL2 and FIP in eMMC boot partition
-STM32MP_EMMC_BOOT		?=	0
-
-# Serial boot devices
-STM32MP_UART_PROGRAMMER		?=	0
-STM32MP_USB_PROGRAMMER		?=	0
-
-$(eval DTC_V = $(shell $($(ARCH)-dtc) -v | awk '{print $$NF}'))
-$(eval DTC_VERSION = $(shell printf "%d" $(shell echo ${DTC_V} | cut -d- -f1 | sed "s/\./0/g" | grep -o "[0-9]*")))
+DTC_V := $(shell $($(ARCH)-dtc) -v | awk '{print $$NF}')
+DTC_VERSION := $(shell printf "%d" $(shell echo ${DTC_V} | cut -d- -f1 | sed "s/\./0/g" | grep -o "[0-9]*"))
 DTC_CPPFLAGS			+=	${INCLUDES}
 DTC_FLAGS			+=	-Wno-unit_address_vs_reg
 ifeq ($(shell test $(DTC_VERSION) -ge 10601; echo $$?),0)
@@ -73,8 +107,11 @@ DTC_FLAGS			+=	-Wno-interrupt_provider
 endif
 
 # Macros and rules to build TF binary
-STM32_TF_ELF_LDFLAGS		:=	--hash-style=gnu --as-needed
 STM32_TF_LINKERFILE		:=	${BUILD_PLAT}/${PLAT}.ld
+STM32_TF_ELF_LDFLAGS		:=	$(call ld_prefix,--hash-style=gnu)
+STM32_TF_ELF_LDFLAGS		+=	$(call ld_prefix,--as-needed)
+STM32_TF_ELF_LDFLAGS		+=	$(call ld_prefix,--script ${STM32_TF_LINKERFILE})
+STM32_TF_ELF_LDFLAGS		+=	-static
 
 ASFLAGS				+=	-DBL2_BIN_PATH=\"${BUILD_PLAT}/bl2.bin\"
 
@@ -85,10 +122,13 @@ STM32IMAGE_SRC			:=	${STM32IMAGEPATH}/stm32image.c
 STM32_DEPS			+=	${STM32IMAGE}
 
 FIP_DEPS			+=	dtbs
-STM32MP_HW_CONFIG		:=	${BL33_CFG}
 
-# Add the HW_CONFIG to FIP and specify the same to certtool
+# BL33_CFG is optional: without it, BL33 uses its own embedded DT.
+ifneq (${BL33_CFG},)
+STM32MP_HW_CONFIG		:=	${BL33_CFG}
+# Add the HW_CONFIG to FIP and specify the same to certtool.
 $(eval $(call TOOL_ADD_PAYLOAD,${STM32MP_HW_CONFIG},--hw-config))
+endif
 
 # Add the build options to pack Trusted OS Extra1 and Trusted OS Extra2 images
 # in the FIP if the platform requires.
@@ -100,41 +140,51 @@ $(eval $(call TOOL_ADD_IMG,BL32_EXTRA2,--tos-fw-extra2,,$(ENCRYPT_BL32)))
 endif
 
 # Enable flags for C files
-$(eval $(call assert_booleans,\
+$(call assert_booleans,\
 	$(sort \
+		ARM_LINUX_KERNEL_AS_BL33 \
 		PLAT_XLAT_TABLES_DYNAMIC \
 		STM32MP_EMMC \
 		STM32MP_EMMC_BOOT \
+		STM32MP_HALT_ON_PANIC \
+		STM32MP_HYPERFLASH \
+		STM32MP_PSA_FWU_AB_SUPPORT \
 		STM32MP_RAW_NAND \
 		STM32MP_RECONFIGURE_CONSOLE \
 		STM32MP_SDMMC \
 		STM32MP_SPI_NAND \
 		STM32MP_SPI_NOR \
+		STM32MP_SUPPORT_PM \
 		STM32MP_UART_PROGRAMMER \
 		STM32MP_USB_PROGRAMMER \
-)))
+))
 
-$(eval $(call assert_numerics,\
+$(call assert_numerics,\
 	$(sort \
 		STM32_TF_VERSION \
 		STM32MP_UART_BAUDRATE \
-)))
+))
 
-$(eval $(call add_defines,\
+$(call add_defines,\
 	$(sort \
+		ARM_LINUX_KERNEL_AS_BL33 \
 		PLAT_XLAT_TABLES_DYNAMIC \
 		STM32_TF_VERSION \
 		STM32MP_EMMC \
 		STM32MP_EMMC_BOOT \
+		STM32MP_HALT_ON_PANIC \
+		STM32MP_HYPERFLASH \
+		STM32MP_PSA_FWU_AB_SUPPORT \
 		STM32MP_RAW_NAND \
 		STM32MP_RECONFIGURE_CONSOLE \
 		STM32MP_SDMMC \
 		STM32MP_SPI_NAND \
 		STM32MP_SPI_NOR \
+		STM32MP_SUPPORT_PM \
 		STM32MP_UART_BAUDRATE \
 		STM32MP_UART_PROGRAMMER \
 		STM32MP_USB_PROGRAMMER \
-)))
+))
 
 # Include paths and source files
 PLAT_INCLUDES			+=	-Iplat/st/common/include/
@@ -159,12 +209,14 @@ PLAT_BL_COMMON_SOURCES		+=	drivers/clk/clk.c				\
 					drivers/st/clk/stm32mp_clkfunc.c		\
 					drivers/st/ddr/stm32mp_ddr.c			\
 					drivers/st/gpio/stm32_gpio.c			\
+					drivers/st/nvmem/nvmem.c			\
+					drivers/st/nvmem/stm32mp_tamp_nvram_core.c	\
 					drivers/st/regulator/regulator_core.c		\
 					drivers/st/regulator/regulator_fixed.c		\
-					plat/st/common/stm32mp_dt.c
+					plat/st/common/stm32mp_dt.c			\
+					plat/st/common/stm32mp_fconf_fuse.c
 
 BL2_SOURCES			+=	${FCONF_SOURCES} ${FCONF_DYN_SOURCES}
-BL2_SOURCES			+=	$(ZLIB_SOURCES)
 
 BL2_SOURCES			+=	drivers/io/io_fip.c				\
 					plat/st/common/bl2_io_storage.c			\
@@ -246,7 +298,20 @@ ifneq ($(filter 1,${STM32MP_RAW_NAND} ${STM32MP_SPI_NAND}),)
 ifneq (${STM32MP_FORCE_MTD_START_OFFSET},)
 $(eval $(call add_define_val,STM32MP_NAND_FIP_OFFSET,${STM32MP_FORCE_MTD_START_OFFSET}))
 endif
+ifneq (${STM32MP_NAND_FIP_RECOVERY_OFFSET},)
+ifneq (${PSA_FWU_SUPPORT},0)
+$(error STM32MP_NAND_FIP_RECOVERY_OFFSET requires PSA_FWU_SUPPORT=0)
+endif
+$(eval $(call add_define_val,STM32MP_NAND_FIP_RECOVERY_OFFSET,${STM32MP_NAND_FIP_RECOVERY_OFFSET}))
+endif
 BL2_SOURCES			+=	drivers/mtd/nand/core.c
+endif
+
+ifeq (${STM32MP_HYPERFLASH},1)
+ifneq (${STM32MP_FORCE_MTD_START_OFFSET},)
+$(eval $(call add_define_val,STM32MP_HYPERFLASH_FIP_OFFSET,${STM32MP_FORCE_MTD_START_OFFSET}))
+endif
+BL2_SOURCES			+=	drivers/mtd/hyperflash/hyperflash.c
 endif
 
 ifneq ($(filter 1,${STM32MP_UART_PROGRAMMER} ${STM32MP_USB_PROGRAMMER}),)

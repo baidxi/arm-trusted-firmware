@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -18,6 +18,7 @@
 	.globl	plat_crash_console_init
 	.globl	plat_crash_console_flush
 	.globl	plat_crash_console_putc
+	.globl	plat_panic_handler
 	.globl	plat_report_exception
 
 func platform_mem_init
@@ -113,8 +114,10 @@ func plat_crash_console_init
 	mov_imm	x1, DEBUG_UART_TX_GPIO_BANK_ADDRESS
 	/* Set GPIO mode alternate */
 	ldr	w2, [x1, #GPIO_MODE_OFFSET]
-	bic	w2, w2, #(GPIO_MODE_MASK << GPIO_TX_SHIFT)
-	orr	w2, w2, #(GPIO_MODE_ALTERNATE << GPIO_TX_SHIFT)
+	mov_imm w0, (GPIO_MODE_MASK << GPIO_TX_SHIFT)
+	bic	w2, w2, w0
+	mov_imm w0, (GPIO_MODE_ALTERNATE << GPIO_TX_SHIFT)
+	orr	w2, w2, w0
 	str	w2, [x1, #GPIO_MODE_OFFSET]
 	/* Set GPIO speed low */
 	ldr	w2, [x1, #GPIO_SPEED_OFFSET]
@@ -127,15 +130,19 @@ func plat_crash_console_init
 	/* Set alternate */
 #if DEBUG_UART_TX_GPIO_PORT >= GPIO_ALT_LOWER_LIMIT
 	ldr	w2, [x1, #GPIO_AFRH_OFFSET]
-	bic	w2, w2, #(GPIO_ALTERNATE_MASK << \
+	mov_imm w0, (GPIO_ALTERNATE_MASK << \
 				((DEBUG_UART_TX_GPIO_PORT - GPIO_ALT_LOWER_LIMIT) << 2))
-	orr	w2, w2, #(DEBUG_UART_TX_GPIO_ALTERNATE << \
+	bic	w2, w2, w0
+	mov_imm w0, (DEBUG_UART_TX_GPIO_ALTERNATE << \
 				((DEBUG_UART_TX_GPIO_PORT - GPIO_ALT_LOWER_LIMIT) << 2))
+	orr	w2, w2, w0
 	str	w2, [x1, #GPIO_AFRH_OFFSET]
 #else
 	ldr	w2, [x1, #GPIO_AFRL_OFFSET]
-	bic	w2, w2, #(GPIO_ALTERNATE_MASK << (DEBUG_UART_TX_GPIO_PORT << 2))
-	orr	w2, w2, #(DEBUG_UART_TX_GPIO_ALTERNATE << (DEBUG_UART_TX_GPIO_PORT << 2))
+	mov_imm w0, (GPIO_ALTERNATE_MASK << (DEBUG_UART_TX_GPIO_PORT << 2))
+	bic	w2, w2, w0
+	mov_imm w0, (DEBUG_UART_TX_GPIO_ALTERNATE << (DEBUG_UART_TX_GPIO_PORT << 2))
+	orr	w2, w2, w0
 	str	w2, [x1, #GPIO_AFRL_OFFSET]
 #endif
 	/* Clear UART clock flexgen divisors, keep enable bit */
@@ -177,6 +184,21 @@ func plat_crash_console_putc
 1:
 	b	console_stm32_core_putc
 endfunc plat_crash_console_putc
+
+	/* -----------------------------------------------------
+	 * void plat_panic_handler(void) __dead2;
+	 * Endless loop if STM32MP_HALT_ON_PANIC is set, system
+	 * reset otherwise.
+	 * -----------------------------------------------------
+	 */
+func plat_panic_handler
+#if STM32MP_HALT_ON_PANIC
+	wfi
+	b	plat_panic_handler
+#else
+	bl	stm32mp_system_reset
+#endif
+endfunc plat_panic_handler
 
 #ifdef IMAGE_BL2
 	/* ---------------------------------------------

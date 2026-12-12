@@ -17,7 +17,15 @@
 #define __section(x)	__attribute__((__section__(x)))
 #define __fallthrough	__attribute__((__fallthrough__))
 #define __noinline	__attribute__((__noinline__))
+#define __pure		__attribute__((__pure__))
+#if ENABLE_PAUTH
 #define __no_pauth	__attribute__((target("branch-protection=none")))
+#else
+#define __no_pauth
+#endif
+#if !ENABLE_FEAT_MORELLO
+#define __capability
+#endif
 #if RECLAIM_INIT_CODE
 /*
  * Add each function to a section that is unique so the functions can still
@@ -46,5 +54,7 @@
 
 #define __predict_true(exp)     (exp)
 #define __predict_false(exp)    (exp)
+
+#define __BSD_VISIBLE		0
 
 #endif /* CDEFS_H */

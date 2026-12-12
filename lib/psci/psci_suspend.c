@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -51,11 +51,13 @@ static void psci_suspend_to_pwrdown_start(unsigned int idx,
 	PUBLISH_EVENT_ARG(psci_suspend_pwrdown_start, &idx);
 
 #if PSCI_OS_INIT_MODE
+	if (psci_suspend_mode == OS_INIT) {
 #ifdef PLAT_MAX_CPU_SUSPEND_PWR_LVL
-	end_pwrlvl = PLAT_MAX_CPU_SUSPEND_PWR_LVL;
+		end_pwrlvl = PLAT_MAX_CPU_SUSPEND_PWR_LVL;
 #else
-	end_pwrlvl = PLAT_MAX_PWR_LVL;
+		end_pwrlvl = PLAT_MAX_PWR_LVL;
 #endif
+	}
 #endif
 
 	/* Save PSCI target power level for the suspend finisher handler */
@@ -65,15 +67,16 @@ static void psci_suspend_to_pwrdown_start(unsigned int idx,
 	 * Flush the target power level as it might be accessed on power up with
 	 * Data cache disabled.
 	 */
-	psci_flush_cpu_data(psci_svc_cpu_data.target_pwrlvl);
+	psci_flush_cpu_data(psci_svc_cpu_data);
 
 	/*
 	 * Call the cpu suspend handler registered by the Secure Payload
 	 * Dispatcher to let it do any book-keeping. If the handler encounters an
 	 * error, it's expected to assert within
 	 */
-	if ((psci_spd_pm != NULL) && (psci_spd_pm->svc_suspend != NULL))
+	if ((psci_spd_pm != NULL) && (psci_spd_pm->svc_suspend != NULL)) {
 		psci_spd_pm->svc_suspend(max_off_lvl);
+	}
 
 #if !HW_ASSISTED_COHERENCY
 	/*
@@ -82,8 +85,9 @@ static void psci_suspend_to_pwrdown_start(unsigned int idx,
 	 * HW_ASSISTED_COHERENCY = 0 platforms that can safely perform these
 	 * actions with data caches enabled.
 	 */
-	if (psci_plat_pm_ops->pwr_domain_suspend_pwrdown_early != NULL)
+	if (psci_plat_pm_ops->pwr_domain_suspend_pwrdown_early != NULL) {
 		psci_plat_pm_ops->pwr_domain_suspend_pwrdown_early(state_info);
+	}
 #endif
 	/*
 	 * Arch. management. Initiate power down sequence.
@@ -170,6 +174,12 @@ int psci_cpu_suspend_start(unsigned int idx,
 	if (psci_plat_pm_ops->pwr_domain_validate_suspend != NULL) {
 		rc = psci_plat_pm_ops->pwr_domain_validate_suspend(state_info);
 		if (rc != PSCI_E_SUCCESS) {
+#ifdef PLAT_MAX_CPU_SUSPEND_PWR_LVL
+			unsigned int max_pwrlvl = PLAT_MAX_CPU_SUSPEND_PWR_LVL;
+#else
+			unsigned int max_pwrlvl = PLAT_MAX_PWR_LVL;
+#endif
+			psci_set_pwr_domains_to_run(idx, max_pwrlvl);
 			goto suspend_exit;
 		}
 	}
@@ -185,7 +195,7 @@ int psci_cpu_suspend_start(unsigned int idx,
 
 	if (is_power_down_state != 0U) {
 		max_off_lvl = psci_find_max_off_lvl(state_info);
-		psci_suspend_to_pwrdown_start(idx, end_pwrlvl, end_pwrlvl, state_info);
+		psci_suspend_to_pwrdown_start(idx, end_pwrlvl, max_off_lvl, state_info);
 	}
 
 #if USE_GIC_DRIVER

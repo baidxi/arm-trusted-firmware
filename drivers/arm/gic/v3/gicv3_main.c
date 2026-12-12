@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2023, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -109,16 +109,14 @@ void __init gicv3_driver_init(const gicv3_driver_data_t *plat_driver_data)
 
 	assert(IS_IN_EL3());
 
-	assert((plat_driver_data->interrupt_props_num != 0U) ?
-	       (plat_driver_data->interrupt_props != NULL) : 1);
+	assert((plat_driver_data->interrupt_props_num == 0U) ||
+			(plat_driver_data->interrupt_props != NULL));
 
 	/* Check for system register support */
 #ifndef __aarch64__
-	assert((read_id_pfr1() &
-			(ID_PFR1_GIC_MASK << ID_PFR1_GIC_SHIFT)) != 0U);
+	assert(EXTRACT(ID_PFR1_GIC, read_id_pfr1()) != 0U);
 #else
-	assert((read_id_aa64pfr0_el1() &
-			(ID_AA64PFR0_GIC_MASK << ID_AA64PFR0_GIC_SHIFT)) != 0U);
+	assert(EXTRACT(ID_AA64PFR0_GIC, read_id_aa64pfr0_el1()) != 0U);
 #endif /* !__aarch64__ */
 
 	gic_version = gicd_read_pidr2(plat_driver_data->gicd_base);
@@ -310,6 +308,7 @@ void gicv3_cpuif_enable(unsigned int proc_num)
 	isb();
 
 	write_icc_sre_el2(read_icc_sre_el2() | icc_sre_el3);
+	isb();
 	write_icc_sre_el1(ICC_SRE_SRE_BIT);
 	isb();
 
@@ -1145,13 +1144,13 @@ void gicv3_raise_sgi(unsigned int sgi_num, gicv3_irq_group_t group,
 	uint64_t sgi_val;
 
 	/* Verify interrupt number is in the SGI range */
-	assert((sgi_num >= MIN_SGI_ID) && (sgi_num < MIN_PPI_ID));
+	assert(sgi_num < MIN_PPI_ID);
 
 	/* Extract affinity fields from target */
-	aff0 = MPIDR_AFFLVL0_VAL(target);
-	aff1 = MPIDR_AFFLVL1_VAL(target);
-	aff2 = MPIDR_AFFLVL2_VAL(target);
-	aff3 = MPIDR_AFFLVL3_VAL(target);
+	aff0 = (unsigned int)MPIDR_AFFLVL0_VAL(target);
+	aff1 = (unsigned int)MPIDR_AFFLVL1_VAL(target);
+	aff2 = (unsigned int)MPIDR_AFFLVL2_VAL(target);
+	aff3 = (unsigned int)MPIDR_AFFLVL3_VAL(target);
 
 	/*
 	 * Make target list from affinity 0, and ensure GICv3 SGI can target

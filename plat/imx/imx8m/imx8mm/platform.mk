@@ -11,8 +11,7 @@ PLAT_INCLUDES		:=	-Iplat/imx/common/include		\
 				-Iplat/imx/imx8m/include		\
 				-Iplat/imx/imx8m/imx8mm/include		\
 				-Idrivers/imx/usdhc			\
-				-Iinclude/common/tbbr			\
-				-Iinclude/lib/libfdt
+				-Iinclude/common/tbbr
 
 # Include GICv3 driver files
 include drivers/arm/gic/v3/gicv3.mk
@@ -34,6 +33,7 @@ BL31_SOURCES		+=	common/desc_image_load.c			\
 				plat/imx/common/imx8_helpers.S			\
 				plat/imx/imx8m/gpc_common.c			\
 				plat/imx/imx8m/imx_hab.c			\
+				plat/imx/imx8m/imx8m_smc_validation.c		\
 				plat/imx/imx8m/imx_aipstz.c			\
 				plat/imx/imx8m/imx_rdc.c			\
 				plat/imx/imx8m/imx8m_csu.c			\
@@ -61,7 +61,7 @@ BL2_SOURCES		+=	common/desc_image_load.c			\
 				common/fdt_wrappers.c				\
 				plat/imx/common/imx8_helpers.S			\
 				plat/imx/common/imx_uart_console.S		\
-				plat/imx/imx8m/imx8mm/imx8mm_bl2_el3_setup.c	\
+				plat/imx/imx8m/imx8mm/imx8mm_bl2_setup.c	\
 				plat/imx/imx8m/imx8mm/gpc.c			\
 				plat/imx/imx8m/imx_aipstz.c			\
 				plat/common/plat_psci_common.c			\
@@ -155,7 +155,7 @@ ERRATA_A53_843419	:=	1
 ERRATA_A53_855873	:=	1
 
 IMX_DRAM_RETENTION	?=	1
-$(eval $(call assert_boolean,IMX_DRAM_RETENTION))
+$(call assert_boolean,IMX_DRAM_RETENTION)
 $(eval $(call add_define,IMX_DRAM_RETENTION))
 
 ifeq (${IMX_DRAM_RETENTION},1)
@@ -189,9 +189,12 @@ ifeq (${MEASURED_BOOT},1)
     $(info Including ${MEASURED_BOOT_MK})
     include ${MEASURED_BOOT_MK}
 
-BL2_SOURCES		+=	plat/imx/imx8m/imx8m_measured_boot.c	\
-				plat/imx/imx8m/imx8m_dyn_cfg_helpers.c	\
-				${EVENT_LOG_SOURCES}
+	BL2_SOURCES		+=	plat/imx/imx8m/imx8m_measured_boot.c	\
+					plat/imx/imx8m/imx8m_dyn_cfg_helpers.c	\
+					common/measured_boot_helpers.c
+
+    BL2_LIBS += $(LIBEVLOG_LIBS)
+    BL2_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
 endif
 
 ifeq (${SPD},trusty)

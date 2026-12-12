@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2024-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -19,6 +19,7 @@
 #include <platform_def.h>
 
 #define BSEC_IP_VERSION_1_0	U(0x10)
+#define BSEC_IP_VERSION_1_2	U(0x12)
 #define BSEC_IP_ID_3		U(0x100033)
 
 #define MAX_NB_TRIES		U(3)
@@ -41,7 +42,7 @@ static uint32_t otp_bank(uint32_t otp)
 
 static uint32_t otp_bit_mask(uint32_t otp)
 {
-	return BIT(otp & BSEC_OTP_MASK);
+	return BIT_32(otp & BSEC_OTP_MASK);
 }
 
 /*
@@ -175,7 +176,11 @@ uint32_t bsec_probe(void)
 	uint32_t version = bsec_get_version();
 	uint32_t id = bsec_get_id();
 
+#if STM32MP21
+	if ((version != BSEC_IP_VERSION_1_2) || (id != BSEC_IP_ID_3)) {
+#else /* STM32MP21 */
 	if ((version != BSEC_IP_VERSION_1_0) || (id != BSEC_IP_ID_3)) {
+#endif /* STM32MP21 */
 		EARLY_ERROR("%s: version = 0x%x, id = 0x%x\n", __func__, version, id);
 		panic();
 	}
@@ -446,10 +451,10 @@ uint32_t bsec_read_sp_lock(uint32_t otp, bool *value)
 }
 
 /*
- * bsec_get_secure_state: read state in BSEC status register.
- * return: secure state
+ * bsec_get_state: read state in BSEC status register.
+ * return: bsec state
  */
-uint32_t bsec_get_secure_state(void)
+uint32_t bsec_get_state(void)
 {
 	uint32_t state = BSEC_STATE_INVALID;
 	uint32_t status = bsec_get_status();
@@ -457,15 +462,18 @@ uint32_t bsec_get_secure_state(void)
 
 	if ((status & BSEC_OTPSR_INIT_DONE) == BSEC_OTPSR_INIT_DONE) {
 		/* NVSTATE is only valid if INIT_DONE */
-		uint32_t nvstates = (bsec_sr & BSEC_SR_NVSTATE_MASK) >> BSEC_SR_NVSTATE_SHIFT;
+		uint32_t nvstate = (bsec_sr & BSEC_SR_NVSTATE_MASK) >>
+				   BSEC_SR_NVSTATE_SHIFT;
 
-		if (nvstates == BSEC_SR_NVSTATE_OPEN) {
-			state = BSEC_STATE_SEC_OPEN;
-		} else if (nvstates == BSEC_SR_NVSTATE_CLOSED) {
-			state = BSEC_STATE_SEC_CLOSED;
+		if (nvstate != BSEC_SR_NVSTATE_CLOSED) {
+			ERROR("BSEC invalid nvstate %#x\n", nvstate);
 		} else {
-			VERBOSE("%s nvstates = %u\n", __func__, nvstates);
+			state = BSEC_STATE_CLOSED;
 		}
+	}
+
+	if ((bsec_sr & BSEC_SR_HVALID) != 0U) {
+		state |= BSEC_HARDWARE_KEY;
 	}
 
 	return state;

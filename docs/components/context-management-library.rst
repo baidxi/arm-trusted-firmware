@@ -105,7 +105,7 @@ for lower exception levels.
 
 	#define FEAT_STATE_DISABLED     	0
 	#define FEAT_STATE_ENABLED      	1
-	#define FEAT_STATE_CHECK        	2
+	#define FEAT_STATE_CHECKED        	2
 
 A pattern is established for feature enablement behavior.
 Each feature must support the 3 possible values with rigid semantics.
@@ -116,7 +116,7 @@ Each feature must support the 3 possible values with rigid semantics.
 - **FEAT_STATE_ALWAYS** - all code relating to this feature is always executed.
   Firmware expects this feature to be present in hardware.
 
-- **FEAT_STATE_CHECK** - same as ``FEAT_STATE_ALWAYS`` except that the feature's
+- **FEAT_STATE_CHECKED** - same as ``FEAT_STATE_ALWAYS`` except that the feature's
   existence will be checked at runtime. Default on dynamic platforms (example: FVP).
 
  .. note::
@@ -222,6 +222,9 @@ the Non-Secure, Realm and Secure security state context structures as listed bel
 	....
 	....
 
+	#if (ENABLE_FEAT_IDTE3 && defined(__aarch64__))
+	percpu_idregs_t idregs[CPU_CONTEXT_NUM];
+	#endif
 	}cpu_data_t;
 
 |CPU Data Structure|
@@ -231,36 +234,27 @@ the Secure, Non-Secure and Realm context structure addresses to ensure proper
 handling of the register state.
 See :ref:`Library APIs` section for more details.
 
+When FEAT_IDTE3 is enabled, the ID registers ID_AA64DFR0_EL1 and
+ID_AA64DFR1_EL1 are cached in the
+percpu_idregs_t idregs[CPU_CONTEXT_NUM] array within the CPU data
+structure. These cached copies are used to service trapped reads of the
+corresponding registers from lower exception levels. Because debug and
+trace features can vary across CPUs, these ID registers are cached
+per-CPU and per-world to accurately represent asymmetric
+configurations.
+
+The per-cpu cached ID registers are initialized in ``psci_arch_setup()``
+via ``cm_init_percpu_once_regs()``.
+
 CPU Context and Memory allocation
 =================================
 
 CPU Context
 ~~~~~~~~~~~
 The members of the context structure used by the EL3 firmware to preserve the
-state of CPU across exception levels for a given security state are listed below.
-
-.. code:: c
-
-	typedef struct cpu_context {
-	gp_regs_t gpregs_ctx;
-	el3_state_t el3state_ctx;
-
-	cve_2018_3639_t cve_2018_3639_ctx;
-
-	#if ERRATA_SPECULATIVE_AT
-	errata_speculative_at_t errata_speculative_at_ctx;
-	#endif
-
-	#if CTX_INCLUDE_PAUTH_REGS
-	pauth_t pauth_ctx;
-	#endif
-
-	#if (CTX_INCLUDE_EL2_REGS && IMAGE_BL31)
-	el2_sysregs_t el2_sysregs_ctx;
-	#else
-	el1_sysregs_t el1_sysregs_ctx;
-	#endif
-	} cpu_context_t;
+state of CPU across exception levels for a given security state are listed in
+the cpu_context structure, located in `lib/el3_runtime/aarch32/context.h`_ or
+`lib/el3_runtime/aarch64/context.h`_.
 
 Context Memory Allocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -279,7 +273,7 @@ handles memory allocation for ``Non-Secure`` world context for all CPUs.
 
 .. code:: c
 
-	static cpu_context_t psci_ns_context[PLATFORM_CORE_COUNT];
+	static PER_CPU_DEFINE(cpu_context_t, psci_ns_context);
 
 Secure-Context Memory
 ~~~~~~~~~~~~~~~~~~~~~
@@ -288,7 +282,7 @@ world context of all CPUs.
 
 .. code:: c
 
-	static spmd_spm_core_context_t spm_core_context[PLATFORM_CORE_COUNT];
+	static PER_CPU_DEFINE(spmd_spm_core_context_t, spm_core_context);
 
 Realm-Context Memory
 ~~~~~~~~~~~~~~~~~~~~
@@ -297,7 +291,7 @@ context of all CPUs.
 
 .. code:: c
 
-	rmmd_rmm_context_t rmm_context[PLATFORM_CORE_COUNT];
+	PER_CPU_DEFINE(rmmd_rmm_context_t, rmm_context);
 
 To summarize, the world-specific context structures are synchronized with
 per-CPU data structures, which means that each CPU will have an array of pointers
@@ -428,6 +422,13 @@ These functions are utilized by the world-specific dispatcher components running
 at EL3 to facilitate the saving and restoration of the EL2 system registers
 during a world switch.
 
+.. c:function::	void cm_el2_sysreg_context_save_gic(uint32_t security_state);
+.. c:function::	void cm_el2_sysreg_context_restore_gic(uint32_t security_state);
+
+These functions are utilized by world dispatcher components at EL3 to save and
+restore GIC-related EL2 system register context during a world switch. They are
+required when worlds do not share GIC context.
+
 Pauth Registers
 ---------------
 
@@ -442,8 +443,8 @@ via ``el3_exit``.
 
 .. code:: c
 
-	.macro save_gp_pmcr_pauth_regs
-	func restore_gp_pmcr_pauth_regs
+	.macro save_el3_runtime_regs
+	func restore_el3_runtime_regs
 
 Feature Enablement for Individual Worlds
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -499,7 +500,19 @@ structure and is intended to manage specific EL3 registers.
 	typedef struct per_world_context {
 		uint64_t ctx_cptr_el3;
 		uint64_t ctx_mpam3_el3;
+	#if (ENABLE_FEAT_IDTE3 && defined(IMAGE_BL31))
+		perworld_idregs_t idregs;
+	#endif
 	} per_world_context_t;
+
+When FEAT_IDTE3 (Trapping ID register accesses to EL3) is enabled,
+the ``per_world_context_t`` structure includes a ``perworld_idregs_t`` member
+that caches architectural ID registers common across all CPUs in a world.
+This cache allows EL3 firmware to provide consistent, virtualized ID register
+values to lower exception levels when traps occur. The cached values stored in
+``idregs`` are returned in place of the actual hardware register values.
+During initialization, the per-world ID register cache is populated by
+``idte3_init_cached_idregs_per_world()``.
 
 These functions facilitate the activation of architectural extensions that possess
 identical values across all cores for the individual Non-secure, Secure, and
@@ -554,7 +567,7 @@ EL3.
 EL3 execution context needs to setup at both boot time (cold and warm boot)
 entrypaths and at all the possible exception handlers routing to EL3 at runtime.
 
-*Copyright (c) 2024-2025, Arm Limited and Contributors. All rights reserved.*
+*Copyright (c) 2024-2026, Arm Limited and Contributors. All rights reserved.*
 
 .. |Context Memory Allocation| image:: ../resources/diagrams/context_memory_allocation.png
 .. |CPU Context Memory Configuration| image:: ../resources/diagrams/cpu_data_config_context_memory.png
@@ -564,4 +577,6 @@ entrypaths and at all the possible exception handlers routing to EL3 at runtime.
 .. |Root Context Sequence| image:: ../resources/diagrams/root_context_sequence.png
 .. _Trustzone for AArch64: https://developer.arm.com/documentation/102418/0101/TrustZone-in-the-processor/Switching-between-Security-states
 .. _Security States with RME: https://developer.arm.com/documentation/den0126/0100/Security-states
-.. _lib/el3_runtime/(aarch32/aarch64): https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git/tree/lib/el3_runtime
+.. _lib/el3_runtime/(aarch32/aarch64): https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git/+/master/lib/el3_runtime
+.. _lib/el3_runtime/aarch32/context.h: https://git.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a.git/+/master/include/lib/el3_runtime/aarch32/context.h
+.. _lib/el3_runtime/aarch64/context.h: https://git.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a.git/+/master/include/lib/el3_runtime/aarch64/context.h

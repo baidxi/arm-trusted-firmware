@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2020-2022, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -124,6 +124,12 @@
 #define ICC_EOIR1_EL1		S3_0_c12_c12_1
 #define ICC_SGI0R_EL1		S3_0_c12_c11_7
 
+/* ICC_SRE bit definitions */
+#define ICC_SRE_EN_BIT		BIT_32(3)
+#define ICC_SRE_DIB_BIT		BIT_32(2)
+#define ICC_SRE_DFB_BIT		BIT_32(1)
+#define ICC_SRE_SRE_BIT		BIT_32(0)
+
 /*******************************************************************************
  * Definitions for EL2 system registers for save/restore routine
  ******************************************************************************/
@@ -155,6 +161,8 @@
 #define TFSR_EL2		S3_4_C5_C6_0
 #define CONTEXTIDR_EL2		S3_4_C13_C0_1
 #define TTBR1_EL2		S3_4_C2_C0_1
+
+#define HAFGRTR_EL2_INIT_VAL	ULL(0)
 
 /*******************************************************************************
  * Generic timer memory mapped registers & offsets
@@ -190,6 +198,26 @@
 
 #define ID_REG_FIELD_MASK			ULL(0xf)
 
+/*******************************************************************************
+ * PFR0_EL1 - Definitions for AArch32 Processor Feature Register 0
+ ******************************************************************************/
+#define ID_PFR0_EL1				S3_0_C0_C1_0
+
+/*******************************************************************************
+ * PFR2_EL1 - Definitions for AArch32 Processor Feature Register 2
+ ******************************************************************************/
+#define ID_PFR2_EL1				S3_0_C0_C3_4
+
+/*******************************************************************************
+ * ID_ISAR6_EL1 - Definition for AArch32 Instruction Set Attribute Register 6
+ ******************************************************************************/
+#define ID_ISAR6_EL1				S3_0_C0_C2_7
+
+/*******************************************************************************
+ * ID_DFR1_EL1 - Definition for AArch32 Debug Feature Register 1
+ ******************************************************************************/
+#define ID_DFR1_EL1				S3_0_C0_C3_5
+
 /* ID_AA64PFR0_EL1 definitions */
 #define ID_AA64PFR0_EL0_SHIFT			U(0)
 #define ID_AA64PFR0_EL1_SHIFT			U(4)
@@ -197,45 +225,37 @@
 #define ID_AA64PFR0_EL3_SHIFT			U(12)
 
 #define ID_AA64PFR0_AMU_SHIFT			U(44)
-#define ID_AA64PFR0_AMU_MASK			ULL(0xf)
-#define ID_AA64PFR0_AMU_V1			ULL(0x1)
-#define ID_AA64PFR0_AMU_V1P1			U(0x2)
+#define ID_AA64PFR0_AMU_WIDTH			U(4)
 
 #define ID_AA64PFR0_ELX_MASK			ULL(0xf)
 
 #define ID_AA64PFR0_GIC_SHIFT			U(24)
 #define ID_AA64PFR0_GIC_WIDTH			U(4)
-#define ID_AA64PFR0_GIC_MASK			ULL(0xf)
 
 #define ID_AA64PFR0_SVE_SHIFT			U(32)
-#define ID_AA64PFR0_SVE_MASK			ULL(0xf)
+#define ID_AA64PFR0_SVE_WIDTH			U(4)
 #define ID_AA64PFR0_SVE_LENGTH			U(4)
-#define SVE_IMPLEMENTED				ULL(0x1)
 
 #define ID_AA64PFR0_SEL2_SHIFT			U(36)
-#define ID_AA64PFR0_SEL2_MASK			ULL(0xf)
+#define ID_AA64PFR0_SEL2_WIDTH			U(4)
 
 #define ID_AA64PFR0_MPAM_SHIFT			U(40)
-#define ID_AA64PFR0_MPAM_MASK			ULL(0xf)
+#define ID_AA64PFR0_MPAM_WIDTH			UL(4)
 
 #define ID_AA64PFR0_DIT_SHIFT			U(48)
-#define ID_AA64PFR0_DIT_MASK			ULL(0xf)
+#define ID_AA64PFR0_DIT_WIDTH			U(4)
 #define ID_AA64PFR0_DIT_LENGTH			U(4)
-#define DIT_IMPLEMENTED				ULL(1)
 
 #define ID_AA64PFR0_CSV2_SHIFT			U(56)
-#define ID_AA64PFR0_CSV2_MASK			ULL(0xf)
+#define ID_AA64PFR0_CSV2_WIDTH			U(4)
 #define ID_AA64PFR0_CSV2_LENGTH			U(4)
-#define CSV2_2_IMPLEMENTED			ULL(0x2)
-#define CSV2_3_IMPLEMENTED			ULL(0x3)
 
 #define ID_AA64PFR0_FEAT_RME_SHIFT		U(52)
-#define ID_AA64PFR0_FEAT_RME_MASK		ULL(0xf)
+#define ID_AA64PFR0_FEAT_RME_WIDTH		U(4)
 #define ID_AA64PFR0_FEAT_RME_LENGTH		U(4)
-#define RME_NOT_IMPLEMENTED			ULL(0)
 
 #define ID_AA64PFR0_RAS_SHIFT			U(28)
-#define ID_AA64PFR0_RAS_MASK			ULL(0xf)
+#define ID_AA64PFR0_RAS_WIDTH			U(4)
 #define ID_AA64PFR0_RAS_LENGTH			U(4)
 
 /* Exception level handling */
@@ -245,106 +265,117 @@
 
 /* ID_AA64DFR0_EL1.DebugVer definitions */
 #define ID_AA64DFR0_DEBUGVER_SHIFT		U(0)
-#define ID_AA64DFR0_DEBUGVER_MASK		ULL(0xf)
-#define DEBUGVER_V8P9_IMPLEMENTED		ULL(0xb)
+#define ID_AA64DFR0_DEBUGVER_WIDTH		U(4)
 
 /* ID_AA64DFR0_EL1.TraceVer definitions */
 #define ID_AA64DFR0_TRACEVER_SHIFT	U(4)
-#define ID_AA64DFR0_TRACEVER_MASK	ULL(0xf)
+#define ID_AA64DFR0_TRACEVER_WIDTH	U(4)
 #define ID_AA64DFR0_TRACEVER_LENGTH	U(4)
 
 #define ID_AA64DFR0_TRACEFILT_SHIFT	U(40)
-#define ID_AA64DFR0_TRACEFILT_MASK	U(0xf)
+#define ID_AA64DFR0_TRACEFILT_WIDTH	U(4)
 #define ID_AA64DFR0_TRACEFILT_LENGTH	U(4)
-#define TRACEFILT_IMPLEMENTED		ULL(1)
 
 #define ID_AA64DFR0_PMUVER_LENGTH	U(4)
 #define ID_AA64DFR0_PMUVER_SHIFT	U(8)
-#define ID_AA64DFR0_PMUVER_MASK		U(0xf)
+#define ID_AA64DFR0_PMUVER_WIDTH	U(4)
 #define ID_AA64DFR0_PMUVER_PMUV3	U(1)
-#define ID_AA64DFR0_PMUVER_PMUV3P9	U(9)
-#define ID_AA64DFR0_PMUVER_IMP_DEF	U(0xf)
-
-/* ID_AA64DFR0_EL1.SEBEP definitions */
-#define ID_AA64DFR0_SEBEP_SHIFT		U(24)
-#define ID_AA64DFR0_SEBEP_MASK		ULL(0xf)
-#define SEBEP_IMPLEMENTED		ULL(1)
 
 /* ID_AA64DFR0_EL1.PMS definitions (for ARMv8.2+) */
 #define ID_AA64DFR0_PMS_SHIFT		U(32)
-#define ID_AA64DFR0_PMS_MASK		ULL(0xf)
-#define SPE_IMPLEMENTED			ULL(0x1)
-#define SPE_NOT_IMPLEMENTED		ULL(0x0)
+#define ID_AA64DFR0_PMS_WIDTH		U(4)
 
 /* ID_AA64DFR0_EL1.TraceBuffer definitions */
 #define ID_AA64DFR0_TRACEBUFFER_SHIFT		U(44)
-#define ID_AA64DFR0_TRACEBUFFER_MASK		ULL(0xf)
-#define TRACEBUFFER_IMPLEMENTED			ULL(1)
+#define ID_AA64DFR0_TRACEBUFFER_WIDTH		U(4)
 
 /* ID_AA64DFR0_EL1.MTPMU definitions (for ARMv8.6+) */
 #define ID_AA64DFR0_MTPMU_SHIFT		U(48)
-#define ID_AA64DFR0_MTPMU_MASK		ULL(0xf)
-#define MTPMU_IMPLEMENTED		ULL(1)
-#define MTPMU_NOT_IMPLEMENTED		ULL(15)
+#define ID_AA64DFR0_MTPMU_WIDTH		U(4)
 
 /* ID_AA64DFR0_EL1.BRBE definitions */
 #define ID_AA64DFR0_BRBE_SHIFT		U(52)
-#define ID_AA64DFR0_BRBE_MASK		ULL(0xf)
-#define BRBE_IMPLEMENTED		ULL(1)
+#define ID_AA64DFR0_BRBE_WIDTH		U(4)
 
 /* ID_AA64DFR1_EL1 definitions */
 #define ID_AA64DFR1_EBEP_SHIFT		U(48)
-#define ID_AA64DFR1_EBEP_MASK		ULL(0xf)
-#define EBEP_IMPLEMENTED		ULL(1)
+#define ID_AA64DFR1_EBEP_WIDTH		U(4)
+
+#define ID_AA64DFR1_BRP_SHIFT		U(8)
+#define ID_AA64DFR1_BRP_WIDTH		U(8)
+
+/* ID_AA64DFR2_EL1 definitions */
+#define ID_AA64DFR2_STEP_SHIFT		U(0)
+#define ID_AA64DFR2_STEP_WIDTH		U(4)
+#define ID_AA64DFR2_SPE_EXC_SHIFT	U(16)
+#define ID_AA64DFR2_SPE_EXC_WIDTH	U(4)
+#define ID_AA64DFR2_SPE_NVM_SHIFT	U(20)
+#define ID_AA64DFR2_SPE_NVM_WIDTH	U(4)
+#define ID_AA64DFR2_TRBE_EXC_SHIFT	U(24)
+#define ID_AA64DFR2_TRBE_EXC_WIDTH	U(4)
+
+#define ID_AA64ZFR0_EL1			S3_0_C0_C4_4
+#define ID_AA64FPFR0_EL1		S3_0_C0_C4_7
+#define ID_AA64DFR2_EL1			S3_0_C0_C5_2
+#define GMID_EL1			S3_1_C0_C0_4
 
 /* ID_AA64ISAR0_EL1 definitions */
-#define ID_AA64ISAR0_RNDR_SHIFT	U(60)
-#define ID_AA64ISAR0_RNDR_MASK	ULL(0xf)
+#define ID_AA64ISAR0_ATOMIC_SHIFT	U(20)
+#define ID_AA64ISAR0_ATOMIC_WIDTH	U(4)
+#define ID_AA64ISAR0_RNDR_SHIFT		U(60)
+#define ID_AA64ISAR0_RNDR_WIDTH		U(4)
+
+#define ID_AA64ISAR0_AES_SHIFT		U(0x4)
+#define ID_AA64ISAR0_AES_WIDTH		UL(4)
+#define ID_AA64ISAR0_SHA1_SHIFT		U(0x8)
+#define ID_AA64ISAR0_SHA1_WIDTH		UL(4)
+#define ID_AA64ISAR0_SHA2_SHIFT		U(0xc)
+#define ID_AA64ISAR0_SHA2_WIDTH		UL(4)
 
 /* ID_AA64ISAR1_EL1 definitions */
 #define ID_AA64ISAR1_EL1		S3_0_C0_C6_1
 
 #define ID_AA64ISAR1_LS64_SHIFT		U(60)
-#define ID_AA64ISAR1_LS64_MASK		ULL(0xf)
-#define LS64_ACCDATA_IMPLEMENTED	ULL(0x3)
-#define LS64_V_IMPLEMENTED		ULL(0x2)
-#define LS64_IMPLEMENTED		ULL(0x1)
-#define LS64_NOT_IMPLEMENTED		ULL(0x0)
+#define ID_AA64ISAR1_LS64_WIDTH		U(4)
 
 #define ID_AA64ISAR1_SB_SHIFT		U(36)
-#define ID_AA64ISAR1_SB_MASK		ULL(0xf)
-#define SB_IMPLEMENTED			ULL(0x1)
-#define SB_NOT_IMPLEMENTED		ULL(0x0)
+#define ID_AA64ISAR1_SB_WIDTH		U(4)
 
 #define ID_AA64ISAR1_GPI_SHIFT		U(28)
-#define ID_AA64ISAR1_GPI_MASK		ULL(0xf)
+#define ID_AA64ISAR1_GPI_WIDTH		UL(4)
 #define ID_AA64ISAR1_GPA_SHIFT		U(24)
-#define ID_AA64ISAR1_GPA_MASK		ULL(0xf)
+#define ID_AA64ISAR1_GPA_WIDTH		UL(4)
 
 #define ID_AA64ISAR1_API_SHIFT		U(8)
-#define ID_AA64ISAR1_API_MASK		ULL(0xf)
+#define ID_AA64ISAR1_API_WIDTH		U(4)
 #define ID_AA64ISAR1_APA_SHIFT		U(4)
-#define ID_AA64ISAR1_APA_MASK		ULL(0xf)
+#define ID_AA64ISAR1_APA_WIDTH		U(4)
 
 /* ID_AA64ISAR2_EL1 definitions */
 #define ID_AA64ISAR2_EL1		S3_0_C0_C6_2
 #define ID_AA64ISAR2_EL1_MOPS_SHIFT	U(16)
-#define ID_AA64ISAR2_EL1_MOPS_MASK	ULL(0xf)
-
-#define MOPS_IMPLEMENTED		ULL(0x1)
+#define ID_AA64ISAR2_EL1_MOPS_WIDTH	U(4)
 
 #define ID_AA64ISAR2_GPA3_SHIFT		U(8)
-#define ID_AA64ISAR2_GPA3_MASK		ULL(0xf)
+#define ID_AA64ISAR2_GPA3_WIDTH		U(4)
 
 #define ID_AA64ISAR2_APA3_SHIFT		U(12)
-#define ID_AA64ISAR2_APA3_MASK		ULL(0xf)
+#define ID_AA64ISAR2_APA3_WIDTH		U(4)
+
+#define ID_AA64ISAR2_CLRBHB_SHIFT	U(28)
+#define ID_AA64ISAR2_CLRBHB_WIDTH	U(4)
 
 #define ID_AA64ISAR2_SYSREG128_SHIFT	U(32)
-#define ID_AA64ISAR2_SYSREG128_MASK	ULL(0xf)
+#define ID_AA64ISAR2_SYSREG128_WIDTH	U(4)
+
+/* ID_AA64ISAR3_EL1 definitions */
+#define ID_AA64ISAR3_EL1		S3_0_C0_C6_3
+#define ID_AA64ISAR3_EL1_CPA_SHIFT	U(0)
+#define ID_AA64ISAR3_EL1_CPA_WIDTH	U(4)
 
 /* ID_AA64MMFR0_EL1 definitions */
 #define ID_AA64MMFR0_EL1_PARANGE_SHIFT	U(0)
-#define ID_AA64MMFR0_EL1_PARANGE_MASK	ULL(0xf)
+#define ID_AA64MMFR0_EL1_PARANGE_WIDTH	U(4)
 
 #define PARANGE_0000	U(32)
 #define PARANGE_0001	U(36)
@@ -356,146 +387,162 @@
 #define PARANGE_0111	U(56)
 
 #define ID_AA64MMFR0_EL1_ECV_SHIFT		U(60)
-#define ID_AA64MMFR0_EL1_ECV_MASK		ULL(0xf)
-#define ID_AA64MMFR0_EL1_ECV_SELF_SYNCH		ULL(0x2)
-#define ECV_IMPLEMENTED				ULL(0x1)
+#define ID_AA64MMFR0_EL1_ECV_WIDTH		U(4)
 
 #define ID_AA64MMFR0_EL1_FGT_SHIFT		U(56)
-#define ID_AA64MMFR0_EL1_FGT_MASK		ULL(0xf)
-#define FGT2_IMPLEMENTED			ULL(0x2)
-#define FGT_IMPLEMENTED				ULL(0x1)
-#define FGT_NOT_IMPLEMENTED			ULL(0x0)
+#define ID_AA64MMFR0_EL1_FGT_WIDTH		U(4)
 
 #define ID_AA64MMFR0_EL1_TGRAN4_SHIFT		U(28)
-#define ID_AA64MMFR0_EL1_TGRAN4_MASK		ULL(0xf)
+#define ID_AA64MMFR0_EL1_TGRAN4_WIDTH		U(4)
 
 #define ID_AA64MMFR0_EL1_TGRAN64_SHIFT		U(24)
-#define ID_AA64MMFR0_EL1_TGRAN64_MASK		ULL(0xf)
+#define ID_AA64MMFR0_EL1_TGRAN64_WIDTH		U(4)
 
 #define ID_AA64MMFR0_EL1_TGRAN16_SHIFT		U(20)
-#define ID_AA64MMFR0_EL1_TGRAN16_MASK		ULL(0xf)
-#define TGRAN16_IMPLEMENTED			ULL(0x1)
+#define ID_AA64MMFR0_EL1_TGRAN16_WIDTH		U(4)
 
 /* ID_AA64MMFR1_EL1 definitions */
 #define ID_AA64MMFR1_EL1_TWED_SHIFT		U(32)
-#define ID_AA64MMFR1_EL1_TWED_MASK		ULL(0xf)
-#define TWED_IMPLEMENTED			ULL(0x1)
+#define ID_AA64MMFR1_EL1_TWED_WIDTH		U(4)
+
+#define ID_AA64MMFR1_EL1_HAFDBS_SHIFT		U(0)
+#define ID_AA64MMFR1_EL1_HAFDBS_WIDTH		U(4)
 
 #define ID_AA64MMFR1_EL1_PAN_SHIFT		U(20)
-#define ID_AA64MMFR1_EL1_PAN_MASK		ULL(0xf)
-#define PAN_IMPLEMENTED				ULL(0x1)
-#define PAN2_IMPLEMENTED			ULL(0x2)
-#define PAN3_IMPLEMENTED			ULL(0x3)
+#define ID_AA64MMFR1_EL1_PAN_WIDTH		U(4)
 
 #define ID_AA64MMFR1_EL1_VHE_SHIFT		U(8)
-#define ID_AA64MMFR1_EL1_VHE_MASK		ULL(0xf)
+#define ID_AA64MMFR1_EL1_VHE_WIDTH		U(4)
 
 #define ID_AA64MMFR1_EL1_HCX_SHIFT		U(40)
-#define ID_AA64MMFR1_EL1_HCX_MASK		ULL(0xf)
-#define HCX_IMPLEMENTED				ULL(0x1)
+#define ID_AA64MMFR1_EL1_HCX_WIDTH		U(4)
 
 /* ID_AA64MMFR2_EL1 definitions */
 #define ID_AA64MMFR2_EL1			S3_0_C0_C7_2
 
+#define ID_AA64MMFR2_EL1_IDS_SHIFT		U(36)
+#define ID_AA64MMFR2_EL1_IDS_WIDTH		U(4)
+
 #define ID_AA64MMFR2_EL1_ST_SHIFT		U(28)
-#define ID_AA64MMFR2_EL1_ST_MASK		ULL(0xf)
+#define ID_AA64MMFR2_EL1_ST_WIDTH		U(4)
 
 #define ID_AA64MMFR2_EL1_CCIDX_SHIFT		U(20)
-#define ID_AA64MMFR2_EL1_CCIDX_MASK		ULL(0xf)
-#define ID_AA64MMFR2_EL1_CCIDX_LENGTH		U(4)
+#define ID_AA64MMFR2_EL1_CCIDX_WIDTH		U(4)
+
+#define ID_AA64MMFR2_EL1_IESB_SHIFT		U(12)
+#define ID_AA64MMFR2_EL1_IESB_WIDTH		U(4)
 
 #define ID_AA64MMFR2_EL1_UAO_SHIFT		U(4)
-#define ID_AA64MMFR2_EL1_UAO_MASK		ULL(0xf)
+#define ID_AA64MMFR2_EL1_UAO_WIDTH		U(4)
 
 #define ID_AA64MMFR2_EL1_CNP_SHIFT		U(0)
-#define ID_AA64MMFR2_EL1_CNP_MASK		ULL(0xf)
+#define ID_AA64MMFR2_EL1_CNP_WIDTH		U(4)
 
 #define ID_AA64MMFR2_EL1_NV_SHIFT		U(24)
-#define ID_AA64MMFR2_EL1_NV_MASK		ULL(0xf)
-#define NV2_IMPLEMENTED				ULL(0x2)
+#define ID_AA64MMFR2_EL1_NV_WIDTH		U(4)
 
 /* ID_AA64MMFR3_EL1 definitions */
 #define ID_AA64MMFR3_EL1			S3_0_C0_C7_3
 
+#define ID_AA64MMFR3_EL1_ADERR_SHIFT		U(56)
+#define ID_AA64MMFR3_EL1_ADERR_WIDTH		U(4)
+
+#define ID_AA64MMFR3_EL1_ANERR_SHIFT		U(44)
+#define ID_AA64MMFR3_EL1_ANERR_WIDTH		U(4)
+
 #define ID_AA64MMFR3_EL1_D128_SHIFT		U(32)
-#define ID_AA64MMFR3_EL1_D128_MASK		ULL(0xf)
-#define D128_IMPLEMENTED			ULL(0x1)
+#define ID_AA64MMFR3_EL1_D128_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_MEC_SHIFT		U(28)
-#define ID_AA64MMFR3_EL1_MEC_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_MEC_WIDTH		U(4)
+
+#define ID_AA64MMFR3_EL1_AIE_SHIFT		U(24)
+#define ID_AA64MMFR3_EL1_AIE_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_S2POE_SHIFT		U(20)
-#define ID_AA64MMFR3_EL1_S2POE_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_S2POE_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_S1POE_SHIFT		U(16)
-#define ID_AA64MMFR3_EL1_S1POE_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_S1POE_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_S2PIE_SHIFT		U(12)
-#define ID_AA64MMFR3_EL1_S2PIE_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_S2PIE_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_S1PIE_SHIFT		U(8)
-#define ID_AA64MMFR3_EL1_S1PIE_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_S1PIE_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_SCTLR2_SHIFT		U(4)
-#define ID_AA64MMFR3_EL1_SCTLR2_MASK		ULL(0xf)
-#define SCTLR2_IMPLEMENTED			ULL(1)
+#define ID_AA64MMFR3_EL1_SCTLR2_WIDTH		U(4)
 
 #define ID_AA64MMFR3_EL1_TCRX_SHIFT		U(0)
-#define ID_AA64MMFR3_EL1_TCRX_MASK		ULL(0xf)
+#define ID_AA64MMFR3_EL1_TCRX_WIDTH		U(4)
 
 /* ID_AA64MMFR4_EL1 definitions */
 #define ID_AA64MMFR4_EL1			S3_0_C0_C7_4
 
+#define ID_AA64MMFR4_EL1_HACDBS_SHIFT		U(12)
+#define ID_AA64MMFR4_EL1_HACDBS_WIDTH		U(4)
+
 #define ID_AA64MMFR4_EL1_FGWTE3_SHIFT		U(16)
-#define ID_AA64MMFR4_EL1_FGWTE3_MASK		ULL(0xf)
-#define FGWTE3_IMPLEMENTED			ULL(0x1)
+#define ID_AA64MMFR4_EL1_FGWTE3_WIDTH		U(4)
+
+#define ID_AA64MMFR4_EL1_RME_GDI_SHIFT		U(28)
+#define ID_AA64MMFR4_EL1_RME_GDI_WIDTH		U(4)
+#define ID_AA64MMFR4_EL1_RME_GDI_LENGTH		U(4)
+
+#define ID_AA64MMFR4_EL1_SRMASK_SHIFT		U(44)
+#define ID_AA64MMFR4_EL1_SRMASK_WIDTH		U(4)
 
 /* ID_AA64PFR1_EL1 definitions */
 
 #define ID_AA64PFR1_EL1_BT_SHIFT	U(0)
-#define ID_AA64PFR1_EL1_BT_MASK		ULL(0xf)
-#define BTI_IMPLEMENTED			ULL(1)	/* The BTI mechanism is implemented */
+#define ID_AA64PFR1_EL1_BT_WIDTH	U(4)
 
 #define ID_AA64PFR1_EL1_SSBS_SHIFT	U(4)
-#define ID_AA64PFR1_EL1_SSBS_MASK	ULL(0xf)
-#define SSBS_NOT_IMPLEMENTED		ULL(0)	/* No architectural SSBS support */
-
-#define ID_AA64PFR1_EL1_MTE_SHIFT	U(8)
-#define ID_AA64PFR1_EL1_MTE_MASK	ULL(0xf)
+#define ID_AA64PFR1_EL1_SSBS_WIDTH	U(4)
 
 #define ID_AA64PFR1_EL1_RNDR_TRAP_SHIFT	U(28)
-#define ID_AA64PFR1_EL1_RNDR_TRAP_MASK	U(0xf)
+#define ID_AA64PFR1_EL1_RNDR_TRAP_WIDTH	U(4)
 
 #define ID_AA64PFR1_EL1_NMI_SHIFT	U(36)
-#define ID_AA64PFR1_EL1_NMI_MASK	ULL(0xf)
-#define NMI_IMPLEMENTED			ULL(1)
+#define ID_AA64PFR1_EL1_NMI_WIDTH	U(4)
 
 #define ID_AA64PFR1_EL1_GCS_SHIFT	U(44)
-#define ID_AA64PFR1_EL1_GCS_MASK	ULL(0xf)
-#define GCS_IMPLEMENTED			ULL(1)
+#define ID_AA64PFR1_EL1_GCS_WIDTH	U(4)
 
 #define ID_AA64PFR1_EL1_THE_SHIFT	U(48)
-#define ID_AA64PFR1_EL1_THE_MASK	ULL(0xf)
-#define THE_IMPLEMENTED			ULL(1)
+#define ID_AA64PFR1_EL1_THE_WIDTH	U(4)
 
-#define RNG_TRAP_IMPLEMENTED		ULL(0x1)
+#define ID_AA64PFR1_EL1_PFAR_SHIFT	U(60)
+#define ID_AA64PFR1_EL1_PFAR_WIDTH	U(4)
+
+/* ID_AA64PFR1_EL1.CE field: Morello architecture presence (bits [23:20]) */
+#define ID_AA64PFR1_EL1_CE_SHIFT	U(20)
+#define ID_AA64PFR1_EL1_CE_WIDTH	U(4)
+/* 0b0000 means Morello arch is not present, 0b0001 means it is present */
+#define CSCR_EL3_SETTAG			ULL(0x1)
+
+/* ID_AA64PFR1_EL1.MTE field: MTE architecture presence (bits [11:8]) */
+#define ID_AA64PFR1_EL1_MTE_SHIFT	U(8)
+#define ID_AA64PFR1_EL1_MTE_WIDTH	U(4)
 
 /* ID_AA64PFR2_EL1 definitions */
 #define ID_AA64PFR2_EL1				S3_0_C0_C4_2
 
 #define ID_AA64PFR2_EL1_MTEPERM_SHIFT		U(0)
-#define ID_AA64PFR2_EL1_MTEPERM_MASK		ULL(0xf)
+#define ID_AA64PFR2_EL1_MTEPERM_WIDTH		UL(4)
 
 #define ID_AA64PFR2_EL1_MTESTOREONLY_SHIFT	U(4)
-#define ID_AA64PFR2_EL1_MTESTOREONLY_MASK	ULL(0xf)
+#define ID_AA64PFR2_EL1_MTESTOREONLY_WIDTH	UL(4)
 
 #define ID_AA64PFR2_EL1_MTEFAR_SHIFT		U(8)
-#define ID_AA64PFR2_EL1_MTEFAR_MASK		ULL(0xf)
+#define ID_AA64PFR2_EL1_MTEFAR_WIDTH		UL(4)
+
+#define ID_AA64PFR2_EL1_UINJ_SHIFT		U(16)
+#define ID_AA64PFR2_EL1_UINJ_WIDTH		U(4)
 
 #define ID_AA64PFR2_EL1_FPMR_SHIFT		U(32)
-#define ID_AA64PFR2_EL1_FPMR_MASK		ULL(0xf)
-
-#define FPMR_IMPLEMENTED			ULL(0x1)
+#define ID_AA64PFR2_EL1_FPMR_WIDTH		U(4)
 
 #define VDISR_EL2				S3_4_C12_C1_1
 #define VSESR_EL2				S3_4_C5_C2_3
@@ -513,25 +560,20 @@
 #define MTE_IMPLEMENTED_ASY	U(3)
 
 #define ID_AA64PFR1_MPAM_FRAC_SHIFT	ULL(16)
-#define ID_AA64PFR1_MPAM_FRAC_MASK	ULL(0xf)
+#define ID_AA64PFR1_MPAM_FRAC_WIDTH	ULL(4)
 
 #define ID_AA64PFR1_EL1_SME_SHIFT		U(24)
-#define ID_AA64PFR1_EL1_SME_MASK		ULL(0xf)
 #define ID_AA64PFR1_EL1_SME_WIDTH		U(4)
-#define SME_IMPLEMENTED				ULL(0x1)
-#define SME2_IMPLEMENTED			ULL(0x2)
-#define SME_NOT_IMPLEMENTED			ULL(0x0)
 
 /* ID_AA64PFR2_EL1 definitions */
 #define ID_AA64PFR2_EL1				S3_0_C0_C4_2
 #define ID_AA64PFR2_EL1_GCIE_SHIFT		12
-#define ID_AA64PFR2_EL1_GCIE_MASK		ULL(0xf)
+#define ID_AA64PFR2_EL1_GCIE_WIDTH		U(4)
 
 /* ID_PFR1_EL1 definitions */
 #define ID_PFR1_VIRTEXT_SHIFT	U(12)
-#define ID_PFR1_VIRTEXT_MASK	U(0xf)
-#define GET_VIRT_EXT(id)	(((id) >> ID_PFR1_VIRTEXT_SHIFT) \
-				 & ID_PFR1_VIRTEXT_MASK)
+#define ID_PFR1_VIRTEXT_WIDTH	U(4)
+#define GET_VIRT_EXT(id)	EXTRACT(ID_PFR1_VIRTEXT, (id))
 
 /* SCTLR definitions */
 #define SCTLR_EL2_RES1	((U(1) << 29) | (U(1) << 28) | (U(1) << 23) | \
@@ -629,7 +671,11 @@
 #define SCTLR_EPAN_BIT		(ULL(1) << 57)
 #define SCTLR_RESET_VAL		SCTLR_EL3_RES1
 
+#define SCTLR2_EnADERR_BIT	(ULL(1) << 3)
+#define SCTLR2_EnANERR_BIT	(ULL(1) << 4)
 #define SCTLR2_EnPACM_BIT	(ULL(1) << 7)
+#define SCTLR2_CPTA_BIT		(ULL(1) << 9)
+#define SCTLR2_CPTM_BIT		(ULL(1) << 11)
 
 /* SCTLR2 currently has no RES1 fields so reset to 0 */
 #define SCTLR2_RESET_VAL	ULL(0)
@@ -649,12 +695,17 @@
 #define SCR_RES1_BITS		((U(1) << 4) | (U(1) << 5))
 #endif
 #define SCR_NSE_SHIFT		U(62)
-#define SCR_FGTEN2_BIT		(UL(1) << 59)
 #define SCR_NSE_BIT		(ULL(1) << SCR_NSE_SHIFT)
+#define SCR_HACDBSEn_BIT	(UL(1) << 61)
+#define SCR_HDBSSEn_BIT		(UL(1) << 60)
+#define SCR_FGTEN2_BIT		(UL(1) << 59)
+#define SCR_SRMASKEn_BIT	(UL(1) << 54)
+#define SCR_PFAREn_BIT		(UL(1) << 53)
 #define SCR_EnFPM_BIT		(ULL(1) << 50)
 #define SCR_MECEn_BIT		(UL(1) << 49)
 #define SCR_GPF_BIT		(UL(1) << 48)
 #define SCR_D128En_BIT		(UL(1) << 47)
+#define SCR_AIEn_BIT		(UL(1) << 46)
 #define SCR_TWEDEL_SHIFT	U(30)
 #define SCR_TWEDEL_MASK		ULL(0xf)
 #define SCR_PIEN_BIT		(UL(1) << 45)
@@ -675,8 +726,11 @@
 #define SCR_FGTEN_BIT		(UL(1) << 27)
 #define SCR_ATA_BIT		(UL(1) << 26)
 #define SCR_EnSCXT_BIT		(UL(1) << 25)
+#define SCR_TID5_BIT		(UL(1) << 23)
+#define SCR_TID3_BIT		(UL(1) << 22)
 #define SCR_FIEN_BIT		(UL(1) << 21)
-#define SCR_EEL2_BIT		(UL(1) << 18)
+#define SCR_EEL2_SHIFT          U(18)
+#define SCR_EEL2_BIT		(UL(1) << SCR_EEL2_SHIFT)
 #define SCR_API_BIT		(UL(1) << 17)
 #define SCR_APK_BIT		(UL(1) << 16)
 #define SCR_TERR_BIT		(UL(1) << 15)
@@ -695,8 +749,17 @@
 #define SCR_RESET_VAL		SCR_RES1_BITS
 
 /* MDCR_EL3 definitions */
+#define MDCR_EnPMS4_BIT		(ULL(1) << 55)
+#define MDCR_TRBEE_EL3_BIT	(ULL(1) << 54)
+#define MDCR_TRBEE_EN_BIT	(ULL(1) << 53)
+#define MDCR_PMSEE_EL3_BIT	(ULL(1) << 52)
+#define MDCR_PMSEE_EN_BIT	(ULL(1) << 51)
+#define MDCR_EnSTEPOP_BIT	(ULL(1) << 50)
 #define MDCR_EBWE_BIT		(ULL(1) << 43)
 #define MDCR_EnPMS3_BIT		(ULL(1) << 42)
+#define MDCR_PMEE(x)		((x) << 40)
+#define MDCR_PMEE_CTRL_EL2	ULL(0x1)
+#define MDCR_PMEE_EXC_ONLY	ULL(0x3)
 #define MDCR_E3BREC_BIT		(ULL(1) << 38)
 #define MDCR_E3BREW_BIT		(ULL(1) << 37)
 #define MDCR_EnPMSN_BIT		(ULL(1) << 36)
@@ -729,29 +792,45 @@
 #define MDCR_TDA_BIT		(ULL(1) << 9)
 #define MDCR_EnPM2_BIT		(ULL(1) << 7)
 #define MDCR_TPM_BIT		(ULL(1) << 6)
+/*
+ * MDCR_EL3.{EDADE, ETADE, EPMADE} control external register access.
+ * Before enabling these definitions or setting the bits, check the target
+ * CPU's errata notice and ensure that FEAT_RME is implemented and enabled,
+ * including when ENABLE_FEAT_RME=2.
+ * Otherwise, affected CPUs may incorrectly block memory-mapped debugger
+ * access.
+ *
+ * Known affected CPUs and errata (see their SDENs for applicability):
+ *  Cortex-X4 (4011463); C1-Ultra and C1-Premium (4015814);
+ *  Cortex-X925 (4015817); Neoverse-V3 and Neoverse-V3AE (4060225).
+ *
+ * #define MDCR_EDADE_BIT	(ULL(1) << 4)
+ * #define MDCR_ETADE_BIT	(ULL(1) << 3)
+ * #define MDCR_EPMADE_BIT	(ULL(1) << 2)
+ */
 #define MDCR_RLTE_BIT		(ULL(1) << 0)
 #define MDCR_EL3_RESET_VAL	MDCR_MTPME_BIT
 
 /* MDCR_EL2 definitions */
-#define MDCR_EL2_MTPME		(U(1) << 28)
-#define MDCR_EL2_HLP_BIT	(U(1) << 26)
-#define MDCR_EL2_E2TB(x)	((x) << 24)
-#define MDCR_EL2_E2TB_EL1	U(0x3)
-#define MDCR_EL2_HCCD_BIT	(U(1) << 23)
-#define MDCR_EL2_TTRF		(U(1) << 19)
-#define MDCR_EL2_HPMD_BIT	(U(1) << 17)
-#define MDCR_EL2_TPMS		(U(1) << 14)
-#define MDCR_EL2_E2PB(x)	((x) << 12)
-#define MDCR_EL2_E2PB_EL1	U(0x3)
-#define MDCR_EL2_TDRA_BIT	(U(1) << 11)
-#define MDCR_EL2_TDOSA_BIT	(U(1) << 10)
-#define MDCR_EL2_TDA_BIT	(U(1) << 9)
-#define MDCR_EL2_TDE_BIT	(U(1) << 8)
-#define MDCR_EL2_HPME_BIT	(U(1) << 7)
-#define MDCR_EL2_TPM_BIT	(U(1) << 6)
-#define MDCR_EL2_TPMCR_BIT	(U(1) << 5)
-#define MDCR_EL2_HPMN_MASK	U(0x1f)
-#define MDCR_EL2_RESET_VAL	U(0x0)
+#define MDCR_EL2_MTPME		(ULL(1) << 28)
+#define MDCR_EL2_HLP_BIT	(ULL(1) << 26)
+#define MDCR_EL2_E2TB(x)	ULL((x) << 24)
+#define MDCR_EL2_E2TB_EL1	ULL(0x3)
+#define MDCR_EL2_HCCD_BIT	(ULL(1) << 23)
+#define MDCR_EL2_TTRF		(ULL(1) << 19)
+#define MDCR_EL2_HPMD_BIT	(ULL(1) << 17)
+#define MDCR_EL2_TPMS		(ULL(1) << 14)
+#define MDCR_EL2_E2PB(x)	ULL((x) << 12)
+#define MDCR_EL2_E2PB_EL1	ULL(0x3)
+#define MDCR_EL2_TDRA_BIT	(ULL(1) << 11)
+#define MDCR_EL2_TDOSA_BIT	(ULL(1) << 10)
+#define MDCR_EL2_TDA_BIT	(ULL(1) << 9)
+#define MDCR_EL2_TDE_BIT	(ULL(1) << 8)
+#define MDCR_EL2_HPME_BIT	(ULL(1) << 7)
+#define MDCR_EL2_TPM_BIT	(ULL(1) << 6)
+#define MDCR_EL2_TPMCR_BIT	(ULL(1) << 5)
+#define MDCR_EL2_HPMN_MASK	ULL(0x1f)
+#define MDCR_EL2_RESET_VAL	ULL(0x0)
 
 /* HSTR_EL2 definitions */
 #define HSTR_EL2_RESET_VAL	U(0x0)
@@ -772,9 +851,9 @@
 #define HCR_RESET_VAL		ULL(0x0)
 #define HCR_AMVOFFEN_SHIFT	U(51)
 #define HCR_AMVOFFEN_BIT	(ULL(1) << HCR_AMVOFFEN_SHIFT)
-#define HCR_TEA_BIT		(ULL(1) << 47)
 #define HCR_API_BIT		(ULL(1) << 41)
 #define HCR_APK_BIT		(ULL(1) << 40)
+#define HCR_TEA_BIT		(ULL(1) << 37)
 #define HCR_E2H_BIT		(ULL(1) << 34)
 #define HCR_HCD_BIT		(ULL(1) << 29)
 #define HCR_TGE_BIT		(ULL(1) << 27)
@@ -815,8 +894,21 @@
 #define ESM_BIT			(U(1) << 12)
 #define TFP_BIT			(U(1) << 10)
 #define CPTR_EZ_BIT		(U(1) << 8)
-#define CPTR_EL3_RESET_VAL	((TCPAC_BIT | TAM_BIT | TTA_BIT | TFP_BIT) & \
-				~(CPTR_EZ_BIT | ESM_BIT))
+
+#if ENABLE_FEAT_MORELLO
+#define EC_BIT			(U(1) << 9)
+/*
+ * Even though the morello spec doesnot have TAM_BIT defined it is included
+ * to keep the definition as close to other hardware as possible. Since bit 30
+ * is reserved in Morello it should not have any effect anyways.
+ */
+#define CPTR_EL3_RESET_VAL	((TAM_BIT | TTA_BIT | EC_BIT) & \
+				~(CPTR_EZ_BIT | ESM_BIT | TCPAC_BIT))
+#else
+/* TCPAC is always set by default as the register is always present */
+#define CPTR_EL3_RESET_VAL	((TAM_BIT | TTA_BIT) & \
+				~(CPTR_EZ_BIT | ESM_BIT | TCPAC_BIT))
+#endif
 
 /* CPTR_EL2 definitions */
 #define CPTR_EL2_RES1		((U(1) << 13) | (U(1) << 12) | (U(0x3ff)))
@@ -826,9 +918,11 @@
 #define CPTR_EL2_SMEN_MASK	ULL(0x3)
 #define CPTR_EL2_SMEN_SHIFT	U(24)
 #define CPTR_EL2_TTA_BIT	(U(1) << 20)
+#define CPTR_EL2_ZEN_MASK	ULL(0x3)
+#define CPTR_EL2_ZEN_SHIFT	U(16)
 #define CPTR_EL2_TSM_BIT	(U(1) << 12)
-#define CPTR_EL2_TFP_BIT	(U(1) << 10)
-#define CPTR_EL2_TZ_BIT		(U(1) << 8)
+#define CPTR_EL2_TFP_BIT	(ULL(1) << 10)
+#define CPTR_EL2_TZ_BIT		(ULL(1) << 8)
 #define CPTR_EL2_RESET_VAL	CPTR_EL2_RES1
 
 /* VTCR_EL2 definitions */
@@ -846,6 +940,7 @@
 #define SPSR_N_BIT		(U(1) << 31)
 #define SPSR_DAIF_SHIFT		U(6)
 #define SPSR_DAIF_MASK		U(0xf)
+#define SPSR_DAIF_WIDTH		U(4)
 
 #define SPSR_AIF_SHIFT		U(6)
 #define SPSR_AIF_MASK		U(0x7)
@@ -862,6 +957,7 @@
 
 #define SPSR_M_SHIFT		U(4)
 #define SPSR_M_MASK		U(0x1)
+#define SPSR_M_WIDTH		U(1)
 #define SPSR_M_AARCH64		U(0x0)
 #define SPSR_M_AARCH32		U(0x1)
 #define SPSR_M_EL1H		U(0x5)
@@ -888,6 +984,7 @@
 #define SPSR_EXLOCK_BIT_AARCH64	BIT_64(34)
 #define SPSR_NZCV		(SPSR_V_BIT | SPSR_C_BIT | SPSR_Z_BIT | SPSR_N_BIT)
 #define SPSR_PACM_BIT_AARCH64	BIT_64(35)
+#define SPSR_UINJ_BIT		BIT_64(36)
 
 /*
  * SPSR_EL2
@@ -987,6 +1084,12 @@
 #define TCR_TG0_64K		(ULL(1) << TCR_TG0_SHIFT)
 #define TCR_TG0_16K		(ULL(2) << TCR_TG0_SHIFT)
 
+#define TCR_HPD_BIT		(ULL(1) << 24)
+#define TCR_HWU59_BIT		(ULL(1) << 25)
+#define TCR_HWU60_BIT		(ULL(1) << 26)
+#define TCR_HWU61_BIT		(ULL(1) << 27)
+#define TCR_HWU62_BIT		(ULL(1) << 28)
+
 #define TCR_TG1_SHIFT		U(30)
 #define TCR_TG1_MASK		ULL(3)
 #define TCR_TG1_16K		(ULL(1) << TCR_TG1_SHIFT)
@@ -1084,8 +1187,9 @@
 #define ESR_EC_SHIFT			U(26)
 #define ESR_EC_MASK			U(0x3f)
 #define ESR_EC_LENGTH			U(6)
+#define ESR_EC_WIDTH			U(6)
 #define ESR_ISS_SHIFT			U(0)
-#define ESR_ISS_LENGTH			U(25)
+#define ESR_ISS_WIDTH			U(25)
 #define ESR_IL_BIT			(U(1) << 25)
 #define EC_UNKNOWN			U(0x0)
 #define EC_WFE_WFI			U(0x1)
@@ -1115,6 +1219,129 @@
 #define EC_AARCH64_FP			U(0x2c)
 #define EC_SERROR			U(0x2f)
 #define EC_BRK				U(0x3c)
+#define EC_PMU				U(0x3d)
+
+#define EC_ABORT_CUR_EL_BIT		U(0x1)
+
+/* ISS layout for trapped AArch64 system-register access (ESR_EL3.ISS)
+ *
+ *  [21:20]  Op0
+ *  [19:17]  Op2
+ *  [16:14]  Op1
+ *  [13:10]  CRn
+ *  [9:5]    Rt
+ *  [4:1]    CRm
+ *  [0]      DIR
+ */
+#define ISS_SYS64_OP0_SHIFT		U(20)
+#define ISS_SYS64_OP0_WIDTH		U(2)
+#define ISS_SYS64_OP2_SHIFT		U(17)
+#define ISS_SYS64_OP2_WIDTH		U(3)
+#define ISS_SYS64_OP1_SHIFT		U(14)
+#define ISS_SYS64_OP1_WIDTH		U(3)
+#define ISS_SYS64_CRN_SHIFT		U(10)
+#define ISS_SYS64_CRN_WIDTH		U(4)
+#define ISS_SYS64_RT_SHIFT		U(5)
+#define ISS_SYS64_RT_WIDTH		U(5)
+#define ISS_SYS64_CRM_SHIFT		U(1)
+#define ISS_SYS64_CRM_WIDTH		U(4)
+#define ISS_SYS64_DIR_SHIFT		U(0)
+#define ISS_SYS64_DIR_WIDTH		U(1)
+
+#define SYSREG_ESR(op0, op1, crn, crm, op2) \
+		(((op0) << ISS_SYS64_OP0_SHIFT) | \
+		 ((op1) << ISS_SYS64_OP1_SHIFT) | \
+		 ((crn) << ISS_SYS64_CRN_SHIFT) | \
+		 ((crm) << ISS_SYS64_CRM_SHIFT) | \
+		 ((op2) << ISS_SYS64_OP2_SHIFT))
+
+#define ISS_SYSREG_OPCODE_RNDR		SYSREG_ESR(3, 3, 2, 4, 0)
+#define ISS_SYSREG_OPCODE_RNDRRS	SYSREG_ESR(3, 3, 2, 4, 1)
+
+/* Group 3 ID Registers. Are all continous, some are not yet allocated */
+#define ISS_SYSREG_OPCODE_ID_PFR0_EL1		SYSREG_ESR(3, 0, 0, 1, 0)
+#define ISS_SYSREG_OPCODE_ID_PFR1_EL1		SYSREG_ESR(3, 0, 0, 1, 1)
+#define ISS_SYSREG_OPCODE_ID_DFR0_EL1		SYSREG_ESR(3, 0, 0, 1, 2)
+#define ISS_SYSREG_OPCODE_ID_AFR0_EL1		SYSREG_ESR(3, 0, 0, 1, 3)
+#define ISS_SYSREG_OPCODE_ID_MMFR0_EL1		SYSREG_ESR(3, 0, 0, 1, 4)
+#define ISS_SYSREG_OPCODE_ID_MMFR1_EL1		SYSREG_ESR(3, 0, 0, 1, 5)
+#define ISS_SYSREG_OPCODE_ID_MMFR2_EL1		SYSREG_ESR(3, 0, 0, 1, 6)
+#define ISS_SYSREG_OPCODE_ID_MMFR3_EL1		SYSREG_ESR(3, 0, 0, 1, 7)
+
+#define ISS_SYSREG_OPCODE_ID_ISAR0_EL1		SYSREG_ESR(3, 0, 0, 2, 0)
+#define ISS_SYSREG_OPCODE_ID_ISAR1_EL1		SYSREG_ESR(3, 0, 0, 2, 1)
+#define ISS_SYSREG_OPCODE_ID_ISAR2_EL1		SYSREG_ESR(3, 0, 0, 2, 2)
+#define ISS_SYSREG_OPCODE_ID_ISAR3_EL1		SYSREG_ESR(3, 0, 0, 2, 3)
+#define ISS_SYSREG_OPCODE_ID_ISAR4_EL1		SYSREG_ESR(3, 0, 0, 2, 4)
+#define ISS_SYSREG_OPCODE_ID_ISAR5_EL1		SYSREG_ESR(3, 0, 0, 2, 5)
+#define ISS_SYSREG_OPCODE_ID_MMFR4_EL1		SYSREG_ESR(3, 0, 0, 2, 6)
+#define ISS_SYSREG_OPCODE_ID_ISAR6_EL1		SYSREG_ESR(3, 0, 0, 2, 7)
+
+#define ISS_SYSREG_OPCODE_MVFR0_EL1		SYSREG_ESR(3, 0, 0, 3, 0)
+#define ISS_SYSREG_OPCODE_MVFR1_EL1		SYSREG_ESR(3, 0, 0, 3, 1)
+#define ISS_SYSREG_OPCODE_MVFR2_EL1		SYSREG_ESR(3, 0, 0, 3, 2)
+#define ISS_SYSREG_OPCODE_ID_PFR2_EL1		SYSREG_ESR(3, 0, 0, 3, 4)
+#define ISS_SYSREG_OPCODE_ID_DFR1_EL1		SYSREG_ESR(3, 0, 0, 3, 5)
+#define ISS_SYSREG_OPCODE_ID_MMFR5_EL1		SYSREG_ESR(3, 0, 0, 3, 6)
+
+#define ISS_SYSREG_OPCODE_ID_AA64PFR0_EL1	SYSREG_ESR(3, 0, 0, 4, 0)
+#define ISS_SYSREG_OPCODE_ID_AA64PFR1_EL1	SYSREG_ESR(3, 0, 0, 4, 1)
+#define ISS_SYSREG_OPCODE_ID_AA64PFR2_EL1	SYSREG_ESR(3, 0, 0, 4, 2)
+#define ISS_SYSREG_OPCODE_ID_AA64ZFR0_EL1	SYSREG_ESR(3, 0, 0, 4, 4)
+#define ISS_SYSREG_OPCODE_ID_AA64SMFR0_EL1	SYSREG_ESR(3, 0, 0, 4, 5)
+#define ISS_SYSREG_OPCODE_ID_AA64FPFR0_EL1	SYSREG_ESR(3, 0, 0, 4, 7)
+
+#define ISS_SYSREG_OPCODE_ID_AA64DFR0_EL1	SYSREG_ESR(3, 0, 0, 5, 0)
+#define ISS_SYSREG_OPCODE_ID_AA64DFR1_EL1	SYSREG_ESR(3, 0, 0, 5, 1)
+#define ISS_SYSREG_OPCODE_ID_AA64DFR2_EL1	SYSREG_ESR(3, 0, 0, 5, 2)
+#define ISS_SYSREG_OPCODE_ID_AA64AFR0_EL1	SYSREG_ESR(3, 0, 0, 5, 4)
+#define ISS_SYSREG_OPCODE_ID_AA64AFR1_EL1	SYSREG_ESR(3, 0, 0, 5, 5)
+
+#define ISS_SYSREG_OPCODE_ID_AA64ISAR0_EL1	SYSREG_ESR(3, 0, 0, 6, 0)
+#define ISS_SYSREG_OPCODE_ID_AA64ISAR1_EL1	SYSREG_ESR(3, 0, 0, 6, 1)
+#define ISS_SYSREG_OPCODE_ID_AA64ISAR2_EL1	SYSREG_ESR(3, 0, 0, 6, 2)
+#define ISS_SYSREG_OPCODE_ID_AA64ISAR3_EL1	SYSREG_ESR(3, 0, 0, 6, 3)
+
+#define ISS_SYSREG_OPCODE_ID_AA64MMFR0_EL1	SYSREG_ESR(3, 0, 0, 7, 0)
+#define ISS_SYSREG_OPCODE_ID_AA64MMFR1_EL1	SYSREG_ESR(3, 0, 0, 7, 1)
+#define ISS_SYSREG_OPCODE_ID_AA64MMFR2_EL1	SYSREG_ESR(3, 0, 0, 7, 2)
+#define ISS_SYSREG_OPCODE_ID_AA64MMFR3_EL1	SYSREG_ESR(3, 0, 0, 7, 3)
+#define ISS_SYSREG_OPCODE_ID_AA64MMFR4_EL1	SYSREG_ESR(3, 0, 0, 7, 4)
+
+/* Group 5 ID Register. Currently a single one. */
+#define ISS_SYSREG_OPCODE_GMID_EL1	SYSREG_ESR(3, 1, 0, 0, 4)
+
+/* Bits that must be set to end up in the IMPDEF registers space
+ * (D23.3.2 of the Arm ARM) */
+#define ISS_SYSREG_OPCODE_IMPDEF_MASK	SYSREG_ESR(3, 0, 11, 0, 0)
+
+/* FEAT_RASv1p1 Fault injection registers */
+#define ISS_SYSREG_OPCODE_ERXPFGCDN_EL1	SYSREG_ESR(3, 0, 5, 4, 6)
+#define ISS_SYSREG_OPCODE_ERXPFGCTL_EL1	SYSREG_ESR(3, 0, 5, 4, 5)
+#define ISS_SYSREG_OPCODE_ERXPFGF_EL1	SYSREG_ESR(3, 0, 5, 4, 4)
+
+/* FEAT_RAS ERR and ERX registers */
+#define ISS_SYSREG_OPCODE_ERRSELR_EL1	SYSREG_ESR(3, 0, 5, 3, 1)
+#define ISS_SYSREG_OPCODE_ERXADDR_EL1	SYSREG_ESR(3, 0, 5, 4, 3)
+#define ISS_SYSREG_OPCODE_ERXCTLR_EL1	SYSREG_ESR(3, 0, 5, 4, 1)
+#define ISS_SYSREG_OPCODE_ERXMISC0_EL1	SYSREG_ESR(3, 0, 5, 5, 0)
+#define ISS_SYSREG_OPCODE_ERXMISC1_EL1	SYSREG_ESR(3, 0, 5, 5, 1)
+#define ISS_SYSREG_OPCODE_ERXSTATUS_EL1	SYSREG_ESR(3, 0, 5, 4, 2)
+#define ISS_SYSREG_OPCODE_ERRIDR_EL1	SYSREG_ESR(3, 0, 5, 3, 0)
+#define ISS_SYSREG_OPCODE_ERXFR_EL1	SYSREG_ESR(3, 0, 5, 4, 0)
+#define ISS_SYSREG_OPCODE_ERXMISC2_EL1	SYSREG_ESR(3, 0, 5, 5, 2)
+#define ISS_SYSREG_OPCODE_ERXMISC3_EL1	SYSREG_ESR(3, 0, 5, 5, 3)
+#define ISS_SYSREG_OPCODE_ERXGSR_EL1	SYSREG_ESR(3, 0, 5, 3, 2)
+
+/* Data Fault Status code, not all error codes listed */
+#define ISS_DFSC_SHIFT 			U(0)
+#define ISS_DFSC_WIDTH			U(6)
+#define ISS_DFSC_MASK			GENMASK(ISS_DFSC_WIDTH, ISS_DFSC_SHIFT)
+#define DFSC_GPF_DABORT			U(0x28)
+
+#define ISS_FSC_SHIFT			U(1)
+#define ISS_FSC_WIDTH			U(5)
+#define FSC_PMU				U(0x0)
 
 /*
  * External Abort bit in Instruction and Data Aborts synchronous exception
@@ -1180,6 +1407,26 @@
 #define PMCR_EL0_P_BIT		(U(1) << 1)
 #define PMCR_EL0_E_BIT		(U(1) << 0)
 
+/* PMECR_EL1 definitions */
+#define PMECR_EL1			S3_0_C9_C14_5
+#define PMECR_EL1_KPME			(U(1) << 2)
+
+/*******************************************************************************
+ * Definitions for performance monitor registers
+ ******************************************************************************/
+
+#define PMOVSSET_EL0			S3_3_C9_C14_3
+#define PMOVSCLR_EL0			S3_3_C9_C12_3
+
+/* PMEVTYPER<n> definitions */
+#define PMXEVTYPER_EL0			S3_3_C9_C13_1
+
+/* PMEVCNTR<n> definitions */
+#define PMXEVCNTR_EL0			S3_3_C9_C13_2
+
+#define PMSELR_EL0			S3_3_C9_C12_5
+#define PMSELR_MAX			U(30)
+
 /*******************************************************************************
  * Definitions for system register interface to SVE
  ******************************************************************************/
@@ -1187,10 +1434,7 @@
 #define ZCR_EL2			S3_4_C1_C2_0
 
 /* ZCR_EL3 definitions */
-#define ZCR_EL3_LEN_MASK	U(0xf)
-
-/* ZCR_EL2 definitions */
-#define ZCR_EL2_LEN_MASK	U(0xf)
+#define ZCR_EL3_LEN_MASK	UL(0xf)
 
 /*******************************************************************************
  * Definitions for system register interface to SME as needed in EL3
@@ -1201,12 +1445,9 @@
 
 /* ID_AA64SMFR0_EL1 definitions */
 #define ID_AA64SMFR0_EL1_SME_FA64_SHIFT		U(63)
-#define ID_AA64SMFR0_EL1_SME_FA64_MASK		U(0x1)
-#define SME_FA64_IMPLEMENTED			U(0x1)
+#define ID_AA64SMFR0_EL1_SME_FA64_WIDTH		U(1)
 #define ID_AA64SMFR0_EL1_SME_VER_SHIFT		U(55)
 #define ID_AA64SMFR0_EL1_SME_VER_MASK		ULL(0xf)
-#define SME_INST_IMPLEMENTED			ULL(0x0)
-#define SME2_INST_IMPLEMENTED			ULL(0x1)
 
 /* SMCR_ELx definitions */
 #define SMCR_ELX_LEN_SHIFT		U(0)
@@ -1347,16 +1588,18 @@
 #define AMEVTYPER1F_EL0		S3_3_C13_C15_7
 
 /* AMCNTENSET0_EL0 definitions */
-#define AMCNTENSET0_EL0_Pn_SHIFT	U(0)
-#define AMCNTENSET0_EL0_Pn_MASK		ULL(0xffff)
+#define AMCNTENSET0_EL0_Pn_ALWAYS_ON	ULL(0x3)
+#define AMCNTENSET0_EL0_Pn_CONTEXTED	ULL(0xc)
+#define AMCNTENSET0_EL0_Pn_ALL		ULL(0xf)
 
 /* AMCNTENSET1_EL0 definitions */
 #define AMCNTENSET1_EL0_Pn_SHIFT	U(0)
 #define AMCNTENSET1_EL0_Pn_MASK		ULL(0xffff)
 
 /* AMCNTENCLR0_EL0 definitions */
-#define AMCNTENCLR0_EL0_Pn_SHIFT	U(0)
-#define AMCNTENCLR0_EL0_Pn_MASK		ULL(0xffff)
+#define AMCNTENCLR0_EL0_Pn_ALWAYS_ON	ULL(0x3)
+#define AMCNTENCLR0_EL0_Pn_CONTEXTED	ULL(0xc)
+#define AMCNTENCLR0_EL0_Pn_ALL		ULL(0xf)
 
 /* AMCNTENCLR1_EL0 definitions */
 #define AMCNTENCLR1_EL0_Pn_SHIFT	U(0)
@@ -1364,7 +1607,7 @@
 
 /* AMCFGR_EL0 definitions */
 #define AMCFGR_EL0_NCG_SHIFT	U(28)
-#define AMCFGR_EL0_NCG_MASK	U(0xf)
+#define AMCFGR_EL0_NCG_WIDTH	U(4)
 #define AMCFGR_EL0_N_SHIFT	U(0)
 #define AMCFGR_EL0_N_MASK	U(0xff)
 
@@ -1383,7 +1626,26 @@
 #define MPAM2_EL2_TRAPMPAM0EL1		(ULL(1) << 49)
 #define MPAM2_EL2_TRAPMPAM1EL1		(ULL(1) << 48)
 
+#define MPAMIDR_HAS_BW_CTRL_BIT		(ULL(1) << 56)
+#define MPAMIDR_HAS_BW_CTRL_SHIFT	U(56)
+#define MPAMIDR_HAS_BW_CTRL_WIDTH	U(1)
 #define MPAMIDR_HAS_HCR_BIT		(ULL(1) << 17)
+
+/* MPAM_PE_BW_CTRL register definitions */
+#define MPAMBW2_EL2				S3_4_C10_C5_4
+#define MPAMBW2_EL2_HW_SCALE_ENABLE_BIT		(ULL(1) << 63)
+#define MPAMBW2_EL2_ENABLED_BIT			(ULL(1) << 62)
+#define MPAMBW2_EL2_HARDLIM_BIT			(ULL(1) << 61)
+#define MPAMBW2_EL2_NTRAP_MPAMBWIDR_EL1_BIT	(ULL(1) << 52)
+#define MPAMBW2_EL2_NTRAP_MPAMBW0_EL1_BIT	(ULL(1) << 51)
+#define MPAMBW2_EL2_NTRAP_MPAMBW1_EL1_BIT	(ULL(1) << 50)
+#define MPAMBW2_EL2_NTRAP_MPAMBWSM_EL1_BIT	(ULL(1) << 49)
+
+#define MPAMBW3_EL3				S3_6_C10_C5_4
+#define MPAMBW3_EL3_HW_SCALE_ENABLE_BIT		(ULL(1) << 63)
+#define MPAMBW3_EL3_ENABLED_BIT			(ULL(1) << 62)
+#define MPAMBW3_EL3_HARDLIM_BIT			(ULL(1) << 61)
+#define MPAMBW3_EL3_NTRAPLOWER_BIT		(ULL(1) << 49)
 
 /*******************************************************************************
  * Definitions for system register interface to AMU for FEAT_AMUv1p1
@@ -1515,6 +1777,7 @@
  * FEAT_HCX - Extended Hypervisor Configuration Register
  ******************************************************************************/
 #define HCRX_EL2		S3_4_C1_C2_2
+#define HCRX_EL2_TMEA_BIT	(UL(1) << 19)
 #define HCRX_EL2_MSCEn_BIT	(UL(1) << 11)
 #define HCRX_EL2_MCE2_BIT	(UL(1) << 10)
 #define HCRX_EL2_CMOW_BIT	(UL(1) << 9)
@@ -1541,6 +1804,8 @@
  ******************************************************************************/
 #define TCR2_EL1		S3_0_C2_C0_3
 #define TCR2_EL2		S3_4_C2_C0_3
+
+#define TCR2_EL2_INIT_VAL	ULL(0)
 
 /*******************************************************************************
  * Permission indirection and overlay Registers
@@ -1574,6 +1839,11 @@
 #define TRFCR_EL1		S3_0_C1_C2_1
 
 /*******************************************************************************
+ * FEAT_STEP2 - Step2 registers
+ ******************************************************************************/
+#define MDSTEPOP_EL1		S2_0_C0_C5_2
+
+/*******************************************************************************
  * FEAT_THE - Translation Hardening Extension Registers
  ******************************************************************************/
 #define RCWMASK_EL1		S3_0_C13_C0_6
@@ -1589,7 +1859,133 @@
 /*******************************************************************************
  * FEAT_BRBE - Branch Record Buffer Extension Registers
  ******************************************************************************/
-#define BRBCR_EL2		S2_4_C9_C0_0
+#define BRBE_RECORDS_PER_BANK		32
+
+#define BRBCR_EL1			S2_1_C9_C0_0
+#define BRBCR_EL2			S2_4_C9_C0_0
+
+#define BRBCR_ELx_FZP_EN		(U(1) << 8)
+#define BRBCR_ELx_FZPSS_EN		(U(1) << 9)
+
+#define BRBFCR_EL1			S2_1_C9_C0_1
+#define BRBFCR_EL1_PAUSED_BIT		BIT(7)
+#define BRBFCR_EL1_INDCALL_BIT		BIT(20)
+#define BRBFCR_EL1_DIRCALL_BIT		BIT(21)
+#define BRBFCR_EL1_BANK_SHIFT		U(28)
+#define BRBFCR_EL1_BANK_WIDTH		U(2)
+
+#define BRBIDR0_EL1			S2_1_C9_C2_0
+#define BRBIDR0_EL1_NUMREC_SHIFT	UL(0)
+#define BRBIDR0_EL1_NUMREC_WIDTH	UL(8)
+
+#define BRBINFINJ_EL1			S2_1_C9_C1_0
+#define BRBSRCINJ_EL1			S2_1_C9_C1_1
+#define BRBTGTINJ_EL1			S2_1_C9_C1_2
+
+#define BRBINF0_EL1			S2_1_C8_C0_0
+#define BRBINF1_EL1			S2_1_C8_C1_0
+#define BRBINF2_EL1			S2_1_C8_C2_0
+#define BRBINF3_EL1			S2_1_C8_C3_0
+#define BRBINF4_EL1			S2_1_C8_C4_0
+#define BRBINF5_EL1			S2_1_C8_C5_0
+#define BRBINF6_EL1			S2_1_C8_C6_0
+#define BRBINF7_EL1			S2_1_C8_C7_0
+#define BRBINF8_EL1			S2_1_C8_C8_0
+#define BRBINF9_EL1			S2_1_C8_C9_0
+#define BRBINF10_EL1			S2_1_C8_C10_0
+#define BRBINF11_EL1			S2_1_C8_C11_0
+#define BRBINF12_EL1			S2_1_C8_C12_0
+#define BRBINF13_EL1			S2_1_C8_C13_0
+#define BRBINF14_EL1			S2_1_C8_C14_0
+#define BRBINF15_EL1			S2_1_C8_C15_0
+#define BRBINF16_EL1			S2_1_C8_C0_4
+#define BRBINF17_EL1			S2_1_C8_C1_4
+#define BRBINF18_EL1			S2_1_C8_C2_4
+#define BRBINF19_EL1			S2_1_C8_C3_4
+#define BRBINF20_EL1			S2_1_C8_C4_4
+#define BRBINF21_EL1			S2_1_C8_C5_4
+#define BRBINF22_EL1			S2_1_C8_C6_4
+#define BRBINF23_EL1			S2_1_C8_C7_4
+#define BRBINF24_EL1			S2_1_C8_C8_4
+#define BRBINF25_EL1			S2_1_C8_C9_4
+#define BRBINF26_EL1			S2_1_C8_C10_4
+#define BRBINF27_EL1			S2_1_C8_C11_4
+#define BRBINF28_EL1			S2_1_C8_C12_4
+#define BRBINF29_EL1			S2_1_C8_C13_4
+#define BRBINF30_EL1			S2_1_C8_C14_4
+#define BRBINF31_EL1			S2_1_C8_C15_4
+#define BRBINF_VALID_SHIFT		U(0)
+#define BRBINF_VALID_WIDTH		U(3)
+#define BRBINF_INVALID			U(0x0)
+#define BRBINF_HALF_TGT			U(0x1)
+#define BRBINF_HALF_SRC			U(0x2)
+#define BRBINF_FULL			U(0x3)
+
+#define BRBSRC0_EL1			S2_1_C8_C0_1
+#define BRBSRC1_EL1			S2_1_C8_C1_1
+#define BRBSRC2_EL1			S2_1_C8_C2_1
+#define BRBSRC3_EL1			S2_1_C8_C3_1
+#define BRBSRC4_EL1			S2_1_C8_C4_1
+#define BRBSRC5_EL1			S2_1_C8_C5_1
+#define BRBSRC6_EL1			S2_1_C8_C6_1
+#define BRBSRC7_EL1			S2_1_C8_C7_1
+#define BRBSRC8_EL1			S2_1_C8_C8_1
+#define BRBSRC9_EL1			S2_1_C8_C9_1
+#define BRBSRC10_EL1			S2_1_C8_C10_1
+#define BRBSRC11_EL1			S2_1_C8_C11_1
+#define BRBSRC12_EL1			S2_1_C8_C12_1
+#define BRBSRC13_EL1			S2_1_C8_C13_1
+#define BRBSRC14_EL1			S2_1_C8_C14_1
+#define BRBSRC15_EL1			S2_1_C8_C15_1
+#define BRBSRC16_EL1			S2_1_C8_C0_5
+#define BRBSRC17_EL1			S2_1_C8_C1_5
+#define BRBSRC18_EL1			S2_1_C8_C2_5
+#define BRBSRC19_EL1			S2_1_C8_C3_5
+#define BRBSRC20_EL1			S2_1_C8_C4_5
+#define BRBSRC21_EL1			S2_1_C8_C5_5
+#define BRBSRC22_EL1			S2_1_C8_C6_5
+#define BRBSRC23_EL1			S2_1_C8_C7_5
+#define BRBSRC24_EL1			S2_1_C8_C8_5
+#define BRBSRC25_EL1			S2_1_C8_C9_5
+#define BRBSRC26_EL1			S2_1_C8_C10_5
+#define BRBSRC27_EL1			S2_1_C8_C11_5
+#define BRBSRC28_EL1			S2_1_C8_C12_5
+#define BRBSRC29_EL1			S2_1_C8_C13_5
+#define BRBSRC30_EL1			S2_1_C8_C14_5
+#define BRBSRC31_EL1			S2_1_C8_C15_5
+
+#define BRBTGT0_EL1			S2_1_C8_C0_2
+#define BRBTGT1_EL1			S2_1_C8_C1_2
+#define BRBTGT2_EL1			S2_1_C8_C2_2
+#define BRBTGT3_EL1			S2_1_C8_C3_2
+#define BRBTGT4_EL1			S2_1_C8_C4_2
+#define BRBTGT5_EL1			S2_1_C8_C5_2
+#define BRBTGT6_EL1			S2_1_C8_C6_2
+#define BRBTGT7_EL1			S2_1_C8_C7_2
+#define BRBTGT8_EL1			S2_1_C8_C8_2
+#define BRBTGT9_EL1			S2_1_C8_C9_2
+#define BRBTGT10_EL1			S2_1_C8_C10_2
+#define BRBTGT11_EL1			S2_1_C8_C11_2
+#define BRBTGT12_EL1			S2_1_C8_C12_2
+#define BRBTGT13_EL1			S2_1_C8_C13_2
+#define BRBTGT14_EL1			S2_1_C8_C14_2
+#define BRBTGT15_EL1			S2_1_C8_C15_2
+#define BRBTGT16_EL1			S2_1_C8_C0_6
+#define BRBTGT17_EL1			S2_1_C8_C1_6
+#define BRBTGT18_EL1			S2_1_C8_C2_6
+#define BRBTGT19_EL1			S2_1_C8_C3_6
+#define BRBTGT20_EL1			S2_1_C8_C4_6
+#define BRBTGT21_EL1			S2_1_C8_C5_6
+#define BRBTGT22_EL1			S2_1_C8_C6_6
+#define BRBTGT23_EL1			S2_1_C8_C7_6
+#define BRBTGT24_EL1			S2_1_C8_C8_6
+#define BRBTGT25_EL1			S2_1_C8_C9_6
+#define BRBTGT26_EL1			S2_1_C8_C10_6
+#define BRBTGT27_EL1			S2_1_C8_C11_6
+#define BRBTGT28_EL1			S2_1_C8_C12_6
+#define BRBTGT29_EL1			S2_1_C8_C13_6
+#define BRBTGT30_EL1			S2_1_C8_C14_6
+#define BRBTGT31_EL1			S2_1_C8_C15_6
 
 /*******************************************************************************
  * FEAT_LS64_ACCDATA - LoadStore64B with status data
@@ -1612,6 +2008,9 @@
 #define DSU_CLUSTER_PWR_MASK	U(1)
 #define DSU_CLUSTER_MEM_RET	BIT(1)
 
+/* CLUSTERPMMDCR register definitions */
+#define CLUSTERPMMDCR_SPME	U(1)
+
 /*******************************************************************************
  * Definitions for CPU Power/Performance Management registers
  ******************************************************************************/
@@ -1633,6 +2032,7 @@
 #define CLUSTERPMSELR_EL1		S3_0_C15_C5_5
 #define CLUSTERPMXEVTYPER_EL1		S3_0_C15_C6_1
 #define CLUSTERPMXEVCNTR_EL1		S3_0_C15_C6_2
+#define CLUSTERPMMDCR_EL3		S3_6_C15_C6_3
 
 #define CLUSTERPMCR_E_BIT		BIT(0)
 #define CLUSTERPMCR_N_SHIFT		U(11)
@@ -1642,8 +2042,14 @@
  * FEAT_MEC - Memory Encryption Contexts
  ******************************************************************************/
 #define MECIDR_EL2			S3_4_C10_C8_7
-#define MECIDR_EL2_MECIDWidthm1_MASK	U(0xf)
 #define MECIDR_EL2_MECIDWidthm1_SHIFT	U(0)
+#define MECIDR_EL2_MECIDWidthm1_WIDTH	U(4)
+#define MECIDR_EL2_MECIDWidthm1_MASK	GENMASK(3, 0)
+
+/*******************************************************************************
+ * FEAT_EBEP - directly access PSTATE.PM field
+ ******************************************************************************/
+#define PM				S3_0_C4_C3_1
 
 /******************************************************************************
  * FEAT_FGWTE3 - Fine Grained Write Trap
@@ -1651,6 +2057,7 @@
 #define FGWTE3_EL3					S3_6_C1_C1_5
 
 /* FGWTE3_EL3 Defintions */
+#define FGWTE3_EL3_GPCBW_EL3_BIT			(U(1) << 22)
 #define FGWTE3_EL3_VBAR_EL3_BIT				(U(1) << 21)
 #define FGWTE3_EL3_TTBR0_EL3_BIT			(U(1) << 20)
 #define FGWTE3_EL3_TPIDR_EL3_BIT			(U(1) << 19)
@@ -1673,6 +2080,7 @@
 #define FGWTE3_EL3_ACTLR_EL3_BIT			(U(1) << 0)
 
 #define FGWTE3_EL3_EARLY_INIT_VAL			(	\
+		FGWTE3_EL3_GPCBW_EL3_BIT 		| 	\
 		FGWTE3_EL3_VBAR_EL3_BIT 		| 	\
 		FGWTE3_EL3_TTBR0_EL3_BIT 		|	\
 		FGWTE3_EL3_SPMROOTCR_EL3_BIT		|	\
@@ -1681,8 +2089,6 @@
 		FGWTE3_EL3_MECID_RL_A_EL3_BIT		|	\
 		FGWTE3_EL3_MAIR2_EL3_BIT		|	\
 		FGWTE3_EL3_MAIR_EL3_BIT			|	\
-		FGWTE3_EL3_GPTBR_EL3_BIT		|	\
-		FGWTE3_EL3_GPCCR_EL3_BIT		|	\
 		FGWTE3_EL3_GCSPR_EL3_BIT		|	\
 		FGWTE3_EL3_GCSCR_EL3_BIT		|	\
 		FGWTE3_EL3_AMAIR2_EL3_BIT		|	\
@@ -1691,22 +2097,24 @@
 		FGWTE3_EL3_AFSR0_EL3_BIT)
 
 #if HW_ASSISTED_COHERENCY
-#define FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT   FGWTE3_EL3_SCTLR_EL3_BIT |
+#define FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT	FGWTE3_EL3_SCTLR_EL3_BIT
 #else
-#define FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT
+#define FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT	0
 #endif
 
 #if !(CRASH_REPORTING)
-#define FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT	FGWTE3_EL3_TPIDR_EL3_BIT |
+#define FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT	FGWTE3_EL3_TPIDR_EL3_BIT
 #else
-#define FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT
+#define FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT	0
 #endif
 
 #define FGWTE3_EL3_LATE_INIT_VAL			(	\
 		FGWTE3_EL3_EARLY_INIT_VAL		|	\
-		FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT		\
-		FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT		\
+		FGWTE3_EL3_LATE_INIT_SCTLR_EL3_BIT	|	\
+		FGWTE3_EL3_LATE_INIT_TPIDR_EL3_BIT	|	\
 		FGWTE3_EL3_TCR_EL3_BIT			|	\
+		FGWTE3_EL3_GPTBR_EL3_BIT		|	\
+		FGWTE3_EL3_GPCCR_EL3_BIT		|	\
 		FGWTE3_EL3_ACTLR_EL3_BIT)
 
 #endif /* ARCH_H */

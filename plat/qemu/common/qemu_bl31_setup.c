@@ -1,25 +1,29 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <assert.h>
 
+#include <arch.h>
+#include <arch_features.h>
+#include <arch_helpers.h>
 #include <common/bl_common.h>
 #include <drivers/arm/pl061_gpio.h>
+#include <lib/extensions/rme.h>
 #include <lib/gpt_rme/gpt_rme.h>
 #if TRANSFER_LIST
 #include <transfer_list.h>
 #endif
 #include <plat/common/platform.h>
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #ifdef PLAT_qemu
 #include <qemu_pas_def.h>
 #elif PLAT_qemu_sbsa
 #include <qemu_sbsa_pas_def.h>
 #endif /* PLAT_qemu */
-#endif /* ENABLE_RME */
+#endif /* ENABLE_FEAT_RME */
 #ifdef PLAT_qemu_sbsa
 #include <sbsa_platform.h>
 #endif
@@ -48,12 +52,7 @@
 					MT_DEVICE | MT_RW | EL3_PAS)
 #endif
 
-#if ENABLE_RME
-#if (RME_GPT_BITLOCK_BLOCK == 0)
-#define BITLOCK_BASE	UL(0)
-#define BITLOCK_SIZE	UL(0)
-#else
-
+#if ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0)
 /*
  * Number of bitlock_t entries in the gpt_bitlock array for this platform's
  * Protected Physical Size. One 8-bit bitlock_t entry covers
@@ -69,8 +68,10 @@
 static bitlock_t gpt_bitlock[BITLOCKS_NUM];
 #define BITLOCK_BASE	(uintptr_t)gpt_bitlock
 #define BITLOCK_SIZE	sizeof(gpt_bitlock)
-#endif /* RME_GPT_BITLOCK_BLOCK */
-#endif /* ENABLE_RME */
+#else /* !(ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0)) */
+#define BITLOCK_BASE	UL(0)
+#define BITLOCK_SIZE	UL(0)
+#endif /* ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0) */
 
 /*
  * Placeholder variables for copying the arguments that have been passed to
@@ -78,7 +79,7 @@ static bitlock_t gpt_bitlock[BITLOCKS_NUM];
  */
 static entry_point_info_t bl32_image_ep_info;
 static entry_point_info_t bl33_image_ep_info;
-#if ENABLE_RME
+#if ENABLE_RMM
 static entry_point_info_t rmm_image_ep_info;
 #endif
 static struct transfer_list_header __maybe_unused *bl31_tl;
@@ -96,6 +97,13 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 {
 	bool __maybe_unused is64 = false;
 	uint64_t __maybe_unused hval;
+
+	/*
+	 * There's a crash on QEMU when initializing SVE in BL31 if FP
+	 * traps is enabled in EL3. So disable it until we have permenant
+	 * fix for the QEMU platform.
+	 */
+	disable_fpregs_traps_el3();
 
 	/* Initialize the console to provide early debug support */
 	qemu_console_init();
@@ -129,7 +137,7 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 		if (bl_params->image_id == BL32_IMAGE_ID)
 			bl32_image_ep_info = *bl_params->ep_info;
 
-#if ENABLE_RME
+#if ENABLE_RMM
 		if (bl_params->image_id == RMM_IMAGE_ID)
 			rmm_image_ep_info = *bl_params->ep_info;
 #endif
@@ -142,7 +150,7 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 
 	if (!bl33_image_ep_info.pc)
 		panic();
-#if ENABLE_RME
+#if ENABLE_RMM
 	if (!rmm_image_ep_info.pc)
 		panic();
 #endif
@@ -163,7 +171,7 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 	bl31_tl = (void *)arg3; /* saved TL address from BL2 */
 }
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #if PLAT_qemu
 /*
  * The GPT library might modify the gpt regions structure to optimize
@@ -174,8 +182,10 @@ static pas_region_t pas_regions[] = {
 	QEMU_PAS_SECURE,
 	QEMU_PAS_GPTS,
 	QEMU_PAS_NS0,
+#if ENABLE_RMM
 	QEMU_PAS_REALM,
 	QEMU_PAS_NS1,
+#endif
 };
 
 static inline void bl31_adjust_pas_regions(void) {}
@@ -188,8 +198,12 @@ static pas_region_t pas_regions[] = {
 	QEMU_PAS_ROOT,
 	QEMU_PAS_SECURE,
 	QEMU_PAS_GPTS,
-	QEMU_PAS_REALM,
 	QEMU_PAS_NS0,
+#if ENABLE_RMM
+	QEMU_PAS_REALM,
+	QEMU_PAS_PCI_MEM_1,
+	QEMU_PAS_PCI_MEM_2,
+#endif
 };
 
 static void bl31_adjust_pas_regions(void)
@@ -215,46 +229,48 @@ static void bl31_adjust_pas_regions(void)
 		total_size += data.addr_size;
 	}
 
-	 /* Index '4' correspond to QEMU_PAS_NS0, see pas_regions[] above */
-	pas_regions[4].base_pa = base_addr;
-	pas_regions[4].size = total_size;
+	 /* Index '3' correspond to QEMU_PAS_NS0, see pas_regions[] above */
+	pas_regions[3].base_pa = base_addr;
+	pas_regions[3].size = total_size;
 }
 #endif /* PLAT_qemu */
+#endif /* ENABLE_FEAT_RME */
 
 static void bl31_plat_gpt_setup(void)
 {
+#if ENABLE_FEAT_RME
 	/*
 	 * Initialize entire protected space to GPT_GPI_ANY. With each L0 entry
 	 * covering 1GB (currently the only supported option), then covering
 	 * 256TB of RAM (48-bit PA) would require a 2MB L0 region. At the
 	 * moment we use a 8KB table, which covers 1TB of RAM (40-bit PA).
 	 */
-	if (gpt_init_l0_tables(PLAT_QEMU_GPCCR_PPS, PLAT_QEMU_L0_GPT_BASE,
-			       PLAT_QEMU_L0_GPT_SIZE) < 0) {
-		ERROR("gpt_init_l0_tables() failed!\n");
+	if (rme_init_gpt_l0_tables(PLAT_QEMU_GPCCR_PPS, PLAT_QEMU_L0_GPT_BASE,
+				   PLAT_QEMU_L0_GPT_SIZE) < 0) {
+		ERROR("rme_init_gpt_l0_tables() failed!\n");
 		panic();
 	}
 
 	bl31_adjust_pas_regions();
 
 	/* Carve out defined PAS ranges. */
-	if (gpt_init_pas_l1_tables(GPCCR_PGS_4K,
+	if (rme_init_gpt_l1_tables(GPCCR_PGS_4K,
 				   PLAT_QEMU_L1_GPT_BASE,
 				   PLAT_QEMU_L1_GPT_SIZE,
 				   pas_regions,
 				   (unsigned int)(sizeof(pas_regions) /
 						  sizeof(pas_region_t))) < 0) {
-		ERROR("gpt_init_pas_l1_tables() failed!\n");
+		ERROR("rme_init_gpt_l0_tables() failed!\n");
 		panic();
 	}
 
 	INFO("Enabling Granule Protection Checks\n");
-	if (gpt_enable() < 0) {
-		ERROR("gpt_enable() failed!\n");
+	if (rme_gpc_enable() < 0) {
+		ERROR("rme_gpc_enable() failed!\n");
 		panic();
 	}
+#endif /* ENABLE_FEAT_RME */
 }
-#endif
 
 void bl31_plat_arch_setup(void)
 {
@@ -264,9 +280,11 @@ void bl31_plat_arch_setup(void)
 #if USE_COHERENT_MEM
 		MAP_BL_COHERENT_RAM,
 #endif
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 		MAP_GPT_L0_REGION,
 		MAP_GPT_L1_REGION,
+#endif
+#if ENABLE_RMM
 		MAP_RMM_SHARED_MEM,
 #endif
 		{0}
@@ -276,22 +294,38 @@ void bl31_plat_arch_setup(void)
 
 	enable_mmu_el3(0);
 
-#if ENABLE_RME
-	/* Initialise and enable granule protection after MMU. */
-	bl31_plat_gpt_setup();
-
 	/*
-	 * Initialise Granule Protection library and enable GPC for the primary
-	 * processor. The tables have already been initialized by a previous BL
-	 * stage, so there is no need to provide any PAS here. This function
-	 * sets up pointers to those tables.
+	 * Initialise and enable granule protection after MMU.
+	 *
+	 * Although FEAT_RME supports feature detection, a build with
+	 * ENABLE_FEAT_RME=0 and -O0 (no optimization) fails due to undefined
+	 * reference to gpt library calls as the compiler doesn't optimise the
+	 * check done using is_feat_rme_supported(). So calls to gpt library
+	 * are gated using ENABLE_FEAT_RME.
 	 */
-	if (gpt_runtime_init(BITLOCK_BASE, BITLOCK_SIZE) < 0) {
-		ERROR("gpt_runtime_init() failed!\n");
-		panic();
-	}
-#endif /* ENABLE_RME */
+	if (is_feat_rme_supported()) {
+		bl31_plat_gpt_setup();
 
+		/*
+		 * Initialise Granule Protection library and enable GPC for the
+		 * primary processor. The tables have already been initialized
+		 * by a previous BL stage, so there is no need to provide any
+		 * PAS here. This function sets up pointers to those tables.
+		 */
+		if (rme_sync_gpt_config_for_warmboot() < 0) {
+			ERROR("rme_sync_gpt_config_for_warmboot() failed!\n");
+			panic();
+		}
+
+		/*
+		 * Initialze locks for runtime services that handle granule
+		 * transition using legacy delegate/undelegate calls.
+		 */
+		if (gpt_runtime_init(BITLOCK_BASE, BITLOCK_SIZE) < 0) {
+			ERROR("gpt_runtime_init() failed!\n");
+			panic();
+		}
+	}
 }
 
 static void qemu_gpio_init(void)
@@ -327,7 +361,7 @@ entry_point_info_t *bl31_plat_get_next_image_ep_info(uint32_t type)
 	if (type == NON_SECURE) {
 		next_image_info = &bl33_image_ep_info;
 	}
-#if ENABLE_RME
+#if ENABLE_RMM
 	else if (type == REALM) {
 		next_image_info = &rmm_image_ep_info;
 	}
@@ -363,3 +397,16 @@ void bl31_plat_runtime_setup(void)
 	console_flush();
 	console_switch_state(CONSOLE_FLAG_RUNTIME);
 }
+
+void bl31_plat_enable_mmu(uint32_t flags)
+{
+	/*
+	 * There's a crash on QEMU when initializing SVE in BL31 if FP
+	 * traps is enabled in EL3. So disable it until we have permenant
+	 * fix for the QEMU platform.
+	 */
+	disable_fpregs_traps_el3();
+
+	enable_mmu_direct_el3(flags);
+}
+

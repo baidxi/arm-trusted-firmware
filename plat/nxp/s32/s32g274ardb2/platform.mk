@@ -1,5 +1,6 @@
 #
-# Copyright 2024-2025 NXP
+# Copyright 2024-2026 NXP
+# Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -19,9 +20,16 @@ include ${PLAT_COMMON_PATH}/plat_make_helper/plat_build_macros.mk
 # revisions.
 S32_ERRATA_LIST += ERRATA_S32_051700
 
+$(eval $(call add_define, PLAT_DEF_FIP_UUID))
+
+$(eval $(call add_define, PLAT_TBBR_IMG_DEF))
+
 PLAT_INCLUDES = \
+	-Iinclude/common/tbbr \
 	-I${PLAT_S32G274ARDB2}/include \
 	-Idrivers/imx/usdhc \
+
+include plat/nxp/s32/s32g274ardb2/plat_ddr.mk
 
 PROGRAMMABLE_RESET_ADDRESS := 1
 
@@ -63,10 +71,11 @@ BL_COMMON_SOURCES += \
 
 BL2_SOURCES += \
 	${BL_COMMON_SOURCES} \
-	${PLAT_S32G274ARDB2}/plat_bl2_el3_setup.c \
+	${PLAT_S32G274ARDB2}/plat_bl2_setup.c \
 	${PLAT_S32G274ARDB2}/plat_bl2_image_desc.c \
 	${PLAT_S32G274ARDB2}/plat_io_storage.c \
 	${PLAT_S32G274ARDB2}/s32cc_ncore.c \
+	${DDR_DRV_SRCS} \
 	common/desc_image_load.c \
 	common/tf_crc32.c \
 	drivers/delay_timer/delay_timer.c \
@@ -81,19 +90,27 @@ BL2_SOURCES += \
 	drivers/partition/partition.c \
 	lib/cpus/aarch64/cortex_a53.S \
 
-BL2_CPPFLAGS += -march=armv8-a+crc
+ARM_ARCH_FEATURE := crc
 
 BL31_SOURCES += \
+	${CLK_SOURCES} \
 	${GICV3_SOURCES} \
 	${PLAT_S32G274ARDB2}/plat_bl31_setup.c \
 	${PLAT_S32G274ARDB2}/s32g2_psci.c \
 	${PLAT_S32G274ARDB2}/s32g2_soc.c \
+	${PLAT_S32G274ARDB2}/s32g_scmi.c \
+	${PLAT_S32G274ARDB2}/s32g_scmi_clock.c \
+	${PLAT_S32G274ARDB2}/s32g_svc.c \
 	${XLAT_TABLES_LIB_SRCS} \
+	drivers/scmi-msg/base.c \
+	drivers/scmi-msg/clock.c \
+	drivers/scmi-msg/entry.c \
+	drivers/scmi-msg/smt.c \
 	lib/cpus/aarch64/cortex_a53.S \
 	plat/common/plat_gicv3.c \
 	plat/common/plat_psci_common.c \
 
 # process all errata flags
-$(eval $(call default_zeros, $(S32_ERRATA_LIST)))
-$(eval $(call add_defines, $(S32_ERRATA_LIST)))
-$(eval $(call assert_booleans, $(S32_ERRATA_LIST)))
+$(call default_zeros, $(S32_ERRATA_LIST))
+$(call add_defines, $(S32_ERRATA_LIST))
+$(call assert_booleans, $(S32_ERRATA_LIST))

@@ -1,5 +1,6 @@
 /*
  * Copyright 2018-2021 NXP
+ * Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
@@ -9,6 +10,8 @@
 #define PLAT_COMMON_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <common/bl_common.h>
 
 #include <dcfg.h>
 #include <lib/el3_runtime/cpu_data.h>
@@ -75,7 +78,6 @@ int plat_io_setup(void);
 int open_backend(const uintptr_t spec);
 
 void ls_bl2_plat_arch_setup(void);
-void ls_bl2_el3_plat_arch_setup(void);
 
 enum boot_device {
 	BOOT_DEVICE_IFC_NOR,
@@ -85,6 +87,7 @@ enum boot_device {
 	BOOT_DEVICE_SDHC2_EMMC,
 	BOOT_DEVICE_FLEXSPI_NOR,
 	BOOT_DEVICE_FLEXSPI_NAND,
+	BOOT_DEVICE_SEMIHOSTING,
 	BOOT_DEVICE_NONE
 };
 

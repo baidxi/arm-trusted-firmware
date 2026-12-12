@@ -18,9 +18,8 @@ Arm Platform Build Options
 
 -  ``ARM_FW_CONFIG_LOAD_ENABLE``: Boolean option to enable the loading of
    FW_CONFIG device trees from the Firmware Image Package (FIP). When enabled,
-   BL2 calls the platform specific function `arm_bl2_el3_plat_config_load`.
-   This function is responsible for loading, parsing, and validating the
-   FW_CONFIG device trees from the FIP. The option depends on RESET_TO_BL2.
+   BL2 is responsible for loading, parsing, and validating the FW_CONFIG device
+   trees from the FIP. The option depends on RESET_TO_BL2.
 
 -  ``ARM_DISABLE_TRUSTED_WDOG``: boolean option to disable the Trusted Watchdog.
    By default, Arm platforms use a watchdog to trigger a system reset in case
@@ -33,12 +32,12 @@ Arm Platform Build Options
 -  ``ARM_LINUX_KERNEL_AS_BL33``: The Linux kernel expects registers x0-x3 to
    have specific values at boot. This boolean option allows the Trusted Firmware
    to have a Linux kernel image as BL33 by preparing the registers to these
-   values before jumping to BL33. This option defaults to 0 (disabled). For
-   AArch64 ``RESET_TO_BL31`` and for AArch32 ``RESET_TO_SP_MIN`` must be 1 when
-   using it. If this option is set to 1, ``ARM_PRELOADED_DTB_BASE`` must be set
-   to the location of a device tree blob (DTB) already loaded in memory. The
-   Linux Image address must be specified using the ``PRELOADED_BL33_BASE``
-   option.
+   values before jumping to BL33. This option defaults to 0 (disabled). When
+   enabled (1), the address of the Linux image must be provided via the
+   ``PRELOADED_BL33_BASE`` option. Additionally, either the ``HW_CONFIG_BASE``
+   or ``ARM_PRELOADED_DTB_BASE`` option must specify the memory location of a
+   preloaded device tree blob (DTB). This option implies
+   ``USE_KERNEL_DT_CONVENTION``.
 
 -  ``ARM_PLAT_MT``: This flag determines whether the Arm platform layer has to
    cater for the multi-threading ``MT`` bit when accessing MPIDR. When this flag
@@ -46,13 +45,11 @@ Arm Platform Build Options
    MPIDR is set and access the bit-fields in MPIDR accordingly. Default value of
    this flag is 0. Note that this option is not used on FVP platforms.
 
--  ``ARM_RECOM_STATE_ID_ENC``: The PSCI1.0 specification recommends an encoding
-   for the construction of composite state-ID in the power-state parameter.
-   The existing PSCI clients currently do not support this encoding of
-   State-ID yet. Hence this flag is used to configure whether to use the
-   recommended State-ID encoding or not. The default value of this flag is 0,
-   in which case the platform is configured to expect NULL in the State-ID
-   field of power-state parameter.
+- ``ARM_PLAT_PROVIDES_BL2_MEM_PARAMS``: This flag can be overriden to 1 in the Arm
+   platform’s ``platform.mk`` to indicate that the platform supplies its own
+   bl2_mem_params_desc.c implementation. When enabled, the common implementation
+   in ``plat/arm/common/`` is omitted, and the platform must add its own
+   bl2_mem_params_desc.c file to ``BL2_SOURCES``.  The default value is 0.
 
 -  ``ARM_ROTPK_LOCATION``: used when ``TRUSTED_BOARD_BOOT=1``. It specifies the
    location of the ROTPK returned by the function ``plat_get_rotpk_info()``
@@ -133,12 +130,17 @@ Arm CSS Platform-Specific Build Options
    require all the CPUs to execute the CPU specific power down sequence to
    complete a warm reboot sequence in which only the CPUs are power cycled.
 
+- ``CSS_ERRATA_SME_POWER_DOWN``: Boolean option to disconnect the SME unit
+   (PSTATE.{ZA,SM}=0) before power down and downgrade a suspend to power down
+   request to a normal suspend request. This is necessary when software running
+   at lower ELs requests power down without first clearing these bits. On
+   affected cores, the CME connected to it will reject its power down request.
+
 Arm FVP Build Options
 ---------------------
 
 - ``FVP_TRUSTED_SRAM_SIZE``: Size (in kilobytes) of the Trusted SRAM region to
-  utilize when building for the FVP platform. This option defaults to 256 with
-  build option ENABLE_RME=0 and 384 for ENABLE_RME=1.
+  utilize when building for the FVP platform. This option defaults to 384.
 
 Arm Juno Build Options
 ----------------------
@@ -167,4 +169,4 @@ Arm Neoverse RD Platform Build Options
 
 .. |FIP in a GPT image| image:: ../../resources/diagrams/FIP_in_a_GPT_image.png
 
-*Copyright (c) 2019-2024, Arm Limited. All rights reserved.*
+*Copyright (c) 2019-2026, Arm Limited. All rights reserved.*

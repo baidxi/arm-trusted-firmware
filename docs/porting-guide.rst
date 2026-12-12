@@ -461,6 +461,12 @@ constants must also be defined:
    functionality will be available, if defined and set to 1 it will also
    include the dynamic functionality.
 
+-  **#define : PLAT_XLAT_TABLES_DYNAMIC_LOCKING**
+
+   Optional build flag to serialize dynamic updates to the default mmap context.
+   Disabled by default. When enabled, calls in all images must execute with
+   coherent CPUs, the MMU and data cache enabled, and shared Normal lock memory.
+
 -  **#define : MAX_XLAT_TABLES**
 
    Defines the maximum number of translation tables that are allocated by the
@@ -515,17 +521,6 @@ must also be defined:
    With this macro, multiple block devices could be supported at the same
    time.
 
-If the platform needs to allocate data within the per-cpu data framework in
-BL31, it should define the following macro. Currently this is only required if
-the platform decides not to use the coherent memory section by undefining the
-``USE_COHERENT_MEM`` build flag. In this case, the framework allocates the
-required memory within the the per-cpu data to minimize wastage.
-
--  **#define : PLAT_PCPU_DATA_SIZE**
-
-   Defines the memory (in bytes) to be reserved within the per-cpu data
-   structure for use by the platform layer.
-
 The following constants are optional. They should be defined when the platform
 memory layout implies some image overlaying like in Arm standard platforms.
 
@@ -573,6 +568,36 @@ optionally be defined:
    For example, define the build flag in ``platform.mk``:
    PLAT_PARTITION_BLOCK_SIZE := 4096
    $(eval $(call add_define,PLAT_PARTITION_BLOCK_SIZE))
+
+If the platform port supports IDE key management service to establish an IDE
+stream between the Root port and an Endpoint, the following constant must be
+defined:
+
+-  **PLAT_PCIE_ROOT_COMPLEX_MAX**
+   The maximum number of PCIE Root Complexes supported by the platform.
+   Valid range: 1-8
+   Default value: 1
+
+   For example, define the build flag in ``platform.mk``:
+   PLAT_PCIE_ROOT_COMPLEX_MAX := 2
+   $(eval $(call add_define,PLAT_PCIE_ROOT_COMPLEX_MAX))
+
+If the platform port supports delegating the responsibility for IDE key
+management to a Trusted subsystem via an IMPLEMENTATION DEFINED interface, then
+the following flag and maximum pending IDE KM operation per Root Complex must be
+defined:
+
+-  **PLAT_IDE_KM_PENDING_OPS_MAX**
+   EL3 firmware completes the invocation of the IDE key management ABI after
+   delegating the operation to the Trusted subsystem. This parameter
+   specifies the maximum number of outstanding IDE key management operations
+   that the platform supports per Root Complex.
+   Valid range: 1-16
+   Default value: 1
+
+   For example, define the build flag in ``platform.mk``:
+   PLAT_IDE_KM_PENDING_OPS_MAX := 4
+   $(eval $(call add_define,PLAT_IDE_KM_PENDING_OPS_MAX))
 
 If the platform port uses the Arm® Ethos™-N NPU driver, the following
 configuration must be performed:
@@ -752,6 +777,27 @@ This function fulfills requirement 2 above.
 Note that for platforms that can't release secondary CPUs out of reset, only the
 primary CPU will execute the cold boot code. Therefore, implementing this
 function is not required on such platforms.
+
+Generic hold pen helpers
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+When ``COLD_BOOT_SINGLE_CPU`` is not set, TF-A provides a generic hold pen
+implementation that platforms can use for SMP secondary CPU bring-up. Each
+core gets a cache-line-aligned slot containing an entry field and two magic
+tags, avoiding common pitfalls with cache coherency during the boot handshake
+between primary and secondary CPUs.
+
+The C API consists of ``plat_hold_pen_init()``, to be called during platform
+setup (typically from ``plat_setup_psci_ops()``), ``plat_hold_pen_signal()``
+to be called from ``pwr_domain_on()``, and the assembly macro
+``plat_hold_pen_wait_and_jump`` to be used by waking cores, usually from
+``plat_secondary_cold_boot_setup()``. Detailed documentation for each is in
+``include/plat/common/plat_hold_pen.h`` and
+``include/plat/common/plat_hold_pen.S``. See
+``plat/arm/board/corstone1000/`` and ``plat/qemu/`` for usage examples.
+
+Platforms using this helper must add ``plat/common/plat_hold_pen.c`` to
+``BL31_SOURCES``.
 
 Function : plat_is_my_cpu_primary() [mandatory when COLD_BOOT_SINGLE_CPU == 0]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1396,20 +1442,6 @@ environment is initialized.
    The address from where it was called is stored in x30 (Link Register).
    The default implementation simply spins.
 
-Function : plat_system_reset()
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-::
-
-    Argument : void
-    Return   : void
-
-This function is used by the platform to resets the system. It can be used
-in any specific use-case where system needs to be resetted. For example,
-in case of DRTM implementation this function reset the system after
-writing the DRTM error code in the non-volatile storage. This function
-never returns. Failure in reset results in panic.
-
 Function : plat_get_bl_image_load_info()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1516,17 +1548,17 @@ Function : plat_get_soc_name()
 
 ::
 
-    Argument : char **
+    Argument : char *
     Return   : int32_t
 
 The plat_get_soc_name() function allows a platform to expose the SoC name to
-the firmware. It takes a pointer to a character pointer as an argument, which
-must be set to point to a static, null-terminated SoC name string. The string
-must be encoded in UTF-8 and should use only printable ASCII characters for
-compatibility. It must not exceed 136 bytes, including the null terminator. On
-success, the function returns SMC_ARCH_CALL_SUCCESS. If the platform does not
-support SoC name retrieval, it returns SMC_ARCH_CALL_NOT_SUPPORTED. This API
-allows platforms to support SoC name queries via SMCCC_ARCH_SOC_ID.
+the firmware. It takes a character pointer as an argument, which should be
+filled with the null-terminated SoC name string. The string must be encoded
+in UTF-8 and should use only printable ASCII characters for compatibility.
+It must not exceed 136 bytes, including the null terminator. On success, the
+function returns SMC_ARCH_CALL_SUCCESS. If the platform does not support SoC
+name retrieval, it returns SMC_ARCH_CALL_NOT_SUPPORTED. This API allows
+platforms to support SoC name queries via SMCCC_ARCH_SOC_ID.
 
 Function : plat_is_smccc_feature_available()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1589,6 +1621,41 @@ used, it is mandatory that the backup image is on the same media.
 This is required for MTD devices like NAND.
 The argument is the ID of the image for which we are looking for an alternative
 place. It returns 0 in case of success and a negative errno value otherwise.
+
+Function : plat_setup_log_gpt_corrupted [optional]
+..................................................
+
+::
+
+    Argument : const struct plat_log_gpt_corrupted *
+    Return   : void
+
+This optional function is called to register platform log GPT corrupted functions,
+given as argument.
+
+Function : plat_setup_log_gpt_corrupted.plat_set_gpt_corruption [optional]
+..........................................................................
+
+::
+
+    Argument : uintptr_t gpt_corrupted_info_ptr, uint8_t flags
+    Return   : void
+
+This optional function will log error information if the GPT is corrupted, by
+setting the address passed by gpt_corrupted_info_ptr to flags value, currently
+bit[0] is used for logging primary GPT corruption, bit[7:1] are reserved.
+The data type passed by reference is uint8_t.
+
+Function : plat_setup_log_gpt_corrupted.plat_log_gpt_corruption [optional]
+..........................................................................
+
+::
+
+    Argument : uintptr_t log_address, uint8_t gpt_corrupted_info
+    Return   : void
+
+This optional function will log if the primary GPT is corrupted, by writing
+the value of gpt_corrupted_info to the address passed by log_address.
 
 Modifications specific to a Boot Loader stage
 ---------------------------------------------
@@ -1850,6 +1917,18 @@ This function must return 0 on success, a non-null error code otherwise.
 The default implementation of this function asserts therefore platforms must
 override it when using the FWU feature.
 
+Function : bl1_plat_is_shared_nv_ctr() [optional]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : void
+    Return   : bool
+
+This function inquiry the platform if the non-volatile counter is shared
+across all secure images (BL2, BL31, BL32, etc.). It is used only in BL1
+and when `PSA_FWU_SUPPORT` is enabled.
+
 Boot Loader Stage 2 (BL2)
 -------------------------
 
@@ -1876,7 +1955,8 @@ This function executes with the MMU and data caches disabled. It is only called
 by the primary CPU. The 4 arguments are passed by BL1 to BL2 and these arguments
 are platform specific.
 
-On Arm standard platforms, the arguments received are :
+On Arm standard platforms when RESET_TO_BL2 is not set, the arguments received
+are :
 
     arg0 - Points to load address of FW_CONFIG
 
@@ -1968,67 +2048,10 @@ Boot Loader Stage 2 (BL2) at EL3
 
 When the platform has a non-TF-A Boot ROM it is desirable to jump
 directly to BL2 instead of TF-A BL1. In this case BL2 is expected to
-execute at EL3 instead of executing at EL1. Refer to the :ref:`Firmware Design`
-document for more information.
+execute at EL3 instead of executing at EL1. Also on RME enabled systems BL2 runs
+at EL3. Refer to the :ref:`Firmware Design` document for more information.
 
-All mandatory functions of BL2 must be implemented, except the functions
-bl2_early_platform_setup and bl2_el3_plat_arch_setup, because
-their work is done now by bl2_el3_early_platform_setup and
-bl2_el3_plat_arch_setup. These functions should generally implement
-the bl1_plat_xxx() and bl2_plat_xxx() functionality combined.
-
-
-Function : bl2_el3_early_platform_setup() [mandatory]
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-::
-
-	Argument : u_register_t, u_register_t, u_register_t, u_register_t
-	Return   : void
-
-This function executes with the MMU and data caches disabled. It is only called
-by the primary CPU. This function receives four parameters which can be used
-by the platform to pass any needed information from the Boot ROM to BL2.
-
-On Arm standard platforms, this function does the following:
-
--  Initializes a UART (PL011 console), which enables access to the ``printf``
-   family of functions in BL2.
-
--  Initializes the storage abstraction layer used to load further bootloader
-   images. It is necessary to do this early on platforms with a SCP_BL2 image,
-   since the later ``bl2_platform_setup`` must be done after SCP_BL2 is loaded.
-
-- Initializes the private variables that define the memory layout used.
-
-Function : bl2_el3_plat_arch_setup() [mandatory]
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-::
-
-	Argument : void
-	Return   : void
-
-This function executes with the MMU and data caches disabled. It is only called
-by the primary CPU.
-
-The purpose of this function is to perform any architectural initialization
-that varies across platforms.
-
-On Arm standard platforms, this function enables the MMU.
-
-Function : bl2_el3_plat_prepare_exit() [optional]
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-::
-
-	Argument : void
-	Return   : void
-
-This function is called prior to exiting BL2 and run the next image.
-It should be used to perform platform specific clean up or bookkeeping
-operations before transferring control to the next image. This function
-runs with MMU disabled.
+The existing mandatory functions of BL2 must handle BL2 running at EL3.
 
 FWU Boot Loader Stage 2 (BL2U)
 ------------------------------
@@ -2281,7 +2304,7 @@ state. This function must return a pointer to the ``entry_point_info`` structure
 (that was copied during ``bl31_early_platform_setup()``) if the image exists. It
 should return NULL otherwise.
 
-Function : plat_rmmd_get_cca_attest_token() [mandatory when ENABLE_RME == 1]
+Function : plat_rmmd_get_cca_attest_token() [mandatory when ENABLE_RMM == 1]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ::
@@ -2316,7 +2339,7 @@ The parameters of the function are:
 The function returns 0 on success, -EINVAL on failure and -EAGAIN if the
 resource associated with the platform token retrieval is busy.
 
-Function : plat_rmmd_get_cca_realm_attest_key() [mandatory when ENABLE_RME == 1]
+Function : plat_rmmd_get_cca_realm_attest_key() [mandatory when ENABLE_RMM == 1]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ::
@@ -2342,7 +2365,7 @@ The parameters of the function are:
 
 The function returns 0 on success, -EINVAL on failure.
 
-Function : plat_rmmd_get_el3_rmm_shared_mem() [when ENABLE_RME == 1]
+Function : plat_rmmd_get_el3_rmm_shared_mem() [when ENABLE_RMM == 1]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ::
@@ -2354,7 +2377,7 @@ This function returns the size of the shared area between EL3 and RMM (or 0 on
 failure). A pointer to the shared area (or a NULL pointer on failure) is stored
 in the pointer passed as argument.
 
-Function : plat_rmmd_load_manifest() [when ENABLE_RME == 1]
+Function : plat_rmmd_load_manifest() [when ENABLE_RMM == 1]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ::
@@ -2362,28 +2385,104 @@ Function : plat_rmmd_load_manifest() [when ENABLE_RME == 1]
     Arguments : rmm_manifest_t *manifest
     Return    : int
 
-When ENABLE_RME is enabled, this function populates a boot manifest for the
+When ENABLE_RMM is enabled, this function populates a boot manifest for the
 RMM image and stores it in the area specified by manifest.
 
-When ENABLE_RME is disabled, this function is not used.
+When ENABLE_RMM is disabled, this function is not used.
 
-Function : plat_rmm_mecid_key_update() [when ENABLE_RME == 1]
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Function : plat_firme_get_supported_svcs() [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ::
 
-    Argument : uint16_t
+    Argument : uint16_t *
     Return   : int
 
-This function is invoked by BL31's RMMD when there is a request from the RMM
-monitor to update the tweak for the encryption key associated to a MECID.
+This function is invoked by BL31's FIRME service during initialization to obtain
+the set of FIRME services supported by the platform.
 
-The first parameter (``uint16_t mecid``) contains the MECID for which the
-encryption key is to be updated.
+The first parameter points to the service mask to be populated by the platform.
+Each bit in the mask corresponds to the service ID with the same value in
+``firme_service_id_e``. For example, bit ``FIRME_BASE_ID`` controls the FIRME
+base service, bit ``FIRME_GRANULE_MGMT_ID`` controls the granule management
+service and bit ``FIRME_MECID_MGMT_ID`` controls the MECID management service.
 
-Return value is 0 upon success and -EFAULT otherwise.
+The FIRME base service is mandatory when FIRME support is enabled, so the
+platform must set bit ``FIRME_BASE_ID`` and at least one additional service bit.
+A mask containing only ``FIRME_BASE_ID`` is invalid and causes FIRME initialization
+to fail. Services whose bits are clear are not initialized and are reported as
+not supported by the FIRME dispatcher.
 
-This function needs to be implemented by a platform if it enables RME.
+The function returns 0 on success, or a negative error code on failure. BL31
+provides a weak default implementation that enables all FIRME services compiled
+into the image, so platforms only need to override this function when they need
+to restrict the advertised FIRME service set.
+
+Function : plat_firme_get_common_mecid_width() [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : void
+    Return   : uint8_t
+
+This function is invoked by BL31's FIRME MECID management service during
+initialization to obtain the system MECID width. This is the smallest supported
+MECID width for the entire system.
+
+The returned value uses the same encoding as ``MECIDR_EL2.MECIDWidthm1``. That
+is, it is the system MECID width minus one. The common MECID width is defined as
+the smallest MECID width supported across the entire system (see rule IQDYKJ in
+the M.b version of the Arm ARM for details). The FIRME MECID management service
+advertises the returned value in FIRME MECID feature register 1.
+
+This function needs to be implemented by a platform if it enables FIRME support
+and advertises the FIRME MECID management service.
+
+Function : plat_firme_mec_refresh() [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint16_t, uint8_t
+    Return   : int
+
+This function is invoked by BL31's FIRME MECID management service when there is
+a request to refresh the Memory Encryption Context (MEC) associated with a
+MECID.
+
+The first parameter (``uint16_t mecid``) contains the MECID whose associated
+MEC is to be refreshed. The second parameter (``uint8_t reason``) specifies the
+reason for the refresh. Possible values are:
+``MEC_REFRESH_REASON_REALM_CREATE`` for Realm creation and
+``MEC_REFRESH_REASON_REALM_DESTROY`` for Realm destruction.
+
+The FIRME MECID management service validates that FEAT_MEC is supported and
+that the MECID fits within the common MECID width before calling this function.
+
+The function returns a FIRME status code. It should return ``FIRME_SUCCESS`` on
+success, or an appropriate negative FIRME error code such as
+``FIRME_INVALID_PARAMETERS``, ``FIRME_DENIED`` or ``FIRME_BUSY`` on failure.
+
+This function needs to be implemented by a platform if it enables FIRME support
+and advertises the FIRME MECID management service.
+
+Function : plat_rmmd_reserve_memory() [when ENABLE_RMM == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Arguments : size_t size, unsigned long alignment
+    Return    : uintptr_t
+
+Reserve memory to be used by the RMM. This could be memory simply taken from a pool of reserved
+memory, for instance from a carveout dedicated to RMM.
+
+Return value is the physical address of a memory region of at least ``size`` bytes, which needs
+to be aligned to ``alignment`` bytes.
+
+This function needs to be implemented if a platform enables RME and the RMM requires the memory
+reservation feature.
 
 Function : plat_rmmd_el3_token_sign_push_req() [mandatory when RMMD_ENABLE_EL3_TOKEN_SIGN == 1]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2634,6 +2733,210 @@ E_RMM_FAULT - The previous request was not successful.
 E_RMM_INVAL - Arguments to previous request were incorrect.
 E_RMM_UNK - Previous request returned Unknown error.
 
+Function : plat_get_root_complex_index() [mandatory when FIRME_SUPPORT_IDE_KM == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t
+    Return   : int
+
+This function gets the Root Complex index for the given ECAM address
+
+The parameters of the function are:
+
+    arg0 - The ECAM address
+
+The function returns < 0 - On error, else index of the Root Complex for the
+given ECAM address.
+
+Function : plat_ide_km_keyset_prog() [mandatory when FIRME_SUPPORT_IDE_KM == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+               uint64_t
+    Return   : int
+
+This function programs the AES-GCM 256 bit key for the keyset ID in the ECAM
+address space of a Root port.
+
+The parameters of the function are:
+
+    arg0 - The ECAM address space of a Root port defines the namespace for
+    keyset IDs.
+
+    arg1 - Flags. Value of 0 is a request to configure a PCIe or CXL.io
+    Selective IDE stream. 1 for PCIe Link IDE stream and 3 for CXL.cachemem
+    Link IDE stream.
+
+    arg2 - keyset_id. A 64 bitmap encoded in format
+    Bits[37:30]: Segment number.
+    Bits[29:14]: Root port ID.
+    Bits[13:6]: Stream ID.
+    Bits[5:2]: Substream ID.
+    Bits[1]: Direction.
+    Bits[0]: Key set.
+
+    arg3 - Quad word0 of the AES-GCM 256 bit key.
+
+    arg4 - Quad word1 of the AES-GCM 256 bit key.
+
+    arg5 - Quad word2 of the AES-GCM 256 bit key.
+
+    arg6 - Quad word3 of the AES-GCM 256 bit key.
+
+The function returns:
+0             On success
+-ENOTSUP      If this functionality is not supported
+-EINVAL       For invalid ECAM address or keyset_id or flag arguments
+-EBUSY        If key management service at the Root port is busy and the caller must retry the operation.
+-EINPROGRESS  An operation for the specified keyset ID is already in progress.
+-EAGAIN       The caller should poll for completion of the operation for the specified keyset ID.
+
+Function : plat_ide_km_keyset_go() [mandatory when FIRME_SUPPORT_IDE_KM == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t, uint64_t, uint64_t
+    Return   : int
+
+Once the keys are programmed at the RootPort this function is used to set the
+state of the IDE link/stream to secure state.
+
+The parameters of the function are:
+
+    arg0 - The ECAM address space of a Root port defines the namespace for
+    keyset IDs.
+
+    arg1 - Flags. Value of 0 is a request to configure a PCIe or CXL.io
+    Selective IDE stream. 1 for PCIe Link IDE stream and 3 for CXL.cachemem
+    Link IDE stream.
+
+    arg2 - keyset_id. A 64 bitmap encoded in format
+    Bits[37:30]: Segment number.
+    Bits[29:14]: Root port ID.
+    Bits[13:6]: Stream ID.
+    Bits[5:2]: Substream ID.
+    Bits[1]: Direction.
+    Bits[0]: Key set.
+
+The function returns:
+0             On success
+-ENOTSUP      If this functionality is not supported
+-EINVAL       For invalid ECAM address or keyset_id or flag arguments
+-EBUSY        If key management service at the Root port is busy and the caller must retry the operation.
+-EINPROGRESS  An operation for the specified keyset ID is already in progress.
+-EACCES       No key was programmed for the specified keyset ID.
+-EAGAIN       The caller should poll for completion of the operation for the specified keyset ID.
+
+Function : plat_ide_km_keyset_stop() [mandatory when FIRME_SUPPORT_IDE_KM == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t, uint64_t, uint64_t
+    Return   : int
+
+This function is used to set the state of the IDE link/stream to insecure state.
+
+The parameters of the function are:
+
+    arg0 - The ECAM address space of a Root port defines the namespace for
+    keyset IDs.
+
+    arg1 - Flags. Value of 0 is a request to configure a PCIe or CXL.io
+    Selective IDE stream. 1 for PCIe Link IDE stream and 3 for CXL.cachemem Link
+    IDE stream.
+
+    arg2 - keyset_id. A 64 bitmap encoded in format
+    Bits[37:30]: Segment number.
+    Bits[29:14]: Root port ID.
+    Bits[13:6]: Stream ID.
+    Bits[5:2]: Substream ID.
+    Bits[1]: Direction.
+    Bits[0]: Key set.
+
+The function returns:
+0             On success
+-ENOTSUP      If this functionality is not supported
+-EINVAL       For invalid ECAM address or keyset_id or flag arguments
+-EBUSY        If key management service at the Root port is busy and the caller must retry the operation.
+-EINPROGRESS  An operation for the specified keyset ID is already in progress.
+-EACCES       No key was programmed for the specified keyset ID.
+-EAGAIN       The caller should poll for completion of the operation for the specified keyset ID.
+
+Function : plat_ide_km_keyset_poll() [mandatory when (FIRME_SUPPORT_IDE_KM == 1 or ENABLE_RMM == 1) and PLAT_IDE_KM_PENDING_OPS_MAX != 0]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t, uint64_t
+    Return   : int
+
+This function is used to poll the status of a IDE key management operation at a
+Root port for the given keyset_id. If the platform have delegated the operation
+to a Trusted subsystem, then this function if used to check the status of the
+delegated IDE operation.
+
+The parameters of the function are:
+
+    arg0 - The ECAM address space of a Root port defines the namespace for
+    keyset IDs.
+
+    arg1 - keyset_id. A 64 bitmap encoded in format
+    Bits[37:30]: Segment number.
+    Bits[29:14]: Root port ID.
+    Bits[13:6]: Stream ID.
+    Bits[5:2]: Substream ID.
+    Bits[1]: Direction.
+    Bits[0]: Key set.
+
+The function returns:
+0             On success
+-ENOTSUP      If this functionality is not supported
+-EINVAL       For invalid ECAM address or keyset_id or flag arguments
+-EBUSY        If key management service at the Root port is busy and the caller must retry the operation.
+-EACCES       There is no non-blocking operation in progress for the specified keyset ID.
+-ECANCELED    The non-blocking operation for the specified keyset ID could not complete because of an error.
+-EAGAIN       The non-blocking operation for the specified keyset ID is not complete.
+
+Function : plat_ide_km_poll() [mandatory when (FIRME_SUPPORT_IDE_KM == 1 or ENABLE_RMM == 1) and PLAT_IDE_KM_PENDING_OPS_MAX != 0]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint64_t, uint64_t *
+    Return   : int
+
+This function is used to poll the status of a IDE key management operation at a
+Root port for any keyset_id. If the platform have delegated the operation to a
+Trusted subsystem, then this function if used to check the status of the
+delegated IDE operation.
+
+The parameters of the function are:
+
+    arg0 - The ECAM address space of a Root port defines the namespace for keyset IDs.
+
+    arg1 - Return address of the keyset_id. keyset_id is a 64 bitmap encoded in format:
+    Bits[37:30]: Segment number.
+    Bits[29:14]: Root port ID.
+    Bits[13:6]: Stream ID.
+    Bits[5:2]: Substream ID.
+    Bits[1]: Direction.
+    Bits[0]: Key set.
+
+The function returns:
+0             On success
+-ENOTSUP      If this functionality is not supported
+-EINVAL       For invalid ECAM address or keyset_id or flag arguments
+-EBUSY        If key management service at the Root port is busy and the caller must retry the operation.
+-EACCES       There is no non-blocking operation in progress for any keyset ID.
+-ECANCELED    The non-blocking operation for the specified keyset ID could not complete because of an error.
+-EAGAIN       The non-blocking operation for the specified keyset ID is not complete.
+
 Function : bl31_plat_enable_mmu [optional]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2664,7 +2967,9 @@ Function : plat_init_apkey [optional]
 This function returns the 128-bit value which can be used to program ARMv8.3
 pointer authentication keys.
 
-The value should be obtained from a reliable source of randomness.
+The value should be obtained from a reliable source of randomness. It will be
+called each time a core powers up and it is the platform's responsibility to
+decide when to regenerate the keys if generating them is an expensive operation.
 
 This function is only needed if ARMv8.3 pointer authentication is used in the
 Trusted Firmware by building with ``BRANCH_PROTECTION`` option set to 1, 2 or 3.
@@ -2682,6 +2987,39 @@ frequency for the CPU's generic timer. This value will be programmed into the
 ``CNTFRQ_EL0`` register. In Arm standard platforms, it returns the base frequency
 of the system counter, which is retrieved from the first entry in the frequency
 modes table.
+
+Function : plat_is_valid_ns_address_range() [mandatory]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uintptr_t, size_t
+    Return   : bool
+
+This function is used by the SMC argument validation framework
+(``include/common/smc_validation_framework.h``) to determine whether a memory
+range supplied by a Non-Secure caller lies entirely within Non-Secure memory.
+``smc_validate_mem_range()`` calls it, and therefore so does
+``smc_get_mem_range()``, before an EL3 runtime service acts on a
+caller-supplied address.
+
+Only the platform knows which physical ranges are Non-Secure, so the framework
+provides no default implementation. A platform that uses the framework must
+implement this function; if it does not, the build fails to link.
+
+Implementations may assume that ``base + size`` does not overflow, as
+``smc_validate_mem_range()`` rejects overflowing ranges before calling this
+function. All other validation is the platform's responsibility: the range
+should be checked against the Granule Protection Tables where RME is in use, or
+against the platform memory map otherwise, and Secure, reserved and device
+memory must be rejected.
+
+The function must return ``true`` only if the entire range lies in Non-Secure
+memory. Returning ``true`` unconditionally leaves the framework's central
+security property unenforced, as ``smc_get_mem_range()`` would then report
+``SMC_OK`` for an address in Secure RAM.
+
+See ``plat/arm/common/arm_common_helpers.c`` for a reference implementation.
 
 #define : PLAT_PERCPU_BAKERY_LOCK_SIZE [optional]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2826,7 +3164,7 @@ is available, it must return false and the storage must not be written.
 
 .. _psci_in_bl31:
 
-Power State Coordination Interface (in BL31)
+Power State Coordination Interface (PSCI)
 --------------------------------------------
 
 The TF-A implementation of the PSCI API is based around the concept of a
@@ -2851,7 +3189,7 @@ power management operations on the power domains. For example, the target
 CPU is specified by its ``MPIDR`` in a PSCI ``CPU_ON`` call. The ``pwr_domain_on()``
 handler (if present) is called for the CPU power domain.
 
-The ``power-state`` parameter of a PSCI ``CPU_SUSPEND`` call can be used to
+The ``power_state`` parameter of a PSCI ``CPU_SUSPEND`` call can be used to
 describe composite power states specific to a platform. The PSCI implementation
 defines a generic representation of the power-state parameter, which is an
 array of local power states where each index corresponds to a power domain
@@ -2859,6 +3197,14 @@ level. Each entry contains the local power state the power domain at that power
 level could enter. It depends on the ``validate_power_state()`` handler to
 convert the power-state parameter (possibly encoding a composite power state)
 passed in a PSCI ``CPU_SUSPEND`` call to this representation.
+
+This 32-bit ``power_state`` parameter has two encoding formats (as described in the
+ARM `PSCI`_ spec), controlled by the ``PSCI_EXTENDED_STATE_ID`` build option.
+
+The state ID field in this is entirely platform-defined.
+Platforms must document their state ID conventions for OS developers. The
+``power_state`` value is passed from the consumers (Like OSs) through generic PSCI
+layers to the respective platform handler.
 
 The following functions form part of platform port of PSCI functionality.
 
@@ -3309,6 +3655,79 @@ bytes is protected by ``MEM_PROTECT``.  If the region is protected
 then it must return 0, otherwise it must return a negative number.
 
 .. _porting_guide_imf_in_bl31:
+
+Secure payload power management callback
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+During PSCI power management operations, the EL3 Runtime Software may
+need to perform some bookkeeping, and PSCI library provides
+``spd_pm_ops_t`` callbacks for this purpose. These hooks must be
+populated and registered by using ``psci_register_spd_pm_hook()`` PSCI
+library interface.
+
+Typical bookkeeping during PSCI power management calls include save/restore
+of the EL3 Runtime Software context. Also if the EL3 Runtime Software makes
+use of secure interrupts, then these interrupts must also be managed
+appropriately during CPU power down/power up. Any secure interrupt targeted
+to the current CPU must be disabled or re-targeted to other running CPU prior
+to power down of the current CPU. During power up, these interrupt can be
+enabled/re-targeted back to the current CPU.
+
+.. code:: c
+
+        typedef struct spd_pm_ops {
+                void (*svc_on)(u_register_t target_cpu);
+                int32_t (*svc_off)(u_register_t __unused);
+                void (*svc_suspend)(u_register_t max_off_pwrlvl);
+                void (*svc_on_finish)(u_register_t __unused);
+                void (*svc_suspend_finish)(u_register_t max_off_pwrlvl);
+                int32_t (*svc_migrate)(u_register_t from_cpu, u_register_t to_cpu);
+                int32_t (*svc_migrate_info)(u_register_t *resident_cpu);
+                void (*svc_system_off)(void);
+                void (*svc_system_reset)(void);
+        } spd_pm_ops_t;
+
+A brief description of each callback is given below:
+
+-  svc_on, svc_off, svc_on_finish
+
+   The ``svc_on``, ``svc_off`` callbacks are called during PSCI_CPU_ON,
+   PSCI_CPU_OFF APIs respectively. The ``svc_on_finish`` is called when the
+   target CPU of PSCI_CPU_ON API powers up and executes the
+   ``psci_warmboot_entrypoint()`` PSCI library interface.
+
+-  svc_suspend, svc_suspend_finish
+
+   The ``svc_suspend`` callback is called during power down bu either
+   PSCI_SUSPEND or PSCI_SYSTEM_SUSPEND APIs. The ``svc_suspend_finish`` is
+   called when the CPU wakes up from suspend and executes the
+   ``psci_warmboot_entrypoint()`` PSCI library interface. The ``max_off_pwrlvl``
+   (first parameter) denotes the highest power domain level being powered down
+   to or woken up from suspend.
+
+-  svc_system_off, svc_system_reset
+
+   These callbacks are called during PSCI_SYSTEM_OFF and PSCI_SYSTEM_RESET
+   PSCI APIs respectively.
+
+-  svc_migrate_info
+
+   This callback is called in response to PSCI_MIGRATE_INFO_TYPE or
+   PSCI_MIGRATE_INFO_UP_CPU APIs. The return value of this callback must
+   correspond to the return value of PSCI_MIGRATE_INFO_TYPE API as described
+   in `PSCI`_. If the secure payload is a Uniprocessor (UP)
+   implementation, then it must update the mpidr of the CPU it is resident in
+   via ``resident_cpu`` (first argument). The updates to ``resident_cpu`` is
+   ignored if the secure payload is a multiprocessor (MP) implementation.
+
+-  svc_migrate
+
+   This callback is only relevant if the secure payload in EL3 Runtime
+   Software is a Uniprocessor (UP) implementation and supports migration from
+   the current CPU ``from_cpu`` (first argument) to another CPU ``to_cpu``
+   (second argument). This callback is called in response to PSCI_MIGRATE
+   API. This callback is never called if the secure payload is a
+   Multiprocessor (MP) implementation.
 
 Interrupt Management framework (in BL31)
 ----------------------------------------
@@ -3761,31 +4180,26 @@ Function : plat_handle_rng_trap
 
 ::
 
-    Argument : uint64_t
-    Argument : cpu_context_t *
+    Argument : u_register_t *
+    Argument : bool
     Return   : int
 
 This function is invoked by BL31's exception handler when there is a synchronous
 system register trap caused by access to the RNDR or RNDRRS registers. It allows
-platforms implementing ``FEAT_RNG_TRAP`` and enabling ``ENABLE_FEAT_RNG_TRAP`` to
-emulate those system registers by returing back some entropy to the lower EL.
+platforms enabling ``ENABLE_FEAT_RNG_TRAP`` to emulate those system registers by
+returning back some entropy to the lower EL.
 
-The first parameter (``uint64_t esr_el3``) contains the content of the ESR_EL3
-syndrome register, which encodes the instruction that was trapped. The interesting
-information in there is the target register (``get_sysreg_iss_rt()``).
+The first parameter (``u_register_t * data``) is a pointer to where the entropy
+should be written to.
 
-The second parameter (``cpu_context_t *ctx``) represents the CPU state in the
-lower exception level, at the time when the execution of the ``mrs`` instruction
-was trapped. Its content can be changed, to put the entropy into the target
-register.
+The second parameter (``bool rndrrs``) represents whether the register access is
+``RNDR`` or ``RNDRRS``.
 
 The return value indicates how to proceed:
 
--  When returning ``TRAP_RET_UNHANDLED`` (-1), the machine will panic.
--  When returning ``TRAP_RET_REPEAT`` (0), the exception handler will return
-   to the same instruction, so its execution will be repeated.
--  When returning ``TRAP_RET_CONTINUE`` (1), the exception handler will return
-   to the next instruction.
+-  When returning ``TRAP_RET_UNHANDLED`` (-1), entropy was unavailable.
+-  When returning ``TRAP_RET_CONTINUE`` (1), entropy was available and written
+   to ``data``.
 
 This function needs to be implemented by a platform if it enables FEAT_RNG_TRAP.
 
@@ -3823,6 +4237,9 @@ The return value indicates how to proceed:
 
 This function needs to be implemented by a platform if it enables
 IMPDEF_SYSREG_TRAP.
+
+NOTE that this function must handle writes to XZR to prevent out of bounds
+memory accesses.
 
 Build flags
 -----------
@@ -3998,13 +4415,78 @@ The platform uses this API to load, authenticate and measure the component
 specified by ``lfa_component_id``. It should return 0 on success or appropriate
 error codes for load/authentication failures.
 
+NOTE: The error code -EAGAIN is not treated as an error, it means the operation
+is incomplete and the function should be called again by the caller.
+
+Function : plat_lfa_notify_activate()
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Argument : uint32_t
+    Return   : int
+
+This API is invoked by the platform to notify its security engine to initiate
+the required steps for component activation. The function takes the component
+identifier ``lfa_component_id`` as an argument. It should return 0 on success
+or appropriate negative error codes on failures.
+
+Function : firme_plat_shared_buf_addr() [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+   Argument : firme_instance_e, size_t *
+   Return   : uintptr_t
+
+This function returns the base address of the platform shared buffer used for
+the specified FIRME instance. It is used by the FIRME service layer to validate
+caller-provided shared buffer addresses for interfaces that exchange data
+through a shared buffer.
+
+For the Realm instance, the returned address must identify the RMM-EL3 shared
+buffer configured during RMM boot. The number of ``PAGE_SIZE`` pages in the
+shared buffer must be stored in the pointer passed as the second argument.
+
+If the specified FIRME instance does not have a platform-owned shared buffer,
+the function must return 0 and set the page count to 0.
+
+Function : firme_attest_plat_get_token() [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+    Arguments : uintptr_t, size_t, uintptr_t, size_t, size_t *, size_t *
+    Return    : int32_t
+
+This platform hook provides platform attestation token retrieval for the
+``FIRME_ATTEST_PAT_GET`` interface. It writes token data into the
+caller-provided shared buffer and reports the number of bytes written and
+remaining.
+
+Platforms that enable FIRME attestation token retrieval must implement this
+hook. See ``include/services/firme/firme_attestation.h`` for the detailed
+parameter and return-value contract.
+
+Macro : FIRME_ATTEST_MAX_PAT_PG_CNT [when FIRME_SUPPORT == 1]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+This macro defines the maximum platform attestation token size in pages. The maximum
+token is the value of this macro plus one. It is advertised through the FIRME
+attestation feature registers. The default value is one.
+
+Platforms that enable FIRME attestation token retrieval must override
+``FIRME_ATTEST_MAX_PAT_PG_CNT`` when their maximum platform attestation token can
+exceed one page. The value must fit in the
+``FIRME_ATTEST_FEAT_REG1_MAX_PAT_PG_CNT`` field.
+
 --------------
 
-*Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.*
+*Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.*
 
 .. _PSCI: https://developer.arm.com/documentation/den0022/latest/
-.. _Arm Generic Interrupt Controller version 2.0 (GICv2): http://infocenter.arm.com/help/topic/com.arm.doc.ihi0048b/index.html
-.. _3.0 (GICv3): http://infocenter.arm.com/help/topic/com.arm.doc.ihi0069b/index.html
+.. _Arm Generic Interrupt Controller version 2.0 (GICv2): https://developer.arm.com/documentation/ihi0048/b/
+.. _3.0 (GICv3): https://developer.arm.com/documentation/ihi0069
 .. _FreeBSD: https://www.freebsd.org
 .. _SCC: http://www.simple-cc.org/
-.. _DRTM: https://developer.arm.com/documentation/den0113/a
+.. _DRTM: https://developer.arm.com/documentation/den0113

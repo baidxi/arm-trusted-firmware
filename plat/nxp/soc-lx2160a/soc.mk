@@ -38,10 +38,6 @@ endif
 DISABLE_FUSE_WRITE	:= 1
 $(eval $(call SET_NXP_MAKE_FLAG,SMMU_NEEDED,BL2))
 ifeq (${TRUSTED_BOARD_BOOT}, 1)
-ifeq (${GENERATE_COT},1)
-# Save Keys to be used by DDR FIP image
-SAVE_KEYS=1
-endif
 $(eval $(call SET_NXP_MAKE_FLAG,SFP_NEEDED,BL2))
 $(eval $(call SET_NXP_MAKE_FLAG,SNVS_NEEDED,BL2))
 # Used by create_pbl tool to
@@ -83,11 +79,14 @@ ifeq (${BOOT_MODE}, emmc)
 $(eval $(call SET_NXP_MAKE_FLAG,SD_MMC_NEEDED,BL2))
 $(eval $(call add_define,EMMC_BOOT))
 else
+ifeq (${BOOT_MODE}, semihosting)
+$(eval $(call add_define,SEMIHOSTING_BOOT))
+else
 $(error Un-supported Boot Mode = ${BOOT_MODE})
 endif
 endif
 endif
-
+endif
 
  # Separate DDR-FIP image to be loaded.
 $(eval $(call SET_NXP_MAKE_FLAG,DDR_FIP_IO_NEEDED,BL2))

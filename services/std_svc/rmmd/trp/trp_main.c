@@ -1,17 +1,19 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
+#include "trp_private.h"
 
 #include <common/build_message.h>
 #include <common/debug.h>
+#include <lib/gpt_rme/gpt_rme.h>
 #include <plat/common/platform.h>
+#include <services/firme/firme_granule_mgmt.h>
 #include <services/rmm_core_manifest.h>
 #include <services/rmmd_svc.h>
 #include <services/trp/platform_trp.h>
 #include <trp_helpers.h>
-#include "trp_private.h"
 
 #include <platform_def.h>
 
@@ -97,12 +99,20 @@ int trp_validate_warmboot_args(uint64_t x0, uint64_t x1,
 	 * received from EL3 during warm boot are:
 	 *
 	 * x0: CPUID (verified earlier so not used here)
-	 * [x1:x3]: RES0
+	 * x1: activation token (ignored)
+	 * [x2:x3]: RES0
 	 */
 
 	(void)x0;
+	(void)x1;
 
-	return ((x1 | x2 | x3) == 0UL) ? 0 : E_RMM_BOOT_UNKNOWN;
+	if ((x2 | x3) != 0UL) {
+		ERROR("TRP: extra warmboot arguments not 0: x2=0x%lx, x3=0x%lx\n",
+		     x2, x3);
+		return E_RMM_BOOT_UNKNOWN;
+	}
+
+	return 0;
 }
 
 /* Main function for TRP */
@@ -149,13 +159,28 @@ static void trp_asc_mark_realm(unsigned long long x1,
 				struct trp_smc_result *smc_ret)
 {
 	VERBOSE("Delegating granule 0x%llx\n", x1);
+
+#if FIRME_SUPPORT
+	smc_ret->x[0] = trp_smc(set_smc_args(FIRME_GM_GPI_SET_FID, x1, 1UL,
+					     GPT_GPI_REALM, 0UL, 0UL, 0UL, 0UL,
+					     0UL, 0UL, 0UL, 0UL));
+#else
 	smc_ret->x[0] = trp_smc(set_smc_args(RMM_GTSI_DELEGATE, x1,
 				0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL));
+#endif
 
 	if (smc_ret->x[0] != 0ULL) {
 		ERROR("Granule transition from NON-SECURE type to REALM type "
 			"failed 0x%llx\n", smc_ret->x[0]);
+
+		/*
+		 * x[1] is not a return parameter for GRANULE_DELEGATE,
+		 * but populating it is harmless and simplifies the implementation.
+		 */
+		smc_ret->x[1] = x1;
+		return;
 	}
+	smc_ret->x[1] = x1 + PAGE_SIZE_4KB;
 }
 
 /*******************************************************************************
@@ -165,15 +190,31 @@ static void trp_asc_mark_nonsecure(unsigned long long x1,
 				   struct trp_smc_result *smc_ret)
 {
 	VERBOSE("Undelegating granule 0x%llx\n", x1);
+
+#if FIRME_SUPPORT
+	smc_ret->x[0] =
+		trp_smc(set_smc_args(FIRME_GM_GPI_SET_FID, x1, 1UL, GPT_GPI_NS,
+				     0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL));
+#else
 	smc_ret->x[0] = trp_smc(set_smc_args(RMM_GTSI_UNDELEGATE, x1,
 				0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL, 0UL));
+#endif
 
 	if (smc_ret->x[0] != 0ULL) {
 		ERROR("Granule transition from REALM type to NON-SECURE type "
 			"failed 0x%llx\n", smc_ret->x[0]);
+
+		/*
+		 * x[1] is not a return parameter for GRANULE_UNDELEGATE,
+		 * but populating it is harmless and simplifies the implementation.
+		 */
+		smc_ret->x[1] = x1;
+		return;
 	}
+	smc_ret->x[1] = x1 + PAGE_SIZE_4KB;
 }
 
+#if RMMD_ENABLE_IDE_KEY_PROG
 /*******************************************************************************
  * Test the IDE Key management interface
  ******************************************************************************/
@@ -185,9 +226,8 @@ static void trp_ide_keymgmt_interface_fn(unsigned long long x1, unsigned long lo
 	uint64_t ifvqw0, ifvqw1;
 	int return_value;
 
-#if RMMD_ENABLE_IDE_KEY_PROG
 	trp_get_test_rootport(&ecam_address, &rp_id);
-#endif /* RMMD_ENABLE_IDE_KEY_PROG */
+
 	/*
 	 * Dummy values for testing:
 	 * Key set = 0x0
@@ -229,6 +269,7 @@ static void trp_ide_keymgmt_interface_fn(unsigned long long x1, unsigned long lo
 	smc_ret->x[0] = RMI_ERROR_NOT_SUPPORTED;
 
 }
+#endif /* RMMD_ENABLE_IDE_KEY_PROG */
 
 /*******************************************************************************
  * Main RMI SMC handler function
@@ -237,6 +278,7 @@ void trp_rmi_handler(unsigned long fid,
 		     unsigned long long x1, unsigned long long x2,
 		     unsigned long long x3, unsigned long long x4,
 		     unsigned long long x5, unsigned long long x6,
+		     unsigned long long x7,
 		     struct trp_smc_result *smc_ret)
 {
 	/* Not used in the current implementation */
@@ -245,10 +287,14 @@ void trp_rmi_handler(unsigned long fid,
 	(void)x4;
 	(void)x5;
 	(void)x6;
+	(void)x7;
 
 	switch (fid) {
 	case RMI_RMM_REQ_VERSION:
 		trp_ret_rmi_version(x1, smc_ret);
+		break;
+	case RMI_RMM_ACTIVATE:
+		smc_ret->x[0] = RMI_SUCCESS;
 		break;
 	case RMI_RMM_GRANULE_DELEGATE:
 		trp_asc_mark_realm(x1, smc_ret);
@@ -256,8 +302,20 @@ void trp_rmi_handler(unsigned long fid,
 	case RMI_RMM_GRANULE_UNDELEGATE:
 		trp_asc_mark_nonsecure(x1, smc_ret);
 		break;
+	case RMI_RMM_GRANULE_RANGE_DELEGATE:
+		trp_asc_mark_realm(x1, smc_ret);
+		break;
+	case RMI_RMM_GRANULE_RANGE_UNDELEGATE:
+		trp_asc_mark_nonsecure(x1, smc_ret);
+		break;
+#if RMMD_ENABLE_IDE_KEY_PROG
 	case RMI_RMM_PDEV_CREATE:
 		trp_ide_keymgmt_interface_fn(x1, x2, smc_ret);
+		break;
+#endif
+	case RMI_RMM_CONFIG_SET:
+	case RMI_RMM_CONFIG_GET:
+		smc_ret->x[0] = RMI_SUCCESS;
 		break;
 	default:
 		ERROR("Invalid SMC code to %s, FID %lx\n", __func__, fid);

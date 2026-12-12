@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2015-2024, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
 # Copyright (c) 2024, Mario Bălănică <mariobalanica02@gmail.com>
 #
 # SPDX-License-Identifier: BSD-3-Clause
@@ -45,7 +45,7 @@ else
 endif
 
 # Add support for platform supplied linker script for BL31 build
-$(eval $(call add_define,PLAT_EXTRA_LD_SCRIPT))
+PLAT_EXTRA_LD_SCRIPT	:=	1
 
 # Enable all errata workarounds for Cortex-A76 r4p1
 ERRATA_A76_1946160		:= 1
@@ -89,6 +89,8 @@ RPI3_USE_UEFI_MAP		:= 0
 # SMCCC PCI support (should be enabled for ACPI builds)
 SMC_PCI_SUPPORT			:= 0
 
+WORKAROUND_CVE_2025_10263	:= 1
+
 # Process platform flags
 # ----------------------
 
@@ -99,7 +101,6 @@ $(eval $(call add_define,RPI3_PRELOADED_DTB_BASE))
 endif
 $(eval $(call add_define,RPI3_RUNTIME_UART))
 $(eval $(call add_define,RPI3_USE_UEFI_MAP))
-$(eval $(call add_define,SMC_PCI_SUPPORT))
 
 ifeq (${ARCH},aarch32)
   $(error Error: AArch32 not supported on rpi5)

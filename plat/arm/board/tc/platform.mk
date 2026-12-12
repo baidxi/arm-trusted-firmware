@@ -1,9 +1,12 @@
-# Copyright (c) 2021-2025, Arm Limited. All rights reserved.
+# Copyright (c) 2021-2026, Arm Limited. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
 
 include common/fdt_wrappers.mk
+
+# TARGET_PLATFORM must be defined as a pre-requisite
+$(call assert_numerics,TARGET_PLATFORM)
 
 TARGET_FLAVOUR			:=	fvp
 # DPU with SCMI may not necessarily work, so allow its independence
@@ -19,11 +22,20 @@ USE_GIC_DRIVER			:=	3
 USE_DSU_DRIVER			:=	1
 GIC_ENABLE_V4_EXTN		:=      1
 GICV3_SUPPORT_GIC600		:=	1
-override NEED_BL2U		:=	no
-override ARM_PLAT_MT		:=	1
+NEED_BL2U			:=	no
+ARM_PLAT_MT			:=	1
 
 # CPU setup
-ARM_ARCH_MINOR			:=	7
+# Use v9.2 for TC5 and above
+# While TC3/TC4 support v9.2, stick with v8.7 as they don't use v9 features
+ifneq ($(shell expr $(TARGET_PLATFORM) \<= 4), 0)
+	ARM_ARCH_MAJOR		:=	8
+	ARM_ARCH_MINOR		:= 	7
+else
+	ARM_ARCH_MAJOR		:=	9
+	ARM_ARCH_MINOR		:= 	3
+endif
+
 BRANCH_PROTECTION		:=	1
 ENABLE_FEAT_MPAM		:=	1 # default is 2, optimise
 ENABLE_SVE_FOR_NS		:=	2 # to show we use it
@@ -34,17 +46,13 @@ ENABLE_SME_FOR_SWD		:=	1
 ENABLE_TRBE_FOR_NS		:=	1
 ENABLE_SYS_REG_TRACE_FOR_NS	:=	1
 ENABLE_FEAT_AMU			:=	1
+ENABLE_FEAT_AMUv1p1		:=	1
 ENABLE_AMU_AUXILIARY_COUNTERS	:=	1
 ENABLE_MPMM			:=	1
 ENABLE_FEAT_MTE2		:=	2
 ENABLE_SPE_FOR_NS		:=	2
 ENABLE_FEAT_TCR2		:=	2
-
-ifneq ($(filter ${TARGET_PLATFORM}, 3),)
-ENABLE_FEAT_RNG_TRAP		:=	0
-else
 ENABLE_FEAT_RNG_TRAP		:=	1
-endif
 
 CTX_INCLUDE_AARCH32_REGS	:=	0
 
@@ -61,6 +69,10 @@ TC_RESOLUTION_OPTIONS		:= 	640x480p60 \
 # Set default to the 640x480p60 resolution mode
 TC_RESOLUTION ?= $(firstword $(TC_RESOLUTION_OPTIONS))
 
+# Set the default value for little core existing (nevis in tc4)
+TC_CPU_TOPOLOGY_6MID_2BIG  := 0
+
+
 # Check resolution option for FVP
 ifneq ($(filter ${TARGET_FLAVOUR}, fvp),)
 ifeq ($(filter ${TC_RESOLUTION}, ${TC_RESOLUTION_OPTIONS}),)
@@ -68,17 +80,28 @@ ifeq ($(filter ${TC_RESOLUTION}, ${TC_RESOLUTION_OPTIONS}),)
 endif
 endif
 
-ifneq ($(shell expr $(TARGET_PLATFORM) \<= 2), 0)
+ifneq ($(shell expr $(TARGET_PLATFORM) \<= 3), 0)
         $(error Platform ${PLAT}$(TARGET_PLATFORM) is no longer available.)
 endif
 
-ifeq ($(shell expr $(TARGET_PLATFORM) \<= 4), 0)
-        $(error TARGET_PLATFORM must be less than or equal to 4)
+ifeq ($(shell expr $(TARGET_PLATFORM) \<= 5), 0)
+        $(error TARGET_PLATFORM must be less than or equal to 5)
 endif
 
 ifeq ($(filter ${TARGET_FLAVOUR}, fvp fpga),)
         $(error TARGET_FLAVOUR must be fvp or fpga)
 endif
+
+ifeq ($(TC_CPU_TOPOLOGY_6MID_2BIG), 1)
+ifneq (${TARGET_FLAVOUR}, fpga)
+	$(error TC_CPU_TOPOLOGY_6MID_2BIG can only be 1 in FPGAs)
+endif
+
+ifneq (${TARGET_PLATFORM}, 4)
+	$(error TC_CPU_TOPOLOGY_6MID_2BIG can only be 1 in TC4)
+endif
+endif
+
 
 # Support for loading FS Image to DRAM
 TC_FPGA_FS_IMG_IN_RAM := 0
@@ -89,16 +112,18 @@ TC_FPGA_FIP_IMG_IN_RAM := 0
 # Use simple panel instead of vencoder with DPU
 TC_DPU_USE_SIMPLE_PANEL := 0
 
-$(eval $(call add_defines, \
+$(call add_defines, \
 	TARGET_PLATFORM \
 	TARGET_FLAVOUR_$(call uppercase,${TARGET_FLAVOUR}) \
 	TC_RESOLUTION_$(call uppercase,${TC_RESOLUTION}) \
+	TC_TARGET_DISTRO_$(call uppercase,${TC_TARGET_DISTRO}) \
+	TC_CPU_TOPOLOGY_6MID_2BIG 	\
 	TC_DPU_USE_SCMI_CLK \
 	TC_SCMI_PD_CTRL_EN \
 	TC_FPGA_FS_IMG_IN_RAM \
 	TC_FPGA_FIP_IMG_IN_RAM \
 	TC_DPU_USE_SIMPLE_PANEL \
-))
+)
 
 CSS_LOAD_SCP_IMAGES	:=	1
 
@@ -112,26 +137,32 @@ TC_BASE	=	plat/arm/board/tc
 PLAT_INCLUDES		+=	-I${TC_BASE}/include/ \
 				-I${TC_BASE}/fdts/
 
-# CPU libraries for TARGET_PLATFORM=3
-ifeq (${TARGET_PLATFORM}, 3)
-ERRATA_A520_2938996	:=	1
-
-TC_CPU_SOURCES	+=	lib/cpus/aarch64/cortex_a520.S \
-			lib/cpus/aarch64/cortex_a725.S \
-			lib/cpus/aarch64/cortex_x925.S
-endif
-
 # CPU libraries for TARGET_PLATFORM=4
 ifeq (${TARGET_PLATFORM}, 4)
+WORKAROUND_CVE_2025_10263 :=	1
+
 # prevent CME related wakups
-ERRATA_SME_POWER_DOWN := 1
-TC_CPU_SOURCES	+=	lib/cpus/aarch64/cortex_gelas.S \
-			lib/cpus/aarch64/nevis.S \
-			lib/cpus/aarch64/travis.S
+CSS_ERRATA_SME_POWER_DOWN := 1
+TC_CPU_SOURCES	+=	lib/cpus/aarch64/c1_pro.S \
+			lib/cpus/aarch64/c1_nano.S \
+			lib/cpus/aarch64/c1_ultra.S
+
+ifeq (${WORKAROUND_CVE_2026_0995},1)
+BL31_SOURCES	+=	lib/cpus/helpers/aarch64/c1_pro_pubsub.c \
+			${CPU_SVC_SRCS}
+endif
 endif
 
-INTERCONNECT_SOURCES	:=	${TC_BASE}/tc_interconnect.c \
-				plat/arm/common/arm_ni.c
+# CPU libraries for TARGET_PLATFORM=5
+ifeq (${TARGET_PLATFORM}, 5)
+
+# prevent CME related wakups
+ERRATA_SME_POWER_DOWN := 1
+TC_CPU_SOURCES	+=	lib/cpus/aarch64/c1_pro.S \
+			lib/cpus/aarch64/c2_ultra.S
+endif
+
+INTERCONNECT_SOURCES	:=	plat/arm/common/arm_ni.c
 
 PLAT_BL_COMMON_SOURCES	+=	${TC_BASE}/tc_plat.c	\
 				${TC_BASE}/include/tc_helpers.S
@@ -145,6 +176,7 @@ BL1_SOURCES		+=	${INTERCONNECT_SOURCES}	\
 				${TC_CPU_SOURCES}	\
 				${TC_BASE}/tc_trusted_boot.c	\
 				${TC_BASE}/tc_bl1_setup.c \
+				${TC_BASE}/tc_security.c	\
 				${TC_BASE}/tc_err.c	\
 				drivers/arm/sbsa/sbsa.c
 
@@ -160,6 +192,7 @@ BL31_SOURCES		+=	${INTERCONNECT_SOURCES}	\
 				${TC_CPU_SOURCES}	\
 				${TC_BASE}/tc_bl31_setup.c	\
 				${TC_BASE}/tc_topology.c	\
+				${TC_BASE}/tc_security.c	\
 				lib/fconf/fconf.c			\
 				lib/fconf/fconf_dyn_cfg_getter.c	\
 				drivers/arm/dsu/dsu.c			\
@@ -206,15 +239,15 @@ $(eval TC_HW_CONFIG	:=	${BUILD_PLAT}/$(patsubst %.dts,%.dtb,$(TC_HW_CONFIG_DTS))
 # Add the HW_CONFIG to FIP and specify the same to certtool
 $(eval $(call TOOL_ADD_PAYLOAD,${TC_HW_CONFIG},--hw-config,${TC_HW_CONFIG}))
 
-$(info Including rse_comms.mk)
-include drivers/arm/rse/rse_comms.mk
+$(info Including sfcp.mk)
+include drivers/arm/sfcp/sfcp.mk
 
-BL1_SOURCES	+=	${RSE_COMMS_SOURCES} \
-			plat/arm/board/tc/tc_rse_comms.c
-BL2_SOURCES	+=	${RSE_COMMS_SOURCES} \
-			plat/arm/board/tc/tc_rse_comms.c
-BL31_SOURCES	+=	${RSE_COMMS_SOURCES} \
-			plat/arm/board/tc/tc_rse_comms.c \
+BL1_SOURCES	+=	${SFCP_SOURCES} \
+			plat/arm/board/tc/tc_sfcp.c
+BL2_SOURCES	+=	${SFCP_SOURCES} \
+			plat/arm/board/tc/tc_sfcp.c
+BL31_SOURCES	+=	${SFCP_SOURCES} \
+			plat/arm/board/tc/tc_sfcp.c \
 			lib/psa/rse_platform.c
 
 # Include Measured Boot makefile before any Crypto library makefile.

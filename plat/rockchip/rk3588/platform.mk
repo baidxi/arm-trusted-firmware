@@ -81,9 +81,9 @@ BL31_SOURCES		+=	${RK_GIC_SOURCES}				\
 				${RK_PLAT_SOC}/drivers/scmi/rk3588_rstd.c
 
 CTX_INCLUDE_AARCH32_REGS :=     0
-ENABLE_PLAT_COMPAT	:=	0
 MULTI_CONSOLE_API	:=	1
 ERRATA_A55_1530923	:=	1
+WORKAROUND_CVE_2025_10263 :=	1
 
 # System coherency is managed in hardware
 HW_ASSISTED_COHERENCY	:=	1
@@ -94,5 +94,5 @@ USE_COHERENT_MEM	:=	0
 
 ENABLE_SPE_FOR_LOWER_ELS	:= 0
 
-$(eval $(call add_define,PLAT_EXTRA_LD_SCRIPT))
+PLAT_EXTRA_LD_SCRIPT	:=	1
 $(eval $(call add_define,PLAT_RK_CPU_RESET_EARLY))

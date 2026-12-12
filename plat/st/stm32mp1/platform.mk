@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -8,19 +8,30 @@
 # metadata (2) and the FIP partitions (default is 2).
 STM32_EXTRA_PARTS	:=	4
 
+ifeq (${STM32MP_PSA_FWU_AB_SUPPORT},1)
+# u-boot-env, bootfs-a, bootfs-b, vendorfs, rootfs-a and rootfs-b
+STM32_EXTRA_PARTS		:= $(shell expr $(STM32_EXTRA_PARTS) + 6)
+endif
+
 include plat/st/common/common.mk
 
 ARM_CORTEX_A7		:=	yes
-ARM_WITH_NEON		:=	yes
 USE_COHERENT_MEM	:=	0
 
 # Default Device tree
 DTB_FILE_NAME		?=	stm32mp157c-ev1.dtb
 
-TF_CFLAGS 		+=	-DSTM32MP1X
-
 STM32MP13		?=	0
 STM32MP15		?=	0
+
+STM32MP1X		:=	1
+
+# Disable STM32MP2 flags
+STM32MP21		:=	0
+STM32MP23		:=	0
+STM32MP25		:=	0
+STM32MP2X		:=	0
+STM32MP_DDR_FIP_IO_STORAGE :=	0
 
 ifeq ($(STM32MP13),1)
 ifeq ($(STM32MP15),1)
@@ -38,6 +49,8 @@ else ifneq ($(findstring stm32mp15,$(DTB_FILE_NAME)),)
 STM32MP13		:=	0
 STM32MP15		:=	1
 endif
+
+STM32MP_STPMIC1L	?=	0
 
 ifeq ($(STM32MP13),1)
 # Will use SRAM2 as mbedtls heap
@@ -75,12 +88,12 @@ endif
 endif
 
 PKA_USE_NIST_P256	?=	0
+PKA_USE_NIST_P521	?=	0
+PKA_USE_BRAINPOOL_P256R1 ?=	0
 PKA_USE_BRAINPOOL_P256T1 ?=	0
 
-ifeq ($(AARCH32_SP),sp_min)
-# Disable Neon support: sp_min runtime may conflict with non-secure world
+# Disable Neon support: runtime may conflict with non-secure world
 TF_CFLAGS		+=	-mfloat-abi=soft
-endif
 
 # Not needed for Cortex-A7
 WORKAROUND_CVE_2017_5715:=	0
@@ -89,10 +102,15 @@ WORKAROUND_CVE_2022_23960:=	0
 ifeq ($(STM32MP13),1)
 STM32_HASH_VER		:=	4
 STM32_RNG_VER		:=	4
+STM32_RNG_VER_MINOR	:=	2
+STM32_SAES_VER		:=	48 # 0x30
 else # Assuming STM32MP15
 STM32_HASH_VER		:=	2
 STM32_RNG_VER		:=	2
+STM32_RNG_VER_MINOR	:=	1
+STM32_SAES_VER		:=	0 # Unavailable in this platform
 endif
+STM32_SAES_CRYP2	:=	0 # Unavailable in STM32MP1 platforms
 
 # Download load address for serial boot devices
 DWL_BUFFER_BASE 	?=	0xC7000000
@@ -107,13 +125,13 @@ FDT_SOURCES		:=	$(addprefix ${BUILD_PLAT}/fdts/, $(patsubst %.dtb,%-bl2.dts,$(DT
 ifeq ($(AARCH32_SP),sp_min)
 BL32_DTSI		:=	stm32mp15-bl32.dtsi
 FDT_SOURCES		+=	$(addprefix ${BUILD_PLAT}/fdts/, $(patsubst %.dtb,%-bl32.dts,$(DTB_FILE_NAME)))
-ifneq (,$(wildcard $(patsubst %.dtb,fdts/%-sp_min.dts,$(DTB_FILE_NAME))))
-ifeq (,$(findstring -sp_min,$(DTB_FILE_NAME)))
-SP_EXT			:=	-sp_min
 endif
 endif
-endif
-endif
+
+sp_dts_name = $(patsubst %.dts,%$(if $(and \
+    $(wildcard $(patsubst %.dts,fdts/%-sp_min.dts,$(notdir $(1)))), \
+    $(filter-out %-sp_min.dts,$(notdir $(1))) \
+  ),-sp_min).dts,$(notdir $(1)))
 
 # Macros and rules to build TF binary
 STM32_TF_STM32		:=	$(addprefix ${BUILD_PLAT}/tf-a-, $(patsubst %.dtb,%.stm32,$(DTB_FILE_NAME)))
@@ -144,45 +162,69 @@ $(eval $(call TOOL_ADD_PAYLOAD,${STM32MP_TOS_FW_CONFIG},--tos-fw-config))
 endif
 
 # Enable flags for C files
-$(eval $(call assert_booleans,\
+$(call assert_booleans,\
 	$(sort \
+		PKA_USE_BRAINPOOL_P256R1 \
 		PKA_USE_BRAINPOOL_P256T1 \
 		PKA_USE_NIST_P256 \
+		PKA_USE_NIST_P521 \
+		STM32_SAES_CRYP2 \
 		STM32MP_CRYPTO_ROM_LIB \
 		STM32MP_DDR_32BIT_INTERFACE \
 		STM32MP_DDR_DUAL_AXI_PORT \
+		STM32MP_DDR_FIP_IO_STORAGE \
+		STM32MP_STPMIC1L \
 		STM32MP_USE_EXTERNAL_HEAP \
 		STM32MP13 \
 		STM32MP15 \
-)))
+		STM32MP1X \
+		STM32MP21 \
+		STM32MP23 \
+		STM32MP25 \
+		STM32MP2X \
+))
 
-$(eval $(call assert_numerics,\
+$(call assert_numerics,\
 	$(sort \
 		PLAT_PARTITION_MAX_ENTRIES \
 		STM32_HASH_VER \
 		STM32_HEADER_VERSION_MAJOR \
 		STM32_RNG_VER \
+		STM32_RNG_VER_MINOR \
+		STM32_SAES_VER \
 		STM32_TF_A_COPIES \
-)))
+))
 
-$(eval $(call add_defines,\
+$(call add_defines,\
 	$(sort \
 		DWL_BUFFER_BASE \
+		PKA_USE_BRAINPOOL_P256R1 \
 		PKA_USE_BRAINPOOL_P256T1 \
 		PKA_USE_NIST_P256 \
+		PKA_USE_NIST_P521 \
 		PLAT_PARTITION_MAX_ENTRIES \
 		PLAT_TBBR_IMG_DEF \
 		STM32_HASH_VER \
 		STM32_HEADER_VERSION_MAJOR \
 		STM32_RNG_VER \
+		STM32_RNG_VER_MINOR \
+		STM32_SAES_VER \
+		STM32_SAES_CRYP2 \
 		STM32_TF_A_COPIES \
 		STM32MP_CRYPTO_ROM_LIB \
 		STM32MP_DDR_32BIT_INTERFACE \
 		STM32MP_DDR_DUAL_AXI_PORT \
+		STM32MP_DDR_FIP_IO_STORAGE \
+		STM32MP_STPMIC1L \
 		STM32MP_USE_EXTERNAL_HEAP \
 		STM32MP13 \
 		STM32MP15 \
-)))
+		STM32MP1X \
+		STM32MP21 \
+		STM32MP23 \
+		STM32MP25 \
+		STM32MP2X \
+))
 
 # Include paths and source files
 PLAT_INCLUDES		+=	-Iplat/st/stm32mp1/include/
@@ -202,12 +244,20 @@ PLAT_BL_COMMON_SOURCES	+=	drivers/arm/tzc/tzc400.c				\
 				drivers/st/ddr/stm32mp1_ddr_helpers.c			\
 				drivers/st/i2c/stm32_i2c.c				\
 				drivers/st/iwdg/stm32_iwdg.c				\
-				drivers/st/pmic/stm32mp_pmic.c				\
-				drivers/st/pmic/stpmic1.c				\
 				drivers/st/reset/stm32mp1_reset.c			\
 				plat/st/stm32mp1/stm32mp1_dbgmcu.c			\
 				plat/st/stm32mp1/stm32mp1_helper.S			\
 				plat/st/stm32mp1/stm32mp1_syscfg.c
+
+ifeq ($(STM32MP_STPMIC1L),1)
+PLAT_BL_COMMON_SOURCES	+=	drivers/st/pmic/stm32mp_pmic2.c				\
+				drivers/st/pmic/stpmic2.c
+else
+PLAT_BL_COMMON_SOURCES	+=	drivers/st/pmic/stm32mp_pmic.c				\
+				drivers/st/pmic/stpmic1.c
+endif
+
+PLAT_BL_COMMON_SOURCES  +=	drivers/st/nvmem/stm32mp_tamp_nvram_mp1.c
 
 ifeq ($(STM32MP13),1)
 PLAT_BL_COMMON_SOURCES	+=	drivers/st/clk/clk-stm32-core.c				\
@@ -222,6 +272,10 @@ BL2_SOURCES		+=	plat/st/stm32mp1/plat_bl2_mem_params_desc.c		\
 
 BL2_SOURCES		+=	drivers/st/crypto/stm32_hash.c				\
 				plat/st/stm32mp1/bl2_plat_setup.c
+
+ifeq ($(STM32MP13),1)
+BL2_SOURCES		+=	drivers/st/mce/stm32_mce.c
+endif
 
 ifeq (${TRUSTED_BOARD_BOOT},1)
 ifeq ($(STM32MP13),1)
@@ -265,7 +319,7 @@ BL2_SOURCES		+=	plat/st/stm32mp1/plat_ddr.c
 ifeq ($(AARCH32_SP),sp_min)
 # Create DTB file for BL32
 ${BUILD_PLAT}/fdts/%-bl32.dts: fdts/%.dts fdts/${BL32_DTSI} | $$(@D)/
-	$(q)echo '#include "$(patsubst %.dts,%$(SP_EXT).dts,$(patsubst fdts/%,%,$<))"' > $@
+	$(q)echo '#include "$(call sp_dts_name,$(patsubst fdts/%,%,$<))"' > $@
 	$(q)echo '#include "${BL32_DTSI}"' >> $@
 
 ${BUILD_PLAT}/fdts/%-bl32.dtb: ${BUILD_PLAT}/fdts/%-bl32.dts | $$(@D)/

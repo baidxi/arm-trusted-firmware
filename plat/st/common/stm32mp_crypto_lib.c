@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2022-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -141,8 +141,8 @@ static int get_plain_pk_from_asn1(void *pk_ptr, unsigned int pk_len, void **plai
 }
 
 #if STM32MP_CRYPTO_ROM_LIB
-uint32_t verify_signature(uint8_t *hash_in, uint8_t *pubkey_in,
-			  uint8_t *signature, uint32_t ecc_algo)
+static uint32_t verify_signature(uint8_t *hash_in, uint8_t *pubkey_in,
+				 uint8_t *signature, uint32_t ecc_algo)
 {
 	int ret;
 
@@ -520,8 +520,7 @@ int plat_get_enc_key_info(enum fw_enc_status_t fw_enc_status, uint8_t *key,
 		return -EINVAL;
 	}
 
-	if (stm32_get_otp_index(ENCKEY_OTP, &otp_idx, &otp_len) != 0) {
-		VERBOSE("%s: get %s index error\n", __func__, ENCKEY_OTP);
+	if (stm32_get_enc_key_otp_idx_len(&otp_idx, &otp_len) != 0) {
 		return -EINVAL;
 	}
 
@@ -662,7 +661,7 @@ REGISTER_CRYPTO_LIB("stm32_crypto_lib",
 		    NULL,
 		    crypto_auth_decrypt,
 		    crypto_convert_pk,
-		    NULL);
+		    stm32mp_erase_mbedtls_heap);
 
 #else /* No decryption support */
 REGISTER_CRYPTO_LIB("stm32_crypto_lib",
@@ -672,5 +671,5 @@ REGISTER_CRYPTO_LIB("stm32_crypto_lib",
 		    NULL,
 		    NULL,
 		    crypto_convert_pk,
-		    NULL);
+		    stm32mp_erase_mbedtls_heap);
 #endif

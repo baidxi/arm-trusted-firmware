@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -32,7 +32,7 @@ ifeq (${ARCH}, aarch64)
   # Process flags
   # Process ARM_BL31_IN_DRAM flag
   ARM_BL31_IN_DRAM		:=	0
-  $(eval $(call assert_boolean,ARM_BL31_IN_DRAM))
+  $(call assert_boolean,ARM_BL31_IN_DRAM)
   $(eval $(call add_define,ARM_BL31_IN_DRAM))
 else
   ARM_TSP_RAM_LOCATION_ID = ARM_TRUSTED_SRAM_ID
@@ -55,29 +55,38 @@ ifeq (${PSCI_EXTENDED_STATE_ID}, 1)
   endif
 endif
 
-# Process ARM_RECOM_STATE_ID_ENC flag
-$(eval $(call assert_boolean,ARM_RECOM_STATE_ID_ENC))
-$(eval $(call add_define,ARM_RECOM_STATE_ID_ENC))
-
 # Process ARM_DISABLE_TRUSTED_WDOG flag
-# By default, Trusted Watchdog is always enabled unless
-# SPIN_ON_BL1_EXIT or ENABLE_RME is set
-ARM_DISABLE_TRUSTED_WDOG	:=	0
-ifneq ($(filter 1,${SPIN_ON_BL1_EXIT} ${ENABLE_RME}),)
+# By default, Trusted Watchdog is always enabled unless SPIN_ON_BL1_EXIT is set
+ifeq (${SPIN_ON_BL1_EXIT}, 1)
 ARM_DISABLE_TRUSTED_WDOG	:=	1
+else
+ARM_DISABLE_TRUSTED_WDOG	:=	0
 endif
-$(eval $(call assert_boolean,ARM_DISABLE_TRUSTED_WDOG))
+
+$(call assert_boolean,ARM_DISABLE_TRUSTED_WDOG)
 $(eval $(call add_define,ARM_DISABLE_TRUSTED_WDOG))
 
 # Process ARM_CONFIG_CNTACR
 ARM_CONFIG_CNTACR		:=	1
-$(eval $(call assert_boolean,ARM_CONFIG_CNTACR))
+$(call assert_boolean,ARM_CONFIG_CNTACR)
 $(eval $(call add_define,ARM_CONFIG_CNTACR))
 
 # Process ARM_BL31_IN_DRAM flag
 ARM_BL31_IN_DRAM		:=	0
-$(eval $(call assert_boolean,ARM_BL31_IN_DRAM))
+$(call assert_boolean,ARM_BL31_IN_DRAM)
 $(eval $(call add_define,ARM_BL31_IN_DRAM))
+
+# Process DSU_PDL2_SUPPORT
+ifeq (${DSU_PDL2_SUPPORT}, 1)
+  ifeq (${ARM_RECOM_STATE_ID_ENC}, 0)
+    $(error Build option ARM_RECOM_STATE_ID_ENC needs to be set if \
+            DSU_PDL2_SUPPORT is set)
+  endif
+  ifeq (${USE_DSU_DRIVER}, 0)
+    $(error Build option USE_DSU_DRIVER needs to be set if \
+            DSU_PDL2_SUPPORT is set)
+  endif
+endif
 
 # Macro to enable ACS SMC handler
 PLAT_ARM_ACS_SMC_HANDLER	:=	0
@@ -88,39 +97,59 @@ endif
 # Build macro necessary for branching to ACS tests
 $(eval $(call add_define,PLAT_ARM_ACS_SMC_HANDLER))
 
+# Build macro necessary for running SPM tests on FVP platform
+PLAT_TEST_SPM			?=	0
+$(eval $(call add_define,PLAT_TEST_SPM))
+
+# Arm(R) Ethos(TM)-N NPU SiP service
+ETHOSN_NPU_DRIVER		?=	0
+
+$(call assert_boolean,ETHOSN_NPU_DRIVER)
+$(eval $(call add_define,ETHOSN_NPU_DRIVER))
+
+#Ethos-N NPU TZMP1
+ETHOSN_NPU_TZMP1		?=	0
+$(call assert_boolean,ETHOSN_NPU_TZMP1)
+$(eval $(call add_define,ETHOSN_NPU_TZMP1))
+
 # As per CCA security model, all root firmware must execute from on-chip secure
 # memory. This means we must not run BL31 from TZC-protected DRAM.
 ifeq (${ARM_BL31_IN_DRAM},1)
-  ifeq (${ENABLE_RME},1)
+  ifeq (${ENABLE_RMM},1)
     $(error BL31 must not run from DRAM on RME-systems. Please set ARM_BL31_IN_DRAM to 0)
   endif
 endif
 
 # Process ARM_PLAT_MT flag
-ARM_PLAT_MT			:=	0
-$(eval $(call assert_boolean,ARM_PLAT_MT))
+ARM_PLAT_MT			?=	0
+$(call assert_boolean,ARM_PLAT_MT)
 $(eval $(call add_define,ARM_PLAT_MT))
 
 # Use translation tables library v2 by default
 ARM_XLAT_TABLES_LIB_V1		:=	0
-$(eval $(call assert_boolean,ARM_XLAT_TABLES_LIB_V1))
+$(call assert_boolean,ARM_XLAT_TABLES_LIB_V1)
 $(eval $(call add_define,ARM_XLAT_TABLES_LIB_V1))
 
 # Don't have the Linux kernel as a BL33 image by default
 ARM_LINUX_KERNEL_AS_BL33	:=	0
-$(eval $(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33))
+$(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33)
 $(eval $(call add_define,ARM_LINUX_KERNEL_AS_BL33))
 
 ifeq (${ARM_LINUX_KERNEL_AS_BL33},1)
+  USE_KERNEL_DT_CONVENTION  := 1
+
   ifneq (${ARCH},aarch64)
     ifneq (${RESET_TO_SP_MIN},1)
       $(error ARM_LINUX_KERNEL_AS_BL33 is only available if RESET_TO_SP_MIN=1.)
     endif
   endif
-  ifeq (${RESET_TO_BL31},1)
+  ifndef HW_CONFIG_BASE
     ifndef ARM_PRELOADED_DTB_BASE
-      $(error ARM_PRELOADED_DTB_BASE must be set if ARM_LINUX_KERNEL_AS_BL33 is used with RESET_TO_BL31.)
+      $(error If ARM_LINUX_KERNEL_AS_BL33 is used, either HW_CONFIG_BASE or \
+          ARM_PRELOADED_DTB_BASE must be set. )
     endif
+
+    HW_CONFIG_BASE := ${ARM_PRELOADED_DTB_BASE}
     $(eval $(call add_define,ARM_PRELOADED_DTB_BASE))
   endif
 endif
@@ -128,10 +157,18 @@ endif
 # Add the build options to pack Trusted OS Extra1 and Trusted OS Extra2 images
 # in the FIP if the platform requires.
 ifneq ($(BL32_EXTRA1),)
+ifneq (${DECRYPTION_SUPPORT},none)
+$(eval $(call TOOL_ADD_IMG,bl32_extra1,--tos-fw-extra1,,$(ENCRYPT_BL32)))
+else
 $(eval $(call TOOL_ADD_IMG,bl32_extra1,--tos-fw-extra1))
 endif
+endif
 ifneq ($(BL32_EXTRA2),)
+ifneq (${DECRYPTION_SUPPORT},none)
+$(eval $(call TOOL_ADD_IMG,bl32_extra2,--tos-fw-extra2,,$(ENCRYPT_BL32)))
+else
 $(eval $(call TOOL_ADD_IMG,bl32_extra2,--tos-fw-extra2))
+endif
 endif
 
 # Enable PSCI_STAT_COUNT/RESIDENCY APIs on ARM platforms
@@ -172,7 +209,7 @@ endif
 
 # On Arm platform, disable ARM_FW_CONFIG_LOAD_ENABLE by default.
 ARM_FW_CONFIG_LOAD_ENABLE		:= 0
-$(eval $(call assert_boolean,ARM_FW_CONFIG_LOAD_ENABLE))
+$(call assert_boolean,ARM_FW_CONFIG_LOAD_ENABLE)
 $(eval $(call add_define,ARM_FW_CONFIG_LOAD_ENABLE))
 
 # In order to enable ARM_FW_CONFIG_LOAD_ENABLE for the Arm platform, the
@@ -191,22 +228,13 @@ endif
 
 # Disable GPT parser support, use FIP image by default
 ARM_GPT_SUPPORT			:=	0
-$(eval $(call assert_boolean,ARM_GPT_SUPPORT))
+$(call assert_boolean,ARM_GPT_SUPPORT)
 $(eval $(call add_define,ARM_GPT_SUPPORT))
 
 # Include necessary sources to parse GPT image
 ifeq (${ARM_GPT_SUPPORT}, 1)
   BL2_SOURCES	+=	drivers/partition/gpt.c		\
 			drivers/partition/partition.c
-endif
-
-# Enable CRC instructions via extension for ARMv8-A CPUs.
-# For ARMv8.1-A, and onwards CRC instructions are default enabled.
-# Enable HW computed CRC support unconditionally in BL2 component.
-ifeq (${ARM_ARCH_MAJOR},8)
-    ifeq (${ARM_ARCH_MINOR},0)
-        BL2_CPPFLAGS += -march=armv8-a+crc
-    endif
 endif
 
 ifeq ($(PSA_FWU_SUPPORT),1)
@@ -227,6 +255,7 @@ endif
 
 PLAT_BL_COMMON_SOURCES	+=	plat/arm/common/${ARCH}/arm_helpers.S		\
 				plat/arm/common/arm_common.c			\
+				plat/arm/common/arm_common_helpers.c		\
 				plat/arm/common/arm_console.c
 
 ifeq (${ARM_XLAT_TABLES_LIB_V1}, 1)
@@ -286,16 +315,19 @@ DYN_CFG_SOURCES		+=	${FDT_WRAPPERS_SOURCES}
 BL1_SOURCES		+=	${DYN_CFG_SOURCES}
 BL2_SOURCES		+=	${DYN_CFG_SOURCES}
 
-ifeq (${RESET_TO_BL2},1)
-BL2_SOURCES		+=	plat/arm/common/arm_bl2_el3_setup.c
-endif
+# The Arm platforms use the default BL2 mem params desc.
+ARM_PLAT_PROVIDES_BL2_MEM_PARAMS	:=  0
+
+JUNO_AARCH32_EL3_RUNTIME		?= 0
+$(call assert_boolean,JUNO_AARCH32_EL3_RUNTIME)
+$(eval $(call add_define,JUNO_AARCH32_EL3_RUNTIME))
 
 # Because BL1/BL2 execute in AArch64 mode but BL32 in AArch32 we need to use
 # the AArch32 descriptors.
 ifeq (${JUNO_AARCH32_EL3_RUNTIME},1)
 BL2_SOURCES		+=	plat/arm/common/aarch32/arm_bl2_mem_params_desc.c
 else
-ifeq ($(filter $(PLAT), corstone1000 rd1ae),)
+ifeq ($(ARM_PLAT_PROVIDES_BL2_MEM_PARAMS),0)
 BL2_SOURCES		+=	plat/arm/common/${ARCH}/arm_bl2_mem_params_desc.c
 endif
 endif
@@ -327,6 +359,11 @@ BL2_SOURCES += plat/arm/common/arm_transfer_list.c
 BL31_SOURCES += plat/arm/common/arm_transfer_list.c
 endif
 
+ifneq (${DECRYPTION_SUPPORT},none)
+BL1_SOURCES		+=	drivers/io/io_encrypted.c
+BL2_SOURCES		+=	drivers/io/io_encrypted.c
+endif
+
 ifneq ($(filter 1,${ENABLE_PMF} ${ETHOSN_NPU_DRIVER}),)
 ARM_SVC_HANDLER_SRCS :=
 
@@ -346,12 +383,21 @@ endif
 ifeq (${ARCH}, aarch64)
 BL31_SOURCES		+=	plat/arm/common/aarch64/execution_state_switch.c\
 				plat/arm/common/arm_sip_svc.c			\
+				plat/arm/common/arm_sip_svc_validation.c	\
 				plat/arm/common/plat_arm_sip_svc.c		\
 				${ARM_SVC_HANDLER_SRCS}
+
+ifeq ($(SMC_PCI_SUPPORT), 1)
+BL31_SOURCES		+=	plat/arm/common/arm_pci_svc.c
+endif
 else
 BL32_SOURCES		+=	plat/arm/common/arm_sip_svc.c			\
 				plat/arm/common/plat_arm_sip_svc.c		\
 				${ARM_SVC_HANDLER_SRCS}
+
+ifeq ($(SMC_PCI_SUPPORT), 1)
+BL32_SOURCES		+=	plat/arm/common/arm_pci_svc.c
+endif
 endif
 endif
 
@@ -364,12 +410,6 @@ BL31_SOURCES		+=	plat/arm/common/aarch64/arm_sdei.c
 ifeq (${SDEI_IN_FCONF},1)
 BL31_SOURCES		+=	plat/arm/common/fconf/fconf_sdei_getter.c
 endif
-endif
-
-# RAS sources
-ifeq (${ENABLE_FEAT_RAS}-${HANDLE_EA_EL3_FIRST_NS},1-1)
-BL31_SOURCES		+=	lib/extensions/ras/std_err_record.c		\
-				lib/extensions/ras/ras_common.c
 endif
 
 # Pointer Authentication sources
@@ -471,16 +511,22 @@ ifneq ($(filter 1,${MEASURED_BOOT} ${DRTM_SUPPORT}),)
     $(info Including ${MEASURED_BOOT_MK})
     include ${MEASURED_BOOT_MK}
 
+        BL1_LIBS += $(LIBEVLOG_LIBS)
+        BL1_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
+        BL2_LIBS += $(LIBEVLOG_LIBS)
+        BL2_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
     ifeq (${MEASURED_BOOT},1)
-         BL1_SOURCES		+= 	${EVENT_LOG_SOURCES}
-         BL2_SOURCES		+= 	${EVENT_LOG_SOURCES}
          ifeq (${SPD_tspd},1)
-             BL32_SOURCES		+= 	${EVENT_LOG_SOURCES}
+            BL32_LIBS += $(LIBEVLOG_LIBS)
+            BL32_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
          endif
     endif
 
     ifeq (${DRTM_SUPPORT},1)
-         BL31_SOURCES	        += 	${EVENT_LOG_SOURCES}
+        BL31_LIBS += $(LIBEVLOG_LIBS)
+        BL31_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
     endif
 endif
 
@@ -517,10 +563,11 @@ endif
 ifneq ($(COTDTPATH),)
         # no custom flags
         $(eval $(call MAKE_PRE,$(BUILD_PLAT)/$(COTDTPATH),$(COTDTPATH),$(BUILD_PLAT)/$(COTDTPATH:.dts=.o.d)))
+        -include $(BUILD_PLAT)/$(COTDTPATH:.dts=.o.d)
 
         $(BUILD_PLAT)/$(COTDTPATH:.dts=.c): $(BUILD_PLAT)/$(COTDTPATH) | $$(@D)/
-		$(if $(host-poetry),$(q)poetry -q install --no-root)
-		$(q)$(if $(host-poetry),poetry run )cot-dt2c convert-to-c $< $@
+		$(if $(host-poetry),$(q)$(host-poetry) -q install --no-root)
+		$(q)$(if $(host-poetry),$(host-poetry) run )cot-dt2c convert-to-c $< $@
 
         BL2_SOURCES += $(BUILD_PLAT)/$(COTDTPATH:.dts=.c)
 endif

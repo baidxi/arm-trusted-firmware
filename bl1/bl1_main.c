@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -15,11 +15,14 @@
 #include <common/bl_common.h>
 #include <common/build_message.h>
 #include <common/debug.h>
+#include <context.h>
 #include <drivers/auth/auth_mod.h>
 #include <drivers/auth/crypto_mod.h>
 #include <drivers/console.h>
 #include <lib/bootmarker_capture.h>
 #include <lib/cpus/errata.h>
+#include <lib/el3_runtime/context_mgmt.h>
+#include <lib/extensions/pauth.h>
 #include <lib/pmf/pmf.h>
 #include <lib/utils.h>
 #include <plat/common/platform.h>
@@ -41,9 +44,14 @@ uint64_t bl1_apiakey[2];
 
 /*******************************************************************************
  * Setup function for BL1.
+ * Also perform late architectural and platform specific initialization.
+ * It also queries the platform to load and run next BL image. Only called
+ * by the primary cpu after a cold boot.
  ******************************************************************************/
-void bl1_setup(void)
+void __no_pauth bl1_main(void)
 {
+	unsigned int image_id;
+
 	/* Enable early console if EARLY_CONSOLE flag is enabled */
 	plat_setup_early_console();
 
@@ -52,16 +60,15 @@ void bl1_setup(void)
 
 	/* Perform late platform-specific setup */
 	bl1_plat_arch_setup();
-}
 
-/*******************************************************************************
- * Function to perform late architectural and platform specific initialization.
- * It also queries the platform to load and run next BL image. Only called
- * by the primary cpu after a cold boot.
- ******************************************************************************/
-void bl1_main(void)
-{
-	unsigned int image_id;
+	/* Init registers that don't get contexted */
+	cm_manage_extensions_el3(plat_my_core_pos());
+
+	/* When BL2 runs in Secure world, it needs a coherent context. */
+#if !BL2_RUNS_AT_EL3
+	/* Init per-world context registers. */
+	cm_manage_extensions_per_world();
+#endif
 
 #if ENABLE_RUNTIME_INSTRUMENTATION
 	PMF_CAPTURE_TIMESTAMP(bl_svc, BL1_ENTRY, PMF_CACHE_MAINT);
@@ -116,6 +123,10 @@ void bl1_main(void)
 	/* Initialize the measured boot */
 	bl1_plat_mboot_init();
 
+	if (is_feat_crypto_supported()) {
+		disable_fpregs_traps_el3();
+	}
+
 	/* Perform platform setup in BL1. */
 	bl1_platform_setup();
 
@@ -126,10 +137,23 @@ void bl1_main(void)
 	 * We currently interpret any image id other than
 	 * BL2_IMAGE_ID as the start of firmware update.
 	 */
-	if (image_id == BL2_IMAGE_ID)
-		bl1_load_bl2();
-	else
+	if (image_id == BL2_IMAGE_ID) {
+#if ENABLE_RUNTIME_INSTRUMENTATION
+	PMF_CAPTURE_TIMESTAMP(bl_svc, BL1_AUTH_START, PMF_CACHE_MAINT);
+#endif
+
+	bl1_load_bl2();
+
+#if ENABLE_RUNTIME_INSTRUMENTATION
+	PMF_CAPTURE_TIMESTAMP(bl_svc, BL1_AUTH_END, PMF_CACHE_MAINT);
+#endif
+	} else {
 		NOTICE("BL1-FWU: *******FWU Process Started*******\n");
+	}
+
+	if (is_feat_crypto_supported()) {
+		enable_fpregs_traps_el3();
+	}
 
 	/* Teardown the measured boot driver */
 	bl1_plat_mboot_finish();
@@ -143,6 +167,11 @@ void bl1_main(void)
 #endif
 
 	console_flush();
+
+	/* Disable pointer authentication before jumping to next boot image. */
+	if (is_feat_pauth_supported()) {
+		pauth_disable_el3();
+	}
 }
 
 /*******************************************************************************
@@ -255,11 +284,30 @@ u_register_t bl1_smc_handler(unsigned int smc_fid,
 	}
 }
 
+#ifdef __aarch64__
+u_register_t bl1_smc_wrapper_aarch64(cpu_context_t *ctx)
+{
+	u_register_t x1, x2, x3, x4;
+	unsigned int smc_fid, flags;
+	gp_regs_t *gpregs = get_gpregs_ctx(ctx);
+
+	smc_fid = read_ctx_reg(gpregs, CTX_GPREG_X0);
+	x1 = read_ctx_reg(gpregs, CTX_GPREG_X1);
+	x2 = read_ctx_reg(gpregs, CTX_GPREG_X2);
+	x3 = read_ctx_reg(gpregs, CTX_GPREG_X3);
+	x4 = read_ctx_reg(gpregs, CTX_GPREG_X4);
+
+	/* Copy SCR_EL3.NS bit to the flag to indicate caller's security */
+	flags = read_scr_el3() & SCR_NS_BIT;
+
+	return bl1_smc_handler(smc_fid, x1, x2, x3, x4, NULL, ctx, flags);
+}
+#else
 /*******************************************************************************
  * BL1 SMC wrapper.  This function is only used in AArch32 mode to ensure ABI
  * compliance when invoking bl1_smc_handler.
  ******************************************************************************/
-u_register_t bl1_smc_wrapper(uint32_t smc_fid,
+u_register_t bl1_smc_wrapper_aarch32(uint32_t smc_fid,
 	void *cookie,
 	void *handle,
 	unsigned int flags)
@@ -271,3 +319,4 @@ u_register_t bl1_smc_wrapper(uint32_t smc_fid,
 	get_smc_params_from_ctx(handle, x1, x2, x3, x4);
 	return bl1_smc_handler(smc_fid, x1, x2, x3, x4, cookie, handle, flags);
 }
+#endif

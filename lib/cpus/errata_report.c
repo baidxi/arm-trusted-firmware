@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -63,13 +63,20 @@ void print_errata_status(void) {}
 #else /* !REPORT_ERRATA */
 /*
  * New errata status message printer
+ * The order checking function is hidden behind the FEATURE_DETECTION flag to
+ * save space. This functionality is only useful on development and platform
+ * bringup builds, when FEATURE_DETECTION should be used anyway
  */
-void generic_errata_report(void)
+static void generic_errata_report(struct cpu_ops *cpu_ops)
 {
-	struct cpu_ops *cpu_ops = get_cpu_ops_ptr();
 	struct erratum_entry *entry = cpu_ops->errata_list_start;
 	struct erratum_entry *end = cpu_ops->errata_list_end;
 	long rev_var = cpu_get_rev_var();
+#if FEATURE_DETECTION
+	uint32_t last_erratum_id = 0;
+	uint16_t last_cve_yr = 0;
+	bool check_cve = false;
+#endif /* FEATURE_DETECTION */
 
 	for (; entry != end; entry += 1) {
 		uint64_t status = entry->check_func(rev_var);
@@ -86,32 +93,25 @@ void generic_errata_report(void)
 		}
 
 		print_status(status, cpu_ops->cpu_str, entry->cve, entry->id);
+
+#if FEATURE_DETECTION
+		if (entry->cve) {
+			if (last_cve_yr > entry->cve ||
+			   (last_cve_yr == entry->cve && last_erratum_id >= entry->id)) {
+				WARN("CVE %u_%u was out of order!\n",
+				      entry->cve, entry->id);
+			}
+			check_cve = true;
+			last_cve_yr = entry->cve;
+		} else {
+			if (last_erratum_id >= entry->id || check_cve) {
+				WARN("Erratum %u was out of order!\n",
+				      entry->id);
+			}
+		}
+		last_erratum_id = entry->id;
+#endif /* FEATURE_DETECTION */
 	}
-}
-
-/*
- * Returns whether errata needs to be reported. Passed arguments are private to
- * a CPU type.
- */
-static __unused int errata_needs_reporting(spinlock_t *lock, uint32_t *reported)
-{
-	bool report_now;
-
-	/* If already reported, return false. */
-	if (*reported != 0U)
-		return 0;
-
-	/*
-	 * Acquire lock. Determine whether status needs reporting, and then mark
-	 * report status to true.
-	 */
-	spin_lock(lock);
-	report_now = (*reported == 0U);
-	if (report_now)
-		*reported = 1;
-	spin_unlock(lock);
-
-	return report_now;
 }
 
 /*
@@ -123,15 +123,24 @@ static __unused int errata_needs_reporting(spinlock_t *lock, uint32_t *reported)
 void print_errata_status(void)
 {
 #ifdef IMAGE_BL1
-	generic_errata_report();
-#else /* IMAGE_BL1 */
-	struct cpu_ops *cpu_ops = (void *) get_cpu_data(cpu_ops_ptr);
+	struct cpu_ops *cpu_ops = get_cpu_ops_ptr();
+#else
+	struct cpu_ops *cpu_ops = get_cpu_data(cpu_ops_ptr);
+#endif
 
 	assert(cpu_ops != NULL);
 
-	if (errata_needs_reporting(cpu_ops->errata_lock, cpu_ops->errata_reported)) {
-		generic_errata_report();
+#ifndef IMAGE_BL1
+	/*
+	 * Try to acquire the lock. The first CPU of each type to do so will
+	 * report errata. The others need not do anything. Never release the
+	 * lock as there are no other users.
+	 */
+	if (!spin_trylock(cpu_ops->errata_reported)) {
+		return;
 	}
-#endif /* IMAGE_BL1 */
+#endif
+
+	generic_errata_report(cpu_ops);
 }
 #endif /* !REPORT_ERRATA */

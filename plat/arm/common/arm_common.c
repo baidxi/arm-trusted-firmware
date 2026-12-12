@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2024, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -32,12 +32,19 @@
 /* Get ARM SOC-ID */
 #pragma weak plat_arm_get_soc_id
 
+#if USE_GIC_DRIVER == 3
+uintptr_t arm_gicr_base_addrs[2] = {
+	PLAT_ARM_GICR_BASE,	/* GICR Base address of the primary CPU */
+	0U			/* Zero Termination */
+};
+#endif
+
 /*******************************************************************************
  * Changes the memory attributes for the region of mapped memory where the BL
  * image's translation tables are located such that the tables will have
  * read-only permissions.
  ******************************************************************************/
-#if PLAT_RO_XLAT_TABLES
+#ifdef PLAT_RO_XLAT_TABLES
 void arm_xlat_make_tables_readonly(void)
 {
 	int rc = xlat_make_tables_readonly();
@@ -71,26 +78,20 @@ uintptr_t plat_get_ns_image_entrypoint(void)
 }
 
 /*******************************************************************************
- * Gets SPSR for BL32 entry
+ * Gets SPSR for next stage images.
  ******************************************************************************/
-uint32_t arm_get_spsr_for_bl32_entry(void)
+uint32_t arm_get_spsr(unsigned int image_id)
 {
-	/*
-	 * The Secure Payload Dispatcher service is responsible for
-	 * setting the SPSR prior to entry into the BL32 image.
-	 */
-	return 0;
-}
+	unsigned int __unused hyp_status, mode, spsr;
 
-/*******************************************************************************
- * Gets SPSR for BL33 entry
- ******************************************************************************/
+	if (image_id == BL32_IMAGE_ID) {
+		/* The Secure Payload Dispatcher service is responsible for
+		 * setting the SPSR prior to entry into the BL32 image.
+		 */
+		return 0;
+	}
+
 #ifdef __aarch64__
-uint32_t arm_get_spsr_for_bl33_entry(void)
-{
-	unsigned int mode;
-	uint32_t spsr;
-
 	/* Figure out what mode we enter the non-secure world in */
 	mode = (el_implemented(2) != EL_IMPL_NONE) ? MODE_EL2 : MODE_EL1;
 
@@ -100,16 +101,7 @@ uint32_t arm_get_spsr_for_bl33_entry(void)
 	 * well.
 	 */
 	spsr = SPSR_64((uint64_t)mode, MODE_SP_ELX, DISABLE_ALL_EXCEPTIONS);
-	return spsr;
-}
 #else
-/*******************************************************************************
- * Gets SPSR for BL33 entry
- ******************************************************************************/
-uint32_t arm_get_spsr_for_bl33_entry(void)
-{
-	unsigned int hyp_status, mode, spsr;
-
 	hyp_status = GET_VIRT_EXT(read_id_pfr1());
 
 	mode = (hyp_status) ? MODE32_hyp : MODE32_svc;
@@ -120,10 +112,11 @@ uint32_t arm_get_spsr_for_bl33_entry(void)
 	 * well.
 	 */
 	spsr = SPSR_MODE32(mode, plat_get_ns_image_entrypoint() & 0x1,
-			SPSR_E_LITTLE, DISABLE_ALL_EXCEPTIONS);
+			   SPSR_E_LITTLE, DISABLE_ALL_EXCEPTIONS);
+#endif /* __aarch64__ */
+
 	return spsr;
 }
-#endif /* __aarch64__ */
 
 /*******************************************************************************
  * Configures access to the system counter timer module.
@@ -200,12 +193,16 @@ int plat_sdei_validate_entry_point(uintptr_t ep, unsigned int client_mode)
 {
 	uint64_t pa;
 	sysreg_t par;
+	sysreg_t saved_par;
 	u_register_t scr_el3;
 
 	/* Doing Non-secure address translation requires SCR_EL3.NS set */
 	scr_el3 = read_scr_el3();
 	write_scr_el3(scr_el3 | SCR_NS_BIT);
 	isb();
+
+	/* AT updates the Non-secure PAR_EL1, so preserve the caller's value */
+	saved_par = read_par_el1();
 
 	assert((client_mode == MODE_EL2) || (client_mode == MODE_EL1));
 	if (client_mode == MODE_EL2) {
@@ -223,6 +220,7 @@ int plat_sdei_validate_entry_point(uintptr_t ep, unsigned int client_mode)
 	}
 	isb();
 	par = read_par_el1();
+	write_par_el1(saved_par);
 
 	/* Restore original SCRL_EL3 */
 	write_scr_el3(scr_el3);
@@ -245,9 +243,9 @@ const mmap_region_t *plat_get_addr_mmap(void)
 	return plat_arm_mmap;
 }
 
-#if ENABLE_RME
 void arm_gpt_setup(void)
 {
+#if ENABLE_FEAT_RME
 	/*
 	 * It is to be noted that any Arm platform that reuses arm_gpt_setup
 	 * must implement plat_arm_get_gpt_info within its platform code
@@ -261,26 +259,26 @@ void arm_gpt_setup(void)
 	}
 
 	/* Initialize entire protected space to GPT_GPI_ANY. */
-	if (gpt_init_l0_tables(arm_gpt_info->pps, arm_gpt_info->l0_base,
+	if (rme_init_gpt_l0_tables(arm_gpt_info->pps, arm_gpt_info->l0_base,
 		arm_gpt_info->l0_size) < 0) {
-		ERROR("gpt_init_l0_tables() failed!\n");
+		ERROR("rme_init_gpt_l0_tables() failed!\n");
 		panic();
 	}
 
 	/* Carve out defined PAS ranges. */
-	if (gpt_init_pas_l1_tables(arm_gpt_info->pgs,
+	if (rme_init_gpt_l1_tables(arm_gpt_info->pgs,
 				   arm_gpt_info->l1_base,
 				   arm_gpt_info->l1_size,
 				   arm_gpt_info->pas_region_base,
 				   arm_gpt_info->pas_region_count) < 0) {
-		ERROR("gpt_init_pas_l1_tables() failed!\n");
+		ERROR("rme_init_gpt_l1_tables() failed!\n");
 		panic();
 	}
 
 	INFO("Enabling Granule Protection Checks\n");
-	if (gpt_enable() < 0) {
-		ERROR("gpt_enable() failed!\n");
+	if (rme_gpc_enable() < 0) {
+		ERROR("rme_gpc_enable() failed!\n");
 		panic();
 	}
+#endif /* ENABLE_FEAT_RME */
 }
-#endif /* ENABLE_RME */

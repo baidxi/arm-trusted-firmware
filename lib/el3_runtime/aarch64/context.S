@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -9,6 +9,8 @@
 #include <assert_macros.S>
 #include <context.h>
 #include <el3_common_macros.S>
+#include <lib/el3_runtime/cpu_data.h>
+#include <lib/per_cpu/per_cpu_macros.S>
 #include <platform_def.h>
 
 #if CTX_INCLUDE_FPREGS
@@ -26,8 +28,11 @@
 #endif /* ERRATA_SPECULATIVE_AT */
 
 	.global	prepare_el3_entry
-	.global	restore_gp_pmcr_pauth_regs
+	.global	restore_el3_runtime_regs
 	.global	el3_exit
+
+	.global push_runtime_regs
+	.global pop_runtime_regs
 
 /* Following macros will be used if any of CTX_INCLUDE_FPREGS or CTX_INCLUDE_SVE_REGS is enabled */
 #if CTX_INCLUDE_FPREGS || CTX_INCLUDE_SVE_REGS
@@ -274,15 +279,6 @@ endfunc sve_context_restore
 #endif /* CTX_INCLUDE_SVE_REGS */
 
 	/*
-	 * Set SCR_EL3.EA bit to enable SErrors at EL3
-	 */
-	.macro enable_serror_at_el3
-	mrs	x8, scr_el3
-	orr	x8, x8, #SCR_EA_BIT
-	msr	scr_el3, x8
-	.endm
-
-	/*
 	 * Set the PSTATE bits not set when the exception was taken as
 	 * described in the AArch64.TakeException() pseudocode function
 	 * in ARM DDI 0487F.c page J1-7635 to a default value.
@@ -293,9 +289,8 @@ endfunc sve_context_restore
 	 * always enable DIT in EL3
 	 */
 #if ENABLE_FEAT_DIT
-#if ENABLE_FEAT_DIT >= 2
-	mrs	x8, id_aa64pfr0_el1
-	and	x8, x8, #(ID_AA64PFR0_DIT_MASK << ID_AA64PFR0_DIT_SHIFT)
+#if ENABLE_FEAT_DIT == 2
+	is_feat_dit_present_asm, x8
 	cbz	x8, 1f
 #endif
 	mov	x8, #DIT_BIT
@@ -304,50 +299,18 @@ endfunc sve_context_restore
 #endif /* ENABLE_FEAT_DIT */
 	.endm /* set_unset_pstate_bits */
 
-/*-------------------------------------------------------------------------
- * This macro checks the ENABLE_FEAT_MPAM state, performs ID register
- * check to see if the platform supports MPAM extension and restores MPAM3
- * register value if it is FEAT_STATE_ENABLED/FEAT_STATE_CHECKED.
- *
- * This is particularly more complicated because we can't check
- * if the platform supports MPAM  by looking for status of a particular bit
- * in the MDCR_EL3 or CPTR_EL3 register like other extensions.
- * ------------------------------------------------------------------------
- */
-
-	.macro	restore_mpam3_el3
-#if ENABLE_FEAT_MPAM
-#if ENABLE_FEAT_MPAM >= 2
-	mrs x8, id_aa64pfr0_el1
-	lsr x8, x8, #(ID_AA64PFR0_MPAM_SHIFT)
-	and x8, x8, #(ID_AA64PFR0_MPAM_MASK)
-	mrs x7, id_aa64pfr1_el1
-	lsr x7, x7, #(ID_AA64PFR1_MPAM_FRAC_SHIFT)
-	and x7, x7, #(ID_AA64PFR1_MPAM_FRAC_MASK)
-	orr x7, x7, x8
-	cbz x7, no_mpam
-#endif
-	/* -----------------------------------------------------------
-	 * Restore MPAM3_EL3 register as per context state
-	 * Currently we only enable MPAM for NS world and trap to EL3
-	 * for MPAM access in lower ELs of Secure and Realm world
-	 * x9 holds address of the per_world context
-	 * -----------------------------------------------------------
-	 */
-
-	ldr	x17, [x9, #CTX_MPAM3_EL3]
-	msr	S3_6_C10_C5_0, x17 /* mpam3_el3 */
-
-no_mpam:
-#endif
-	.endm /* restore_mpam3_el3 */
-
 /* ------------------------------------------------------------------
  * The following macro is used to save all the general purpose
  * registers and swap the FEAT_PAUTH keys with BL31's keys in
  * cpu_data. It also checks if the Secure Cycle Counter (PMCCNTR_EL0)
  * is disabled in EL3/Secure (ARMv8.5-PMU), wherein PMCCNTR_EL0 needs
- * not to be saved/restored during world switch.
+ * not to be saved/restored during world switch. It also disables
+ * ISNT_RETIRED and STALL_BACKEND_MEM counters. They are not used for
+ * critical perfromance modelling but may provide a side channel for
+ * sensitive timing information, especially in secure world.
+ * CPU_CYCLES and CNT_CYCLES are essential for performance, fiddling
+ * with them could produce system jitter.  They do not provide any
+ * novel timing information so they are always kept on.
  *
  * Ideally we would only save and restore the callee saved registers
  * when a world switch occurs but that type of implementation is more
@@ -356,24 +319,21 @@ no_mpam:
  * clobbers: x18
  * ------------------------------------------------------------------
  */
-	.macro save_gp_pmcr_pauth_regs
-	stp	x0, x1, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X0]
-	stp	x2, x3, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X2]
-	stp	x4, x5, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X4]
-	stp	x6, x7, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X6]
-	stp	x8, x9, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X8]
-	stp	x10, x11, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X10]
-	stp	x12, x13, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X12]
-	stp	x14, x15, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X14]
-	stp	x16, x17, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X16]
-	stp	x18, x19, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X18]
-	stp	x20, x21, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X20]
-	stp	x22, x23, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X22]
-	stp	x24, x25, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X24]
-	stp	x26, x27, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X26]
-	stp	x28, x29, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X28]
+	.macro save_el3_runtime_regs
+	push_runtime_regs
 	mrs	x18, sp_el0
 	str	x18, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_SP_EL0]
+
+#if ENABLE_FEAT_AMU
+#if ENABLE_FEAT_AMU == 2
+	is_feat_amu_present_asm x9
+	beq	no_amu_save_\@
+#endif
+	/* Rely on the isb in setup_el3_execution_context. */
+	mov_imm	x9, AMCNTENCLR0_EL0_Pn_CONTEXTED
+	msr	AMCNTENCLR0_EL0, x9
+no_amu_save_\@:
+#endif
 
 	/* PMUv3 is presumed to be always present */
 	mrs	x9, pmcr_el0
@@ -408,14 +368,14 @@ no_mpam:
 	stp	x26, x27, [x19, #CTX_PACDBKEY_LO]
 	stp	x28, x29, [x19, #CTX_PACGAKEY_LO]
 #if ENABLE_PAUTH
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/* tpidr_el3 contains the address of the cpu_data structure */
-	mrs	x9, tpidr_el3
+	per_cpu_cur	percpu_data, x9, x10
 	/* Load APIAKey from cpu_data */
-	ldp	x10, x11, [x9, #CPU_DATA_APIAKEY_OFFSET]
+	ldp	x10, x11, [x9, #CPU_DATA_APIAKEY]
 #endif /* IMAGE_BL31 */
 
-#if IMAGE_BL1
+#ifdef IMAGE_BL1
 	/* BL1 does not use cpu_data and has dedicated storage */
 	adr_l	x9, bl1_apiakey
 	ldp	x10, x11, [x9]
@@ -427,7 +387,21 @@ no_mpam:
 no_pauth_\@:
 #endif /* ENABLE_PAUTH */
 #endif /* CTX_INCLUDE_PAUTH_REGS */
-	.endm /* save_gp_pmcr_pauth_regs */
+
+	/* write ddc_el3 to ddc_el0 so it can be used with sp_el0 */
+#if ENABLE_FEAT_MORELLO
+#if ENABLE_FEAT_MORELLO == 2
+	is_feat_morello_present_asm    x10
+	cbz	x10, 1f
+#endif /* ENABLE_FEAT_MORELLO == 2 */
+	/* Save DDC_EL0 */
+	mrs	c24, ddc_el0
+	str	c24, [sp, #CTX_DDC_OFFSET + CTX_DDC_EL0]
+	mrs	c26, ddc /* ddc_el3 */
+	msr	ddc_el0, c26
+1:
+#endif /* ENABLE_FEAT_MORELLO */
+	.endm /* save_el3_runtime_regs */
 
 /* -----------------------------------------------------------------
  * This function saves the context and sets the PSTATE to a known
@@ -437,7 +411,8 @@ no_pauth_\@:
  * Then set any of the PSTATE bits that are not set by hardware
  * according to the Aarch64.TakeException pseudocode in the Arm
  * Architecture Reference Manual to a default value for EL3.
- * clobbers: x17
+ * clobbers: all registers. Will save lower EL's register contents.
+ * returns: a pointer to the current context structure (from sp_el3)
  * -----------------------------------------------------------------
  */
 func prepare_el3_entry
@@ -453,18 +428,39 @@ func prepare_el3_entry
 	tsb_csync
 #endif
 	isb
-	save_gp_pmcr_pauth_regs
+	save_el3_runtime_regs
 	setup_el3_execution_context
+
+	/* x0 will point to the context structure (SP_EL3) */
+	mov	x0, sp
+
+	/* Save the SPSR_EL3 and ELR_EL3 so that el3_exit works */
+	mrs	x28, spsr_el3
+	mrs	x29, elr_el3
+	stp	x28, x29, [x0, #CTX_EL3STATE_OFFSET + CTX_SPSR_EL3]
+
+	/*
+	 * Restore the saved C runtime stack value which will become the new
+	 * SP_EL0 i.e. EL3 runtime stack. It was saved in the 'cpu_context'
+	 * structure prior to the last ERET from EL3.
+	 */
+	ldr	x27, [x0, #CTX_EL3STATE_OFFSET + CTX_RUNTIME_SP]
+
+	/* Switch to SP_EL0 */
+	msr	spsel, #MODE_SP_EL0
+	mov	sp, x27
+
 	ret
 endfunc prepare_el3_entry
 
 /* ------------------------------------------------------------------
  * This function restores ARMv8.3-PAuth (if enabled) and all general
- * purpose registers except x30 from the CPU context.
+ * purpose registers except x30 from the CPU context. It also turns on
+ * all AMU counters that were stopped on save.
  * x30 register must be explicitly restored by the caller.
  * ------------------------------------------------------------------
  */
-func restore_gp_pmcr_pauth_regs
+func restore_el3_runtime_regs
 #if CTX_INCLUDE_PAUTH_REGS
 #if CTX_INCLUDE_PAUTH_REGS == 2
 	/* Skip if not present in hardware */
@@ -493,28 +489,39 @@ func restore_gp_pmcr_pauth_regs
 no_pauth:
 #endif /* CTX_INCLUDE_PAUTH_REGS */
 
+#if ENABLE_FEAT_MORELLO
+#if ENABLE_FEAT_MORELLO == 2
+	is_feat_morello_present_asm    x10
+	cbz	x10, 1f
+#endif /* ENABLE_FEAT_MORELLO == 2 */
+	/* Restore the saved DDC_EL0 value. */
+	ldr	c24, [sp, #CTX_DDC_OFFSET + CTX_DDC_EL0]
+	msr	ddc_el0, c24
+1:
+#endif /* ENABLE_FEAT_MORELLO */
+
+#if ENABLE_FEAT_AMU
+#if ENABLE_FEAT_AMU == 2
+	is_feat_amu_present_asm x9
+	beq	no_amu_restore
+#endif
+	/* enable all group 0 counters. On an SMC this will be the counters we
+	 * disabled, on warmboot it will be all counters. Cold boot enabled them
+	 * early. */
+	mov_imm	x9, AMCNTENSET0_EL0_Pn_ALL
+	msr	AMCNTENSET0_EL0, x9
+	/* no isb, rely on the eret that follows soon */
+no_amu_restore:
+#endif
 	/* PMUv3 is presumed to be always present */
 	ldr	x0, [sp, #CTX_EL3STATE_OFFSET + CTX_PMCR_EL0]
 	msr	pmcr_el0, x0
-	ldp	x0, x1, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X0]
-	ldp	x2, x3, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X2]
-	ldp	x4, x5, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X4]
-	ldp	x6, x7, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X6]
-	ldp	x8, x9, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X8]
-	ldp	x10, x11, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X10]
-	ldp	x12, x13, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X12]
-	ldp	x14, x15, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X14]
-	ldp	x16, x17, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X16]
-	ldp	x18, x19, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X18]
-	ldp	x20, x21, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X20]
-	ldp	x22, x23, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X22]
-	ldp	x24, x25, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X24]
-	ldp	x26, x27, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X26]
+	pop_runtime_regs
 	ldr	x28, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_SP_EL0]
 	msr	sp_el0, x28
 	ldp	x28, x29, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X28]
 	ret
-endfunc restore_gp_pmcr_pauth_regs
+endfunc restore_el3_runtime_regs
 
 #if ERRATA_SPECULATIVE_AT
 /* --------------------------------------------------------------------
@@ -614,12 +621,17 @@ func el3_exit
 	ldp	x19, x20, [x9, #CTX_CPTR_EL3]
 	msr	cptr_el3, x19
 
-#if IMAGE_BL31
-	restore_mpam3_el3
+#if ENABLE_FEAT_MPAM && defined(IMAGE_BL31)
+#if ENABLE_FEAT_MPAM == 2
+	is_feat_mpam_present_asm x7, x8
+	cbz x7, no_mpam
+#endif
+	ldr	x17, [x9, #CTX_MPAM3_EL3]
+	msr	MPAM3_EL3, x17
+no_mpam:
+#endif
 
-#endif /* IMAGE_BL31 */
-
-#if IMAGE_BL31 && DYNAMIC_WORKAROUND_CVE_2018_3639
+#if defined(IMAGE_BL31) && DYNAMIC_WORKAROUND_CVE_2018_3639
 	/* ----------------------------------------------------------
 	 * Restore mitigation state as it was on entry to EL3
 	 * ----------------------------------------------------------
@@ -630,7 +642,7 @@ func el3_exit
 1:
 #endif /* IMAGE_BL31 && DYNAMIC_WORKAROUND_CVE_2018_3639 */
 
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	synchronize_errors
 #endif /* IMAGE_BL31 */
 
@@ -642,11 +654,15 @@ func el3_exit
 	ldr	x18, [sp, #CTX_EL3STATE_OFFSET + CTX_SCR_EL3]
 	ldr	x19, [sp, #CTX_EL3STATE_OFFSET + CTX_MDCR_EL3]
 	msr	spsr_el3, x16
-	msr	elr_el3, x17
+	msr_wide_reg	elr_el3, 17
 	msr	scr_el3, x18
 	msr	mdcr_el3, x19
 
 	restore_ptw_el1_sys_regs
+
+#if defined(IMAGE_BL31) && (ERRATA_A510_4568615 || ERRATA_A520_4491980 || ERRATA_C1NANO_4497400)
+	bl	apply_faulting_side_channel_wa
+#endif /* IMAGE_BL31 && (ERRATA_A510_4568615 || ERRATA_A520_4491980 || ERRATA_C1NANO_4497400) */
 
 	/* ----------------------------------------------------------
 	 * Restore general purpose (including x30), PMCR_EL0 and
@@ -654,7 +670,7 @@ func el3_exit
 	 * Exit EL3 via ERET to a lower exception level.
  	 * ----------------------------------------------------------
  	 */
-	bl	restore_gp_pmcr_pauth_regs
+	bl	restore_el3_runtime_regs
 	ldr	x30, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_LR]
 
 #ifdef IMAGE_BL31

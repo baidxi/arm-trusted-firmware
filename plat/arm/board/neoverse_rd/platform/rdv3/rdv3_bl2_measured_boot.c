@@ -1,19 +1,19 @@
 /*
- * Copyright (c) 2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2024-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <stdint.h>
 
-#include <drivers/arm/rse_comms.h>
+#include <drivers/arm/sfcp.h>
 #include <drivers/measured_boot/rse/rse_measured_boot.h>
 #include <lib/psa/measured_boot.h>
+#include <plat/arm/common/plat_arm.h>
 #include <plat/common/common_def.h>
-#include <platform_def.h>
 
 #include <nrd_plat.h>
-#include <rdv3_rse_comms.h>
+#include <platform_def.h>
 
 /*
  * Platform specific table with image IDs and metadata. Intentionally not a
@@ -41,7 +41,7 @@ struct rse_mboot_metadata rdv3_rse_mboot_metadata[] = {
 		.sw_type = MBOOT_SOC_FW_CONFIG_STRING,
 		.lock_measurement = false
 	},
-#if ENABLE_RME
+#if ENABLE_RMM
 	{
 		.id = RMM_IMAGE_ID,
 		.slot = U(14),
@@ -49,7 +49,7 @@ struct rse_mboot_metadata rdv3_rse_mboot_metadata[] = {
 		.sw_type = MBOOT_RMM_IMAGE_STRING,
 		.lock_measurement = false
 	},
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
 	{
 		.id = RSE_MBOOT_INVALID_ID
 	}
@@ -57,8 +57,14 @@ struct rse_mboot_metadata rdv3_rse_mboot_metadata[] = {
 
 void bl2_plat_mboot_init(void)
 {
-	/* Initialize the communication channel between AP and RSE */
-	(void)plat_rse_comms_init();
+	enum sfcp_error_t sfcp_err;
+
+	/* Initialize SFCP for communications between AP and RSE */
+	sfcp_err = sfcp_init();
+	if (sfcp_err != SFCP_ERROR_SUCCESS) {
+		ERROR("Unable to initialize SFCP\n");
+		plat_panic_handler();
+	}
 
 	rse_measured_boot_init(rdv3_rse_mboot_metadata);
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -14,6 +14,7 @@
 #include <common/bl_common.h>
 #include <lib/bakery_lock.h>
 #include <lib/el3_runtime/cpu_data.h>
+#include <lib/per_cpu/per_cpu.h>
 #include <lib/psci/psci.h>
 #include <lib/spinlock.h>
 
@@ -136,7 +137,17 @@ typedef struct non_cpu_pwr_domain_node {
 	 * TODO: Figure out whether to whether using pointer is more efficient.
 	 */
 	unsigned int parent_node;
+#if PSCI_OS_INIT_MODE
+	/*
+	 * The starting index of the first immediate child. This index refers to
+	 * either the psci_cpu_pd_nodes[] or psci_non_cpu_pd_nodes[] array, this
+	 * can determined by the 'level' field.
+	 */
+	unsigned int first_child_idx;
 
+	/* The number of immediate child nodes. */
+	unsigned int num_children;
+#endif
 	plat_local_state_t local_state;
 
 	unsigned char level;
@@ -267,7 +278,7 @@ static inline void psci_lock_init(non_cpu_pd_node_t *non_cpu_pd_node,
  ******************************************************************************/
 extern const plat_psci_ops_t *psci_plat_pm_ops;
 extern non_cpu_pd_node_t psci_non_cpu_pd_nodes[PSCI_NUM_NON_CPU_PWR_DOMAINS];
-extern cpu_pd_node_t psci_cpu_pd_nodes[PLATFORM_CORE_COUNT];
+PER_CPU_DECLARE(cpu_pd_node_t, psci_cpu_pd_nodes);
 extern unsigned int psci_caps;
 extern unsigned int psci_plat_core_count;
 #if PSCI_OS_INIT_MODE
@@ -321,13 +332,14 @@ unsigned int psci_find_target_suspend_lvl(const psci_power_state_t *state_info);
 void psci_set_pwr_domains_to_run(unsigned int cpu_idx, unsigned int end_pwrlvl);
 void psci_print_power_domain_map(void);
 bool psci_is_last_on_cpu(unsigned int my_idx);
+bool psci_is_osi_entry_allowed(unsigned int this_core);
 int psci_spd_migrate_info(u_register_t *mpidr);
 
 /* This function applies various CPU errata during power down. */
 void apply_cpu_pwr_dwn_errata(void);
 
 /* Private exported functions from psci_on.c */
-int psci_cpu_on_start(u_register_t target_cpu,
+int psci_cpu_on_start(unsigned int target_idx, u_register_t target_cpu,
 		      const entry_point_info_t *ep);
 
 void psci_cpu_on_finish(unsigned int cpu_idx, const psci_power_state_t *state_info);

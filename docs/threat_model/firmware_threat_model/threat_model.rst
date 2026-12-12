@@ -55,6 +55,7 @@ is given on Table 1. On the diagram, the red broken lines indicate
 trust boundaries. Components outside of the broken lines
 are considered untrusted by TF-A.
 
+.. _tfa_dfd:
 .. uml:: ../../resources/diagrams/plantuml/tfa_dfd.puml
   :caption: Figure 1: TF-A Data Flow Diagram
 
@@ -694,6 +695,13 @@ Note, however, that this is not necessarily true on all platforms. Platform
 vendors should review these threats to make sure they cannot be exploited
 nonetheless once execution has reached the runtime EL3 firmware.
 
+Boot firmware threats that only affect availability, for example persistent
+failure to boot due to corruption of the firmware images on flash, are out
+of scope of this generic threat model. Such threats may be in scope for
+individual platforms, but those platforms are responsible for mitigating
+such threats, for example by protecting against physical access to flash
+or implementing firmware recovery mechanisms.
+
 +------------------------+----------------------------------------------------+
 | ID                     | 01                                                 |
 +========================+====================================================+
@@ -1037,11 +1045,11 @@ Threats to be Mitigated by the Runtime EL3 Firmware
 | Affected TF-A          | BL31                                                 |
 | Components             |                                                      |
 +------------------------+------------------------------------------------------+
-| Assets                 | Sensitive Data                                       |
+| Assets                 | Availability, Sensitive data                         |
 +------------------------+------------------------------------------------------+
 | Threat Agent           | NSCode, SecCode                                      |
 +------------------------+------------------------------------------------------+
-| Threat Type            | Information Disclosure                               |
+| Threat Type            | Information disclosure, Denial of Service            |
 +------------------------+-------------------+----------------+-----------------+
 | Application            | Server            | IoT            | Mobile          |
 +------------------------+-------------------+----------------+-----------------+
@@ -1053,8 +1061,9 @@ Threats to be Mitigated by the Runtime EL3 Firmware
 +------------------------+-------------------+----------------+-----------------+
 | Mitigations            | Save and restore registers when switching contexts.  |
 +------------------------+------------------------------------------------------+
-| Mitigations            | | Yes.                                               |
-| implemented?           |                                                      |
+| Mitigations            | | Yes / Platform specific. FEATURE_DETECTION is      |
+| implemented?           |   provided to match firmware to hardware.            |
+|                        |                                                      |
 |                        | | This is the default behaviour in TF-A.             |
 |                        |   Build options are also provided to save/restore    |
 |                        |   additional registers such as floating-point        |
@@ -1212,7 +1221,7 @@ Threats to be Mitigated by an External Agent Outside of TF-A
 
 --------------
 
-*Copyright (c) 2021-2025, Arm Limited. All rights reserved.*
+*Copyright (c) 2021-2026, Arm Limited. All rights reserved.*
 
 
 .. _STRIDE threat analysis technique: https://docs.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats#stride-model

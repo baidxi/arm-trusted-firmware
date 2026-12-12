@@ -39,12 +39,10 @@ endif
 
 # Flag to enable support for AArch32 state on JUNO
 JUNO_AARCH32_EL3_RUNTIME	:=	0
-$(eval $(call assert_boolean,JUNO_AARCH32_EL3_RUNTIME))
-$(eval $(call add_define,JUNO_AARCH32_EL3_RUNTIME))
 
 # Flag to enable support for TZMP1 on JUNO
 JUNO_TZMP1		:=	0
-$(eval $(call assert_boolean,JUNO_TZMP1))
+$(call assert_boolean,JUNO_TZMP1)
 ifeq (${JUNO_TZMP1}, 1)
   ifeq (${ETHOSN_NPU_TZMP1},1)
     $(error JUNO_TZMP1 cannot be used together with ETHOSN_NPU_TZMP1)
@@ -124,6 +122,21 @@ ifeq (${TRUSTED_BOARD_BOOT}, 1)
    endif
 endif
 
+ifeq (${MEASURED_BOOT},1)
+MBEDTLS_CONFIG_FILE	?=	"<plat_juno_mbedtls_config.h>"
+MBOOT_TPM_HASH_ALG	?=	${HASH_ALG}
+
+PLAT_INCLUDES		+=	-Iinclude/lib/psa
+
+BL1_SOURCES		+=	plat/arm/board/juno/juno_common_measured_boot.c	\
+				plat/arm/board/juno/juno_bl1_measured_boot.c	\
+				common/measured_boot_helpers.c
+
+BL2_SOURCES		+=	plat/arm/board/juno/juno_common_measured_boot.c	\
+				plat/arm/board/juno/juno_bl2_measured_boot.c	\
+				common/measured_boot_helpers.c
+endif
+
 endif
 
 ifneq (${RESET_TO_BL31},0)
@@ -191,11 +204,8 @@ ifeq (${ALLOW_RO_XLAT_TABLES}, 1)
     endif
 endif
 
-BL1_CPPFLAGS += -march=armv8-a+crc
-BL2_CPPFLAGS += -march=armv8-a+crc
-BL2U_CPPFLAGS += -march=armv8-a+crc
-BL31_CPPFLAGS += -march=armv8-a+crc
-BL32_CPPFLAGS += -march=armv8-a+crc
+# FEAT_CRC32 is impelemented in the armv8.0 core
+ARM_ARCH_FEATURE	:=	crc
 
 # Add the FDT_SOURCES and options for Dynamic Config
 FDT_SOURCES		+=	plat/arm/board/juno/fdts/${PLAT}_fw_config.dts	\

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -21,31 +21,39 @@
 #define FFA_ERROR_INTERRUPTED		-5
 #define FFA_ERROR_DENIED		-6
 #define FFA_ERROR_RETRY			-7
+#define FFA_ERROR_ABORTED		-8
 
 /* The macros below are used to identify FFA calls from the SMC function ID */
 #define FFA_FNUM_MIN_VALUE	U(0x60)
-#define FFA_FNUM_MAX_VALUE	U(0x8E)
+#define FFA_FNUM_MAX_VALUE	U(0x97)
 #define is_ffa_fid(fid) __extension__ ({		\
 	__typeof__(fid) _fid = (fid);			\
 	((GET_SMC_NUM(_fid) >= FFA_FNUM_MIN_VALUE) &&	\
 	 (GET_SMC_NUM(_fid) <= FFA_FNUM_MAX_VALUE)); })
 
 /* FFA_VERSION helpers */
-#define FFA_VERSION_MAJOR		U(1)
 #define FFA_VERSION_MAJOR_SHIFT		16
 #define FFA_VERSION_MAJOR_MASK		U(0x7FFF)
-#define FFA_VERSION_MINOR		U(2)
 #define FFA_VERSION_MINOR_SHIFT		0
 #define FFA_VERSION_MINOR_MASK		U(0xFFFF)
 #define FFA_VERSION_BIT31_MASK 		U(0x1u << 31)
 #define FFA_VERSION_MASK		U(0xFFFFFFFF)
 
+#define FFA_VERSION_MAJOR		U(1)
+#define FFA_VERSION_MINOR		U(3)
 
 #define MAKE_FFA_VERSION(major, minor) 	\
 	((((major) & FFA_VERSION_MAJOR_MASK) <<  FFA_VERSION_MAJOR_SHIFT) | \
 	 (((minor) & FFA_VERSION_MINOR_MASK) << FFA_VERSION_MINOR_SHIFT))
 #define FFA_VERSION_COMPILED		MAKE_FFA_VERSION(FFA_VERSION_MAJOR, \
 							  FFA_VERSION_MINOR)
+#define FFA_VERSION_NULL		U(0)
+
+/* FFA_VERSION input flags. */
+#define FFA_VERSION_QUERY_TYPE_MASK		U(0x3)
+#define FFA_VERSION_QUERY_TYPE_NEGOTIATE	U(0x0)
+#define FFA_VERSION_QUERY_TYPE_COMPATIBILITY	U(0x1)
+#define FFA_VERSION_QUERY_TYPE_GET_NEGOTIATED	U(0x2)
 
 /* FFA_MSG_SEND helpers */
 #define FFA_MSG_SEND_ATTRS_BLK_SHIFT	U(0)
@@ -125,8 +133,15 @@
 #define FFA_FNUM_EL3_INTR_HANDLE		U(0x8C)
 #define FFA_FNUM_MSG_SEND_DIRECT_REQ2		U(0x8D)
 #define FFA_FNUM_MSG_SEND_DIRECT_RESP2		U(0x8E)
+#define FFA_FNUM_NS_RES_INFO_GET		U(0x8F)
 
 #define FFA_FNUM_CONSOLE_LOG			U(0x8A)
+
+/* FF-A v1.3 */
+#define FFA_FNUM_NOTIFICATION_BIND2		U(0x94)
+#define FFA_FNUM_NOTIFICATION_UNBIND2		U(0x95)
+#define FFA_FNUM_NOTIFICATION_SET2		U(0x96)
+#define FFA_FNUM_NOTIFICATION_GET2		U(0x97)
 
 /* FFA SMC32 FIDs */
 #define FFA_ERROR		FFA_FID(SMC_32, FFA_FNUM_ERROR)
@@ -203,15 +218,39 @@
 	FFA_FID(SMC_64, FFA_FNUM_MSG_SEND_DIRECT_RESP2)
 #define FFA_MEM_PERM_GET_SMC64	FFA_FID(SMC_64, FFA_FNUM_MEM_PERM_GET)
 #define FFA_MEM_PERM_SET_SMC64	FFA_FID(SMC_64, FFA_FNUM_MEM_PERM_SET)
+#define FFA_NS_RES_INFO_GET_SMC64	\
+	FFA_FID(SMC_64, FFA_FNUM_NS_RES_INFO_GET)
+#define FFA_NOTIFICATION_BIND2_SMC64 \
+	FFA_FID(SMC_64, FFA_FNUM_NOTIFICATION_BIND2)
+#define FFA_NOTIFICATION_UNBIND2_SMC64 \
+	FFA_FID(SMC_64, FFA_FNUM_NOTIFICATION_UNBIND2)
+#define FFA_NOTIFICATION_SET2_SMC64 \
+	FFA_FID(SMC_64, FFA_FNUM_NOTIFICATION_SET2)
+#define FFA_NOTIFICATION_GET2_SMC64 \
+	FFA_FID(SMC_64, FFA_FNUM_NOTIFICATION_GET2)
 
+/* FF-A v1.3 ALP2 specification. */
+#define FFA_FNUM_ABORT			U(0x90)
+#define FFA_ABORT_SMC32	FFA_FID(SMC_32, FFA_FNUM_ABORT)
+#define FFA_ABORT_SMC64	FFA_FID(SMC_64, FFA_FNUM_ABORT)
 /*
  * FF-A partition properties values.
  */
 #define FFA_PARTITION_DIRECT_REQ_RECV	U(1 << 0)
 #define FFA_PARTITION_DIRECT_REQ_SEND	U(1 << 1)
 #define FFA_PARTITION_INDIRECT_MSG	U(1 << 2)
+#define FFA_PARTITION_VM_CREATED	U(1 << 6)
+#define FFA_PARTITION_VM_DESTROYED	U(1 << 7)
 #define FFA_PARTITION_DIRECT_REQ2_RECV	U(1 << 9)
 #define FFA_PARTITION_DIRECT_REQ2_SEND	U(1 << 10)
+#define FFA_PARTITION_LIVE_ACTIVATION	U(1 << 11)
+#define FFA_PARTITION_CPU_RENDEZVOUS	U(1 << 12)
+
+/*
+ * "vm-availability-messages" values.
+ */
+#define FFA_VM_AVAILABILITY_CREATED	U(1 << 0)
+#define FFA_VM_AVAILABILITY_DESTROYED	U(1 << 1)
 
 /*
  * Reserve a special value for traffic targeted to the Hypervisor or SPM.
@@ -385,6 +424,17 @@ struct ffa_partition_info_v1_1 {
 	uint16_t execution_ctx_count;
 	uint32_t properties;
 	uint32_t uuid[4];
+};
+
+/* Extended structure for FF-A v1.3. */
+struct ffa_partition_info_v1_3 {
+	uint16_t ep_id;
+	uint16_t execution_ctx_count;
+	uint32_t properties;
+	uint32_t protocol_uuid[4];
+	uint32_t image_uuid[4];
+	uint32_t ffa_version;
+	uint32_t reserved;
 };
 
 #endif /* FFA_SVC_H */

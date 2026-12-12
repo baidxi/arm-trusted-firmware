@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2013-2014, ARM Limited and Contributors. All rights reserved.
- * Copyright (c) 2015-2020, Renesas Electronics Corporation. All rights reserved.
+ * Copyright (c) 2015-2025, Renesas Electronics Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -18,6 +18,8 @@
 #include <plat/common/platform.h>
 
 #include "pwrc.h"
+#include "timer.h"
+
 #include "rcar_def.h"
 #include "rcar_private.h"
 #include "rcar_version.h"
@@ -131,3 +133,31 @@ void bl31_platform_setup(void)
 	rcar_boot_mpidr = read_mpidr_el1() & 0x0000ffffU;
 	rcar_pwrc_all_disable_interrupt_wakeup();
 }
+
+static int32_t rcar_svc_migrate_info(u_register_t *resident_cpu)
+{
+	*resident_cpu = rcar_boot_mpidr;
+
+	return PSCI_TOS_NOT_UP_MIG_CAP;
+}
+
+const spd_pm_ops_t rcar_pm = {
+	.svc_migrate_info = rcar_svc_migrate_info,
+};
+
+#ifdef SPD_opteed
+extern const spd_pm_ops_t opteed_pm;
+static spd_pm_ops_t rcar_opteed_pm;
+
+void bl31_plat_runtime_setup(void)
+{
+	memcpy(&rcar_opteed_pm, &opteed_pm, sizeof(rcar_opteed_pm));
+	rcar_opteed_pm.svc_migrate_info = rcar_svc_migrate_info;
+	psci_register_spd_pm_hook(&rcar_opteed_pm);
+}
+#else
+void bl31_plat_runtime_setup(void)
+{
+	psci_register_spd_pm_hook(&rcar_pm);
+}
+#endif

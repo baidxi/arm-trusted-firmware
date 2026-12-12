@@ -1,4 +1,4 @@
-# Copyright (c) 2024-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2024-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -10,7 +10,7 @@ ifneq ($(NRD_PLATFORM_VARIANT),						\
 	"currently set to ${NRD_PLATFORM_VARIANT}.")
 endif
 
-$(eval $(call CREATE_SEQ,SEQ,4))
+$(call CREATE_SEQ,SEQ,4)
 ifneq ($(NRD_CHIP_COUNT),$(filter $(NRD_CHIP_COUNT),$(SEQ)))
 	$(error  "Chip count for RD-V3-MC should be either $(SEQ) \
 	currently it is set to ${NRD_CHIP_COUNT}.")
@@ -53,8 +53,17 @@ endif
 # RD-V3 uses MHUv3
 PLAT_MHU := MHUv3
 
+# RD-V3 supports attestation
+ifeq (${FIRME_SUPPORT},1)
+    FIRME_SUPPORT_ATTESTATION	:= 1
+endif
+
+ifeq (${NRD_PLATFORM_VARIANT}, 2)
+override PLATFORM_NODE_COUNT	:= NRD_CHIP_COUNT
+endif
+
 include plat/arm/board/neoverse_rd/common/nrd-common.mk
-include drivers/arm/rse/rse_comms.mk
+include drivers/arm/sfcp/sfcp.mk
 include drivers/auth/mbedtls/mbedtls_common.mk
 ifeq (${MEASURED_BOOT},1)
 include drivers/measured_boot/rse/rse_measured_boot.mk
@@ -75,13 +84,13 @@ PLAT_BL_COMMON_SOURCES							\
 
 PLAT_MEASURED_BOOT_SOURCES						\
 		:=	${MEASURED_BOOT_SOURCES} 			\
-			${RSE_COMMS_SOURCES}				\
+			${SFCP_SOURCES}				\
 			${RDV3_BASE}/rdv3_common_measured_boot.c \
 			lib/psa/measured_boot.c
 
 BL1_SOURCES	+=	${NRD_CPU_SOURCES}				\
 			${RDV3_BASE}/rdv3_err.c		\
-			${RDV3_BASE}/rdv3_mhuv3.c
+			${RDV3_BASE}/rdv3_sfcp.c
 ifeq (${TRUSTED_BOARD_BOOT}, 1)
 BL1_SOURCES	+=	${RDV3_BASE}/rdv3_trusted_boot.c
 endif
@@ -92,7 +101,7 @@ endif
 
 BL2_SOURCES	+=	${RDV3_BASE}/rdv3_bl2_setup.c		\
 			${RDV3_BASE}/rdv3_err.c		\
-			${RDV3_BASE}/rdv3_mhuv3.c		\
+			${RDV3_BASE}/rdv3_sfcp.c		\
 			${RDV3_BASE}/rdv3_security.c		\
 			lib/utils/mem_region.c				\
 			plat/arm/common/arm_nor_psci_mem_protect.c
@@ -110,21 +119,26 @@ endif
 
 BL31_SOURCES	+=	${NRD_CPU_SOURCES}				\
 			${MBEDTLS_SOURCES}				\
-			${RSE_COMMS_SOURCES}				\
+			${SFCP_SOURCES}				\
 			${RDV3_BASE}/rdv3_bl31_setup.c	\
-			${RDV3_BASE}/rdv3_mhuv3.c		\
+			${RDV3_BASE}/rdv3_sfcp.c		\
 			${RDV3_BASE}/rdv3_topology.c		\
 			${RDV3_BASE}/rdv3_plat_attest_token.c	\
 			${RDV3_BASE}/rdv3_realm_attest_key.c	\
 			drivers/arm/smmu/smmu_v3.c			\
 			drivers/cfi/v2m/v2m_flash.c			\
 			lib/psa/cca_attestation.c			\
+			lib/psa/initial_attestation.c			\
 			lib/psa/delegated_attestation.c			\
 			lib/utils/mem_region.c				\
 			plat/arm/common/arm_dyn_cfg.c			\
 			plat/arm/common/arm_nor_psci_mem_protect.c
 ifeq (${NRD_PLATFORM_VARIANT}, 2)
 BL31_SOURCES	+=	drivers/arm/gic/v3/gic600_multichip.c
+endif
+
+ifneq ($(filter-out 0 1,$(strip $(PLATFORM_NODE_COUNT))),)
+BL31_SOURCES	+=	${RDV3_BASE}/rdv3_per_cpu.S
 endif
 
 ifneq (${PLAT_RESET_TO_BL31}, 1)
@@ -181,3 +195,5 @@ override CTX_INCLUDE_SVE_REGS	:= 0
 override CTX_INCLUDE_FPREGS	:= 0
 endif
 endif
+
+WORKAROUND_CVE_2025_10263	:= 1

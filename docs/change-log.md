@@ -3,6 +3,4628 @@
 This document contains a summary of the new features, changes, fixes and known
 issues in each release of Trusted Firmware-A.
 
+## [2.16.0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/refs/tags/v2.15.0..refs/tags/v2.16.0) (2026-11-19)
+
+### ⚠ BREAKING CHANGES
+
+- **Platforms**
+
+  - **ST**
+
+    - **STM32MP2**
+
+      - The DDR firmware OID has changed compared to the ST
+        downstream software [1], base on v2.10 or before. If you were using
+        those versions, you'll have to update the different pieces of software,
+        as well as the cert_create tool. If you cannot update BL2, then you
+        should keep the old OID.
+
+        [1]: https://github.com/STMicroelectronics/arm-trusted-firmware
+
+        **See:** add DDR firmware OID ([89acb74](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89acb74789431894d89cc9329575b55396fb612f))
+
+- **Services**
+
+  - **RME**
+
+    - **RMMD**
+
+      - plat_rmmd_mecid_key_update() is deprecated for MEC
+        refresh flows and has been dropped. Platforms that currently implement
+        plat_rmmd_mecid_key_update() for MECID key refresh must migrate that
+        logic to plat_firme_mec_refresh(), including converting return values to
+        FIRME status codes.
+
+        **See:** route MEC refresh via FIRME ([5bfbf4b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bfbf4b83974aefc109415454eaf00fcb7cccee6))
+
+  - **SPM**
+
+    - remove SPM_MM ([7da7d87](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7da7d87f6a1fb18018068ea0e47d9fd697fc3ee9))
+
+- **Libraries**
+
+  - **EL3 Runtime**
+
+    - remove NS_TIMER_SWITCH ([cb9287f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb9287fdd3b7f0409ffeb83db6d63a302df5b124))
+
+    - The macro PLAT_PCPU_DATA_SIZE, the downstream users
+      should move to PER_CPU framework.
+
+      **See:** remove PLAT_PCPU_DATA_SIZE ([5c74c65](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c74c653e5c68e0556ef38a8ec0a6584661c5af9))
+
+- **Drivers**
+
+  - **Delay Timer**
+
+    - count timeouts in the configured frequency
+
+      **See:** count timeouts in the configured frequency ([c3e6666](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c3e6666ee1a001b1a96cfd96c53290ca2843ce9e))
+
+- **Build System**
+
+  - `CPP` and `HOSTCPP` no longer select the driver used
+      for preprocessing C. C preprocessing instead now uses the compiler
+      drivers selected by `CC` and `HOSTCC`, respectively.
+
+    **See:** remove `CPP` variable ([671b8d5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/671b8d52a8bbaf5f2b3f64583fbe5033430681b9))
+
+  - `AS` and `HOSTAS` no longer select the driver used for
+      assembly. Assembly instead now uses the compiler drivers selected by
+      `CC` and `HOSTCC`, respectively.
+
+    **See:** remove `AS` variable ([c735436](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c7354368ff528919e8acc74aca91480c455fc5ef))
+
+  - compatibility symlinks are no longer created in the
+    source-tree for `fiptool` and `cert_create`. Downstream consumers should
+    use canonical build-tree paths under
+    `build/<platform>/<build-type>/tools/...` when invoking them.
+
+    **See:** remove compatibility symlinks from host-tool builds ([2692ffd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2692ffdda4fd969a5f0d29ac1224af178178accb))
+
+  - Marvell DDR drivers are now included in the TF-A
+      repository, and it is no longer a requirement to pass `MV_DDR_PATH` to
+      the build system. Please run `git submodule update --init --recursive`
+      if you encounter issues after migrating to the latest version of TF-A.
+
+    **See:** add Marvell DDR driver submodule ([f373e93](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f373e933377c8c3e7c5f1d0c6f5e552c84afad98))
+
+### Resolved Issues
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - allow FEAT_LPA2 encoding of TGRAN16 in feature database ([a6eccb7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6eccb761e47733699104179e7fe018af455cba0))
+    - correct AMU function prototypes ([e5b5297](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e5b5297a90f450285fdbabdb020e5bda27b51dc6))
+    - correct comments to reflect forced override behavior ([ba86a1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba86a1e844732a7faa877e3221249e98fbbede58))
+    - correct condition for detecting uncontainable RAS errors ([cc60a27](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc60a279547a2a4747113e60e3deb3618358aec5))
+    - correct ISS_DFSC_WIDTH ([a327096](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a32709691ed3eebf5b520f7e27eba428db5eba60))
+    - correct the mask arguments for PAuth ([b4bc6dc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4bc6dcaf01aa1681082a831a77578a63dccca16))
+    - correctly match the group 3 ID registers space ([5d12b91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d12b9109a7672fb406e911f6badb2933a2b5f3d))
+    - do not perform bitwise OR on boolean types ([c2dd7b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2dd7b5e1592abc8e3ede4a379ec488158ef3741))
+    - enable FEAT_SCTLR2 for all worlds ([f9201ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f9201ba1453bb756a61f70f7b9ac73324503ba46))
+    - ensure MDCR_FEAT_TRBE_EXC is marked as flipped ([edcd6ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/edcd6ba663706aab3916ec725a3be18d8cdf783a))
+    - extend FEAT_PAuth's assembly check to match the C helper ([900e6cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/900e6cb849eb178278185e7ec20ed6cf3599b7c0))
+    - fix FEAT_TRBE_EXC enable/disable ([930e2e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/930e2e437847065c3abde3191566500613229c09))
+    - fix HCR_TEA_BIT definition ([1bbcd41](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1bbcd4101f3d04e36735c17d24ec56bcf00c8771))
+    - hide superset features without their subsets with IDTE3 ([aedbb79](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aedbb79525f12a8ab7b3eabd0f92f76d6a9b61e8))
+    - invalidate the FEAT_BRBE buffer after reset ([c48a114](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c48a114c6f875d2ee6fb61f7b70e0a68d2762c4d))
+    - list FEAT_SPE as only enabled for NS world ([07f0b94](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07f0b94051a15f6ede477b90023862b53d5c47cd))
+    - mark FEAT_TLBID as unimplemented ([98f0c3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98f0c3eb08b46d23634f6048dc359685f80e9245))
+    - per cpu reference in idte3 trapping ([3cbc3f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3cbc3f964a96795c14a957905bda72a20a55def3))
+    - remove FEAT_SEBEP ([63b95fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/63b95fb765442020e0dbf1b6e492ab82d7065d92))
+    - remove the `sev` from spin_unlock() ([0695f9c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0695f9cd6271fe4bdeb66762b189e82af5dd1103))
+    - use #ifdef for __aarch64__ flags ([cf5df44](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cf5df44656ec2c2c3ddb9fcdbb571979f0c9e778))
+    - use #ifdef for IMAGE_BL flags ([f3c34d0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3c34d0ab4cba2a3e519cb1973a110dc25dc5ecb))
+    - use PMECR_EL1 register encoding ([d1f4fb2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d1f4fb2579cf5a940e37d6b597ef298da38743af))
+    - use the correct condition for PAuth ([2a746d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a746d20a81f2022c7da120f1c208ee42f7d9404))
+
+- **Platforms**
+
+  - **Miscellaneous**
+
+    - enable WORKAROUND_CVE_2025_10263 for affected platforms ([6543a5c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6543a5cc497f32557c45889bd74c333d165badf5))
+    - remove stale references to ENABLE_PLAT_COMPAT ([72d4699](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/72d4699a13085114b9df189853cf7923ad159638))
+
+  - **Altera**
+
+    - add JTAG ID for LTH to diff SMMU and remapper ([ffdef6c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ffdef6ca754be1518a485d955b3389737118b735))
+    - correct Agilex3 CCU bases in BL2 ([c81feed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c81feed2df1e2503e3bffb30d8ba9b72c9ebfc0f))
+    - fix CCU DMI base addresses ([744c04f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/744c04f8f30fc2bea990d4e9cffe29d190ef89bf))
+    - include private definitions in handoff code ([1d3d463](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d3d4636fae491078c635b772da9a809ae11184e))
+    - preconfigure Agilex3 NS SGIs ([ed6924a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed6924abe28483a1426aa41e0b66c2c415b9c8ed))
+    - raise Agilex3 QSPI FIP offset for larger GRD ([53f44d9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/53f44d907971ecab35d39402e4b39b0a46054d7b))
+    - remove F2S idle request after bridge disable ([ddec1c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddec1c6eaceb6351423a0b7b18b69d79d74fbb02))
+    - synchronize mailbox CIN update with doorbell ([0fa6032](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0fa603209480634f31832544d5f3b3edf32df008))
+    - update Agilex3 QSPI Data Base Address ([ea2336b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea2336bea70955f01aa6d161ebef731916876740))
+    - validate VAB payload size ([afde2bb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/afde2bbbad680c12d77122d5df44e5cbb63f8947))
+    - write Agilex72 CPU reset base unshifted ([8a08403](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a08403e5c99ea06a42c3f620484d3a2468bf048))
+
+  - **AMD**
+
+    - bound-check transfer list size fields before use ([2e29791](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e2979117fa499613790fcc896a84e7a12195fcf))
+    - guard against NULL pointer dereference in is_valid_dtb ([32c54ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/32c54ac25f8075908b8b07b51382c3a65309733e))
+    - remove fdt_open_into that corrupts TL entries ([b6400d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6400d26e5053eed80636a6c707b3b2925505c47))
+    - skip disabled reserved-memory subnodes ([61d4a1a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61d4a1ad5a09159a74fab2fb9851f98a3e9ce9b9))
+    - use #ifdef for IMAGE_BL flags ([4ea6683](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ea668399e916844e34baf3692ee26503d582f95))
+    - use standard ld.S preprocessing for armclang ([1611330](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1611330bf8946782d47326eb1db3b242c7c65de2))
+    - wrap custom package linker script includes ([3e74380](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3e7438095ff3377c07191f1379078428d95c089d))
+
+    - **Versal Gen 2**
+
+      - correct FW_HANDOFF_SIZE in MAP_REGION_FLAT ([c40a833](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c40a8333c85b8b2073542fb6bd9b087a66a4d1bf))
+      - enable A78AE errata workarounds ([ba5dad6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba5dad68ac40e2f97389e4c57740a27af291fa43))
+      - fix invalid mpidr in pwr_domain_on ([462edf1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/462edf1a7ddef52517d79632c47a2e7935c4b4b0))
+      - initialise IPI config before transfer list setup ([3c8cf16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c8cf160a776fae9db70b1a2b3da3d87273c4166))
+      - remove PM_SELF_SUSPEND support from eemi_psci_debugfs_handler ([a645306](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a645306cb37cae3905587aa527eb5595e8562fc7))
+      - resolve ep_info header conflict with tl support ([c322eb4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c322eb4bd95a0f8b0250e26cb2ada70f7b9da481))
+      - restore FPD system counter on system-suspend resume ([adb9d67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/adb9d678961d1c888777b7be5854212210269307))
+      - select correct GIC redistributor base on 2VM3654 variant ([74143e9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74143e9e50eec2bcb1bb9dba5ff3cd9db2e88d82))
+      - treat variant-42 as a statically defined platform ([8ca6340](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ca63409287566935c02a19ed8c55867a5c84b20))
+      - variant-14 build-time gicr base mismatch warning ([4f291bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4f291bd1b063e31fadd6d08544cb8a51bf6dbace))
+
+  - **AMLogic**
+
+    - use #ifdef for IMAGE_BL flags ([9c7893e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c7893e5bfed29ccaa5f2e311d45118743f0e383))
+
+  - **Arm**
+
+    - **Common**
+
+      - move ETHOSN_NPU flags to arm_common.mk ([5a10714](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a107141a302462398f24ec56b33575a253096e0))
+      - move JUNO_AARCH32_EL3_RUNTIME to arm_common.mk ([c970f8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c970f8c5276e11c06ba7c899c57d611260fba918))
+      - move PLAT_TEST_SPM to arm_common.mk ([75eec1a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75eec1a72f0e55fe35c41d2c1c06cfdba3340dae))
+      - preserve `PAR_EL1` during SDEI validation ([967ea47](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/967ea474315958e55082e44f5a8f8a8dd5bee2e2))
+      - use #ifdef for IMAGE_BL flags ([1a3165e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1a3165e872610232d4f3a2c106a20e16b5ded173))
+      - use #ifdef PLAT_RO_XLAT_TABLES ([3ca1940](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ca1940b311f84c88c3b3a795168b15a736fa3a1))
+      - validate config overlap ranges ([c281f7b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c281f7bb27f663371709c501e9f89516e8b24857))
+      - validate dynamic config load addresses ([e6d5757](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e6d575771e2db38239e2ea35d243ab169c8af469))
+      - validate last_at_pwrlvl before forwarding it ([ea9f5d1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea9f5d1232f9d72567731fb82085867e789bf9c3))
+
+    - **CSS**
+
+      - route SCMI System Power by protocol ([b3dc840](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b3dc8403321f065142113816a9054fb54de4cdee))
+
+    - **FPGA**
+
+      - skip non-accessible ITS ([068eadc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/068eadcd0b9561d23d2116b9cd38f5b1f83f7291))
+      - use generic hold pen ([af0b478](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af0b478f49e251b949cad352e87b54e067264ff6))
+
+    - **FVP**
+
+      - absorb BUILD_CPUS_WITH_NO_FVP_MODEL and ENABLE_ERRATA_ALL cores ([3a7b3fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3a7b3fc981967e0f2ff7bde602905dc256e39c65))
+      - add condition for TPM service uuid for StMm ([7704412](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7704412127590fcf2f154f2f6d176f13e721a186))
+      - correct attest token length ([14033e3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/14033e3afcf5681285804f616c36e53fdc2885f7))
+      - enable FIRME attestation with RMM ([34b421b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34b421bb39978cce4bf8729e4bfd2420b4cc13e0))
+      - include the missing Cortex-X1C CPU source ([d672671](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d672671a5699920ff127a57e07399eb99d0fa42a))
+      - make BDF mapping top inclusive ([8ac2abc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ac2abc09298698d853008ab11ea6b2d4a35327e))
+      - reject excess cpu-map cluster nodes ([4e84915](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e84915760cfdfebf5d2ca2bff57c4e26949c0ce))
+      - remove GIC crash reporting ([b628c76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b628c76e1ab87d120993724629276603ba76e44f))
+      - remove PLATFORM_TEST_EA_FFH ([0b97eea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0b97eeaa73fc2cfe8973274b335911dcfc5e3bab))
+      - unmatch BL32_BASE between IMAGE_BL1 and IMAGE_BL2 ([44ca422](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/44ca4228a45f3e087c559854364d2a79bef75e45))
+      - use #ifdef for __aarch64__ flags ([4ace644](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ace644358f9007d6901ca9bd2493d5e07e49706))
+      - use #ifdef for IMAGE_BL flags ([a179e15](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a179e15fd9a2d35daa55a30fe0853a0dba79e6d6))
+      - write RNG data to the buffer, do not return it ([9fb8c7a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9fb8c7aaabf236daf26a1b5dd3a5f3c0702096ea))
+
+    - **FVP Versatile Express**
+
+      - deprecate the fvp_ve platform ([b6fa674](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6fa67404b95214d59c334fc7e33e4fe95b1f165))
+
+    - **Juno**
+
+      - use #ifdef for __aarch64__ flags ([ff3034f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff3034fc3daf308dd26e85c918ec94953741d0b9))
+
+    - **Morello**
+
+      - use #ifdef for IMAGE_BL flags ([ea3e4d9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea3e4d99f8d4c9b63cd188fca870569b14952b2b))
+
+    - **N1SDP**
+
+      - use #ifdef for IMAGE_BL flags ([85e727b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/85e727b239eba055a05474bd4f6971fe3e01d597))
+
+    - **Neoverse-RD**
+
+      - use #ifdef for IMAGE_BL flags ([0ff82d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0ff82d8d41c6c0a01c674b92a83538169e5fdd3a))
+
+    - **TC**
+
+      - correct MHU RX interrupt line in TC5 ([225fa6e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/225fa6ede2fdffcc2ec5782e2aee97a06fce024a))
+      - fix KMI1 address/IRQ ([bfab061](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bfab061a69b12b20a4e5191930e87aa21102fbc1))
+      - rectify DSU_MPAM_ADDR for TC5 ([9ad0d5d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9ad0d5d31a2187e85885956dfd7abbb385ab1bba))
+      - replace hardcoded UART IRQ with macro ([95297f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95297f5cd48ddae66ee929cf5279d93a15e80a6b))
+      - set V2M_OFFSET for TC5 ([e60e14a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e60e14a59a3de94c6b0c9131cb4069edadd015a2))
+      - use #ifdef for IMAGE_BL flags ([28b95ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28b95aeec73b7eeca79a0e4f02d3233e5145ba6e))
+
+    - **Corstone-1000**
+
+      - align BL config mapping ([fb4cf39](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb4cf39525955115a1780b06a346edac4a2a833e))
+      - delay early GPT access ([399837f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/399837fafef58ad9af943acaab4ce0a9a79edacd))
+
+    - **Automotive RD**
+
+      - automotive_rd: fix ARM CPU CPER ([ef299bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef299bf61d7db0fab16f4221e4984a5c58148100))
+      - use #ifdef for IMAGE_BL flags ([573d2d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/573d2d38ef41de9ae212c9d4ec939957025babb2))
+
+      - **RD-Aspen**
+
+        - mark CPER affinity level valid ([b49369c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b49369c7de3272fe2ea16d474f2b9515e0d15abe))
+        - correct PSCI power domain topology ([7b219f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b219f5eb5752aa3440f7e66691585c89b4ca984))
+        - enable A720AE erratum 3456103 ([0d9f07f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d9f07fa3cdcb707daa18e44dcb6a62cf22040b0))
+
+  - **Aspeed**
+
+    - **AST2700**
+
+      - correct pll rate calculation for system counter ([1f818ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1f818ff63c230053e611e4d3e24a9ccc95b503c3))
+
+  - **Broadcom**
+
+    - deprecate Broadcom's Stingray platform ([d157b10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d157b106148e022effdae03c6c1b6617b6fe6808))
+    - use #ifdef for IMAGE_BL flags ([7533d34](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7533d34f4a1e193c45e76a10be9199d83257eb53))
+
+  - **Cadence**
+
+    - include platform SDMMC configuration ([e854d07](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e854d07963c9c632fcd1b0575b21656600d309ce))
+    - use device-specific SDMMC default clocks ([8ebc0d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ebc0d650c772351d936520a9bdf040935e4844b))
+
+  - **HiSilicon**
+
+    - **HiKey960**
+
+      - always build plat_spmd_handle_group0_interrupt() ([598a411](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/598a4113951621666d6bf3d8db870f472f729df1))
+
+  - **Intel**
+
+    - add JTAG ID for Agilex5 to diff SMMU and remapper ([319d48e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/319d48e34987d31d8de1f044ec9fc84a1a11011d))
+    - remove F2S idle request after bridge disable ([bef5828](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bef5828426f9d6776384169aaecf3cc3a147ff78))
+    - synchronize mailbox CIN update with doorbell ([9578fa2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9578fa2d18b10a992db230f3adb0d00a6491cba7))
+
+  - **Marvell**
+
+    - remove silencing of asynchronous EAs ([01c70d4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/01c70d4413519ccd1157cd1aa3e7a672930d8ec2))
+    - use #ifdef for IMAGE_BL flags ([3204341](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/320434130576e328fdc91ac8860525fc1a51af2e))
+
+  - **MediaTek**
+
+    - cirq: limiting num_of_events against possible OOB access ([4a087fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4a087faf0704c466fcc2f344099cad50ba289fdb))
+    - clamp core position calculation to PLATFORM_CORE_COUNT ([e114cda](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e114cdae2c99c3316f2f2ba216ec9a53396f5997))
+    - clear DSU PMU secure event counting enable ([c48eb6f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c48eb6fc2a472e7c787425bc3fb4f33f977aee3d))
+    - downgrade boot logs to VERBOSE to save boot time ([337a5a2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/337a5a24faab9670d3b1c14776d222a8a9ca5a11))
+    - enable missing Cortex-A78 errata for MT8188 ([c6eb3c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c6eb3c7bc02c218c9ec8eb082c3d5fd688351c9f))
+    - enable missing Cortex-A78 errata for MT8189 ([283acff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/283acff32bc660796749401d501a59461c236dfd))
+    - enable missing Cortex-A78 errata for MT8195 ([cee859a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cee859abf03870f55a6b548dffe100c37ba34d01))
+    - lpm: validate array index in mt_lp_irqremain_set ([e927476](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9274764590f49d8570ec400f7a19583ded136de))
+    - lpm: validate IRQ index during suspend ([37babca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/37babca502c732c9c66d25b166f234db85dc13fc))
+    - make GPUMPU EMI region optional ([0158da7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0158da7fcd7013fd93d207e52919d13990ef3755))
+    - reduce translation table limits to save boot time ([4324fc8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4324fc8d53d004f8d1a45c36950add269d97cf23))
+    - return -1 on invalid MPIDR in core position helper ([3ee6277](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ee627787e56188955f44a54903172296a5f6079))
+    - return EMIMPU_READ value directly ([d63c72d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d63c72dd283037c770c311cf3d8745767ec09235))
+    - use #ifdef for IMAGE_BL flags ([2bb5689](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2bb56899084f44c929477bbd4fd750059ca829cb))
+    - validate aff_lvl in validate_power_state ([49a8c0c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/49a8c0c0f1c271c3fbd53d9e3a1172de42e88891))
+    - validate dev_id in mtk_cpc_prof_dev_name ([feba8e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/feba8e73942ad8fbf03f628ac93fb821db85d1b3))
+
+    - **MT8183**
+
+      - save GICR context per core ([1943dc9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1943dc961bf41d61ac35ec163f63270ff3b518d1))
+      - support saving/restoring GICR registers ([9b66c5e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b66c5eba558ebfeae902e800d54f12cf4809620))
+
+    - **MT8189**
+
+      - enable EMI MPU protection ([ceede41](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ceede41ff575fb183a320120d926bf22c2a8c4e0))
+      - fix label followed by declaration error in mt_spm.c ([87cb2c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/87cb2c0d13f7726cd6189df6588ba29444026a2f))
+
+    - **MT8196**
+
+      - add initialization guard for apusys_devapc_rcx_init ([2c9c9df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c9c9dfc3a8876b798ca2f8b1f86b9515992baa0))
+      - calculate VCORE OPP setpoints from const default array ([e19d4f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e19d4f91933f72dc83ce14ea3cd4f5b03f3abc64))
+      - check VCORE DVFS initialization state in get_vcore_uv ([6c1e5e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c1e5e6a431138e46effdb5a07127e2f17a4b475))
+      - correct inverted v_min and v_max macros ([f8c751b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f8c751b4e302a878e76aedabe0e1a9c38ae687ac))
+      - enable SVE and FP context management ([a3130d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a3130d6e004acefa2e470db43cfa5147afff390a))
+      - ignore NORMAL_OP_CFG bit in low-power macros ([a732b42](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a732b42d91009f678f53ffa1b6c08cc6f8e93bdd))
+      - secure APU DEVAPC configuration for ARE1 ([ce48a76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce48a765555f7dfd38abb1aaa6d2397501e81d44))
+      - validate MMUP L2TCM parameters ([06ce388](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/06ce3884af1656746b6d47a6e4b25dffa6f0fcfe))
+
+  - **NXP**
+
+    - move PLAT_FUSE_FIP_* to plat_default_def ([b919024](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b919024a966dcfb0a6693444a2382e1453d90b06))
+    - prefix CPUECTLR_EL1 definitions ([da33bd7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da33bd7d7339a99d14ffd6adc3c2d08e65fc99cb))
+
+    - **i.MX**
+
+      - use #ifdef for IMAGE_BL flags ([902e459](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/902e459f7dd71421c5bd3e05155c3fe1783b3bd1))
+
+      - **i.MX 8M**
+
+        - allow NULL event buffer in HAB REPORT_EVENT ([2627217](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/262721749498d09a10ccb9a55b0e93dbf4cf757e))
+        - validate NS pointer arguments in HAB report handlers ([a06d0c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a06d0c222e6b4f78f6b2798372959f9079c76f5c))
+
+      - **i.MX 9**
+
+        - add dsb after ELE MU response in ele_get_soc_info ([4a03219](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4a03219c5064c3ba1322cb935ce99533dac7a06c))
+        - correct the netc WoL support ([285bec3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/285bec3c6d31cb75fb34b7d1d53fef24bc1877bc))
+        - fix imx94/95 boot hang ([5e09700](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e09700370c96fce913ebfa26b9236c07aa88f89))
+        - fix the recursion in included headers ([36c5773](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/36c5773d55a50d9a67f35a69b6f20db7fbe70e6a))
+        - use platform specific gic save & restore ([094045d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/094045d3ce12f1dfdf94114bca5e4439cf1f52aa))
+
+        - **i.MX93**
+
+          - add interrupt groups configuration ([d57d6b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d57d6b5a85056908ddc4a21472e85b7a3bf9d6fb))
+          - correct the trdc_mgr_blks info ([7902997](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7902997b29b1ba8c33fc5168fa658a3469b635ce))
+
+        - **i.MX94**
+
+          - update the lpuart irq mask ([a7fff62](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7fff622e8145b19a2f1e8efb5199f2d3f98edbd))
+
+        - **i.MX95**
+
+          - mask SoC part num bits in ele_get_soc_info ([662397f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/662397fb8e0f22548527ab48a0d59e3d553f437c))
+
+    - **Layerscape**
+
+      - **LX2**
+
+        - **LX216**
+
+          - **LX2160**
+
+            - build cert_create with the lx2162aqds DDR certificates ([f82a4ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f82a4ec94127e2ba2908021489383a9921166576))
+            - build fip and fip_ddr safely with -jN ([8529ba6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8529ba6544e718b6b2407d3c91f3a5f2f6280505))
+            - share the DDR cert_create helper ([92b6906](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92b69068f0cc247c6a40badd77b4fc66aa982d4b))
+
+            - **Nodebox v3**
+
+              - semihost NOR write: be at 50 MHz with flash bootstrap ([6f5f6a2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f5f6a2ba94b179f22ac6812b3c70f04d98eb01e))
+
+    - **S32G274A**
+
+      - **S32G274ARDB**
+
+        - enter BL33 at EL2 when present ([e22489f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e22489f3ff3a52a0dc17b721a136c96aa406f310))
+
+  - **QEMU**
+
+    - add TB_FW_CONFIG_SIZE and TOS_FW_CONFIG_SIZE defines ([d698ebe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d698ebe25574ebc2bb9bfda57bdeb70c126b2257))
+    - allow CTX_INCLUDE_AARCH32_REGS=1 ([6509a8b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6509a8b4080408060add42ac9a325646c320f6ea))
+    - make BDF mapping top inclusive ([9592c04](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9592c049fb73707d603bc2f64ec9e55f190af855))
+    - re-park secondary cores in BL31 hold pen to avoid flash conflict ([5915dc5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5915dc504c95c32426db5ca42ad30384fe67a650))
+
+    - **SBSA**
+
+      - align hold pen implementation with qemu-virt ([5c33faf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c33fafcddc09543dbfff97cac991847e8e4fda9))
+      - use #ifdef for IMAGE_BL flags ([e045b38](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e045b38e7abea266ef55a114df7b37f0aea3989a))
+
+  - **QTI**
+
+    - correct power driver init sequence ([c5450ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c5450ae975e489af353c956c60c48ffa23473bae))
+    - disallow secure IO accesses from secure world callers ([c035277](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c03527766ce2d9dfc5205b4ba8dfdf5a3dacc7d2))
+    - don't fail to write dload mode register ([5620e8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5620e8fb8be66638d2eac157e5ecf99d62ea1be3))
+    - drop the gold cluster settle delay ([8ddebe4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ddebe410b090a9324bb997db2a0416009fb2d73))
+    - fail CPU_ON when the gold domain does not come up ([4607b44](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4607b44908c1a0929850cb3f2ba78027915921c7))
+    - gate UART on coreboot_has_serial ([8e12989](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e1298903af7223190d95d9f6dfeaea1c1d6b41b))
+    - only advertise SYSTEM_SUSPEND with a system-level state ([8612e16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8612e161513519334d33dab194e54a6003b6b248))
+    - program only the Kodiak GPU SMMU registers that need it ([156598e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/156598ebe316669322a2236f641f3246dc2f0507))
+    - program the GPU SMMU aperture at boot ([96ae3a1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96ae3a1d6a505489954781abcbbe950d9222092c))
+    - read the xPU syndrome registers at their offsets ([8403a27](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8403a272d2dd2cef3f0aa7d42c6f52fa6446733b))
+    - stop the boot when CPUCP cannot be started ([f749829](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f749829f46bd3ef45e8ab28814d83ee4d0ba6ed4))
+    - take the SPMI arbiter base from the SoC definitions ([428754f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/428754fe1bd6338cc6d95787d7456a165b790df0))
+    - use #ifdef for IMAGE_BL flags ([ee5d942](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee5d942a3af6e17c27ac649601dceffe7be371f9))
+    - use 64-bit watchdog CPU state bitmaps ([70c8ec0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70c8ec0881f6ab937be95531093b8acd84f75b44))
+    - use a PMIC hard reset for SYSTEM_RESET ([aca9958](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aca9958d9eeaf82326bd479c49c4c0791e09a56d))
+    - write the GPU SMMU registers in the boot clock window ([4c867bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4c867bc7608f4f1226a4968d1eb1bf462e3d22f3))
+
+    - **Kodiak**
+
+      - define PIMEM region boundaries ([e7b9aab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e7b9aab2e555afe1b9b526b6cad25e63867bb009))
+
+    - **Lemans**
+
+      - define PIMEM region boundaries ([512cf71](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/512cf71a345c4ceaec62fd1750956f87dd9b3166))
+      - drop the GPU_CX_MISC SPARE writes ([25590d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25590d20f1fa9d5c934805e8d6a759b246eab0d0))
+      - skip the clock programming of disabled parts ([547f92a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/547f92a730e4605ed4973fcd27b0e3c548e058bb))
+
+    - **Lemans EVK**
+
+      - fix build with QTISECLIB ([b7f239e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b7f239e0931483487934d954bc2ffc2860e1e0e2))
+      - fix builds with QTISECLIB support ([14be0eb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/14be0eb6fb60a95ec0c569f0304cfae3796992cd))
+
+    - **Arduino VENTUNO Q**
+
+      - add missing qti_interrupt_svc_el3.c ([1d46f72](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d46f72cc09edf20a544c840b41d69bc7cb9c44e))
+
+    - **Agatti**
+
+      - allow TCSR_APSS_SPARE_REG1 in release builds ([839e016](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/839e016ebc9cf17f6a22f92007b6bc08d6b097f9))
+
+  - **Raspberry Pi**
+
+    - re-enter the holding pen in software on CPU_OFF ([e290b85](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e290b85b6ffd9af10b1e0df606cb2516109384aa))
+
+    - **Raspberry Pi 3**
+
+      - add BL32 measured boot metadata ([99878e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/99878e14a93375ddcd3fcc91d6c9c17c0843d15b))
+      - require FF-A v1.2 for OP-TEE SPMC ([caf51e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/caf51e439f8dd2fd4d2a78212f0295ce435233d1))
+
+    - **Raspberry Pi 4**
+
+      - use CC instead of AS ([dfe5498](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dfe5498c87f2dd4a33f5cd7564e14c0c33752ca2))
+
+  - **Renesas**
+
+    - use #ifdef for IMAGE_BL flags ([b1e9fc6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1e9fc6b0a64a8ffb84ab0e85256ad0b402d869d))
+
+    - **R-Car**
+
+      - **R-Car 3**
+
+        - clean up platform.mk assignments ([8195606](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/81956065bb2563876ae796a03e4f4e64f7beb5ca))
+        - keep RWDT enabled only if A/B loader active ([ed55d67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed55d677bfbebbf059624d7dd77119f3de014311))
+        - switch RAA271003 safe default ([1a4de24](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1a4de248b257ced5b5c109533eac2fd2c33dbf57))
+
+      - **R-Car 4**
+
+        - clean up platform.mk assignments ([a21e2ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a21e2ee79533418b91752c26fb8bbe0f1f5e6efa))
+
+  - **Rockchip**
+
+    - rk3588: Protect DDR aliases from normal world access ([ffb5fa5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ffb5fa55dc8e2d3d5923cf94d6beef6f40561d9c))
+    - use #ifdef for IMAGE_BL flags ([b805ef5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b805ef53ebe99ecc1c0991cc7e53bb4659450f7d))
+
+    - **RK3328**
+
+      - pmu: handle self-comparison clang error ([6c718ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c718ed026f7693fa155b38bf1b9a5c46ef42405))
+
+    - **RK3568**
+
+      - fix GPU domain enable errors ([a934036](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a934036098b80b12934ee01fef142ab5673dc3d7))
+      - implement CPU core suspend/resume power domain hooks ([c5de281](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c5de2815928eb595f4876c64350d545b80486c6c))
+
+    - **RK3576**
+
+      - drop redundant GICV2_G0_FOR_EL3 override ([2a313ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a313ed22d237a2eb0de0cdf2480968667c510cb))
+      - scmi: remove superfluous second const qualifier ([94f55b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/94f55b1925e9693f3de23deb12ef0f812879143f))
+
+    - **RK3588**
+
+      - pmu: fix an indentation error ([a39df69](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a39df69705508cf9915cd0d7dcbd2e4e4f65ed1a))
+
+    - **RV1126B**
+
+      - use #if defined for IMAGE_BL flags ([85a9fe0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/85a9fe07868badcad7a411e48ddeda20621ca714))
+
+  - **Socionext**
+
+    - use #ifdef PLAT_RO_XLAT_TABLES ([8fcc6de](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8fcc6def437e1270176bd2992a95c0e6955e02ff))
+
+  - **ST**
+
+    - bound check image ID in plat_get_image_source ([e77738e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e77738e5113e486431b60f052333f5d5e4b97c15))
+    - cast clk_get_rate return when setting console ([9f24a02](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f24a02f57c6deff9f7299c941e31f8374f784f0))
+    - cast the read_cntfrq_el0() return to unsigned int ([566e896](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/566e896ff33244c3cecb00d1de598f470cb9376e))
+    - do not assign a default value for node in stm32_get_bootinfo_cell ([e97507f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e97507f5772d3c15d6973e8bba8b99f142bf41bb))
+    - do not report a missing board-id OTP node ([2178a5d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2178a5dd426510222b8ca87b31d097b0496fb13c))
+    - erase MbedTLS heap before BL2 exit ([9c19cd3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c19cd3dd2a4662d27929a0c5fa5f5ac854d86a4))
+    - make STM32MP1X/STM32MP2X boolean flags ([7f6f0ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f6f0cacb47c2f174fafec85df0f39d2dd60e21c))
+    - prevent try_cnt from being decremented below 1 ([7fa6258](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fa62589fbf18de51124b2e9bb530bc7d0281321))
+    - remove useless variable initialization ([c9a2a41](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9a2a41eec68f528e64d82864e6cf129939ffca1))
+    - skip HW_CONFIG when absent from FW_CONFIG ([9228953](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92289530f19fa615345d5f6929676307808ff54a))
+    - staticize verify_signature ([981664b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/981664bcfa7de642c94870774fb394eb08706829))
+    - stop NAND backup walk past partition end ([24c877c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/24c877cb8c7fd69091bfd03c19e68e4f759f36e0))
+
+    - **STM32MP1**
+
+      - disable STM32MP_DDR_FIP_IO_STORAGE ([f1bf03c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f1bf03cb9c53c2daa1c0e78e6ec96d3fc5620122))
+      - force soft float ABI and disable NEON ([e8ec2f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e8ec2f962c424ad251748cc77bdc0e50f1945184))
+      - increase STM32MP_BL2_SIZE ([d37dc6c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d37dc6c5934abb9e5c721b7055d7f95ab19476c1))
+      - manage all flags for PKA algos ([0a1039e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0a1039ed324018164166360b05da6274fbe4e0a6))
+      - use unsigned defines for firewall regions ([7fbb757](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fbb757391704591ec6abe959be9f3911e3552e7))
+
+    - **STM32MP2**
+
+      - flush data cache at the end of BL2 ([0ff523a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0ff523ae7bcebc674907b521b7ce57829f3a58e9))
+      - force STM32MP_STPMIC1L disabling ([0df5417](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0df5417d2ce556a654edd68ddae3715d000a10fc))
+      - set FWU boot index before BL2 DT is overwritten ([2682259](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/26822594749cffe695bd26221d83b23021e22d3d))
+
+  - **Texas Instruments**
+
+    - clk: keep clocks ungated on SCMI clock_config_set ([ded3828](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ded38285bb0611099e80db40130c44dedfad0b2a))
+    - correct bypass logic in 16FFT PLL driver ([49c6b8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/49c6b8f476d813cc57579c71225c91cc7b09ac55))
+    - normalize copyright header format across TI files ([bd17b8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd17b8e45cc067d91ef3ba439a05875c02769cc1))
+    - print message_sequence in error logging ([3cdec2d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3cdec2d200b74622c1640feba8e336800b3ea1e6))
+    - psc: skip invalid clock dependencies in power domain operations ([22031ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/22031ef9542e950598614dae867b9a57d6ddc92e))
+    - use #ifdef for IMAGE_BL flags ([14a4458](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/14a445843e041f0aadb22affa7d233ea4dd1ffe3))
+    - use low priority thread in secure proxy ([29681cd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/29681cdf948e9e5e047cc9c85d18cd98dad24104))
+
+    - **K3 Low Power Devices**
+
+      - enable LTO build flags for bl1 builds ([de1724b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/de1724b87a3e591508b9806d329a2dd46b8a27b5))
+      - set K3_SEC_PROXY_LITE to 0 ([4aaa10e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4aaa10e87e02b4252a6a822a161f4702cd2632d6))
+      - use size_t for fwls index ([84fe0d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/84fe0d84e054e34c6f0e7a512abc552c6a20652c))
+
+  - **Xilinx**
+
+    - add IPI poll to system_off functions ([7395f52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7395f52db754c5f8ce961f2ec206a232f274ed99))
+    - align XBL handoff access ([befc443](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/befc443ffd5823a641b7099a6b70911645590e02))
+    - allow secure access to IPI channels ([4483480](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/448348068e4fe26ca185ea74ca6ab1be735fc76b))
+    - correct SOC ID for versal family ([eb83282](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb83282467720ad57e0128e411c1d02a64af837f))
+    - correct XBL handoff buffer size ([6f55287](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f55287e90664d77f20368c5b73947fce3130be7))
+    - drop redundant wfi from PSCI files ([0117f51](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0117f515b687a47db28bdf9acf8e93ce8f82c5da))
+    - enforce volatile call status vars ([360c9a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/360c9a473d4c6c1b4bd8f9028a48f242f0ecbcbf))
+    - harden partition validation in xbl_handover ([c0ed96d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c0ed96dc53dd15000e0aee764f5c28bf555151a2))
+    - pass security_flag to eemi_psci_debugfs_handler ([fc0124c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fc0124c3c46328a4c2a7e8844bf28a41c95d43ab))
+    - prevent redundant call optimization ([0b46007](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0b46007d74dc41ace141f3aa5b0f454117fd6ce2))
+    - propagate PLM PDI load error in pm_load_pdi ([cd4d33e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd4d33e33c8cf5348fcfcf036a2932af78bff4ea))
+    - reject oversized count in pm_ipi_buff_read_callb ([cf2ee09](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cf2ee09b01be8dfcc62c4c08be9cb952dac10744))
+    - remove PM_SELF_SUSPEND support from eemi_psci_debugfs_handler ([41d292f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/41d292f76a086170094b10e7cd309d19999976f3))
+    - resolve MISRA 15.5 violation ([d4ca110](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4ca11012bf51f34dbc2057db80e27e5cb707504))
+    - skip el3 in zynqmp handover ([5b6b6bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b6b6bf092b681398a79e702e2ddeebe51271bd5))
+    - validate UART baud rate from DTB ([c4bc885](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c4bc885c4285a20205aeb29b57ac7685a673cd51))
+
+    - **Versal**
+
+      - drop MT bit insertion in mpidr hash ([e1d04ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e1d04ed0f331e050f153e38c7ec5ffd744cefcd3))
+      - use #ifdef for IMAGE_BL flags ([ee90225](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee90225da9b361617ee80295838cc77f012e65f3))
+
+    - **Versal NET**
+
+      - enable A78AE errata workarounds ([059ec54](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/059ec545b31c6efd149f6af9c0a6c0440633672a))
+
+    - **ZynqMP**
+
+      - avoid buffer overflow in idcode name ([39e90c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/39e90c53c9698dbd0f521f9bf8688e4980b67b3f))
+      - correct SOC ID version and revision ([8f218dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f218dd07a375d49c6187c0b1be6bee4673187f6))
+      - fix enum pointer write in pm_pll_get_mode() ([d07bf27](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d07bf271545c61b98ab1fd1c5f4ff543faa986a6))
+      - remove dead api_id check ([08cb0a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08cb0a59a9cb9fbb9798e26484096dfe176a37ce))
+      - replace magic number 64 with IOCTL_MAX_ID ([019af1a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/019af1a9f16a008eb4959d22b3f7f34b2f582da9))
+
+- **Bootloader Images**
+
+  - **Miscellaneous**
+
+    - use #ifdef for __aarch64__ flags ([d313bf7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d313bf716639fb91e613840ce7d15c7ccadf4557))
+    - use #ifdef PLAT_RO_XLAT_TABLES ([c047a9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c047a9fb5b22c13cf571c8fb544b57855ffe49ec))
+
+  - **BL1**
+
+    - separate BL2 and BL2U hash buffers ([eba1d60](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eba1d60a8edc9c1ab9f2be48ee578c296590b581))
+    - use #ifdef for some BL1U/BL2U flags ([a9f882d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9f882d2f496bd10aa9eef6df7bd2b28afd092cc))
+
+  - **BL32**
+
+    - **TSP**
+
+      - unify tsp_setup() and tsp_main() ([98accbd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98accbdc2c9ad1a8b48d54b5f8f3e2c0ce90f250))
+      - use VERBOSE instead of INFO ([1c525bb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c525bbe1c5e8477bc78d3b3be812d94074cb5bc))
+
+- **Services**
+
+  - **Miscellaneous**
+
+    - fix PCI segment queries outputs ([1759248](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1759248e3317cea271e7e6a2c8ea4b398a737d98))
+    - use #ifdef for __aarch64__ flags ([ffc90ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ffc90ff193a0c32af16619a415c89b88edb7a8eb))
+
+  - **RME**
+
+    - **RMMD**
+
+      - deprecate RMM EL3 interface for IDE ([442e707](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/442e7077299e162d1ff0947e6e5971f3ab398b9e))
+      - fix token challenge validation ([8fb99a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8fb99a9477ca9d4f784e47ca7693689ac8451835))
+
+  - **SPM**
+
+    - **EL3 SPMC**
+
+      - add mem region validation for RX/TX MAP ([92283c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92283c3158f757dd4b683ba2c28721c9bbcf4eff))
+      - harden composite MRD validation ([78c260b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78c260b3b275b3253e6450015552146097095821))
+      - lock FF-A version after first non-version call ([8fb8551](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8fb85514cd56228eed06434590349f3c4765ff4f))
+      - reject SPs with non compatible version in manifest ([9105ae4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9105ae4ececebbc174c95d8fa1aa64f9139fe1c0))
+      - snapshot retrieve request before validation ([04b47dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/04b47dd9417c1c675aa2e54bcec90a53504e56cb))
+      - validate compatibility of FFA_VERSION requests ([3cc96af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3cc96af8db0d59a03f6edb570d20ba4228b6ec5b))
+      - validate full EMAD range in retrieve requests ([fc42445](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fc424456749407b8abc26e3f5a33b09c3b411067))
+      - validate SPMC manifest UUID bounds ([61ba697](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61ba697a443660530ec54307961d506d54265e71))
+      - validate v1.0 descriptor fragment offset ([a0bb440](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a0bb4403d5dd73a37d6e0ed5c990c59ddb8e64be))
+
+    - **SPMD**
+
+      - allow TL manifest processing with RESET_TO_BL31 ([d4c5f9b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4c5f9b6bb651e82fb4b37cbaf2f29cd9a3d0a71))
+      - limit notification2 version check ([eb863c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb863c75b10e2e72ec427c2c6c4460959956d958))
+      - serialise concurrent accesses to FF-A version globals ([2e975ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e975efc4dcf329ee8cc11c4110baba0cd6b6154))
+
+  - **DRTM**
+
+    - coalesce memory region descriptors ([348ba1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/348ba1ee540c944b36a9c9757830aae7bdf9d499))
+    - describe protected memory as normal ([4575960](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4575960b04393ba1879ab333d1cac624caf4cf98))
+
+  - **FIRME**
+
+    - bump advertised MECID version ([5544210](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/55442106e08ce249ee3521693aa9c4596d32511e))
+    - enable FIRME_IDE_KEYSET_POLL ABI in IDE feature register ([4f04ee3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4f04ee3442031a2605b50e8e6c77d935de77a89c))
+    - fix attestation unmap error handling ([cda4173](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cda41731edf47a1dafa3ddd95ac0c0395f6e1e05))
+    - refine handling of the COMMON_MECID_WIDTH ([3afb28e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3afb28ed07ea9279181d066d1d517e1c96ce9cc7))
+    - scope GPI_SET case body ([c37a122](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c37a1229314a71d4de2ebae543fa566870c99e84))
+
+  - **ERRATA ABI**
+
+    - also reply to SMC64 calls ([31f0440](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/31f0440a1ea03e62c00df4910425076a9bcb178d))
+    - update management of REPORT_ERRATA ([43a605d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/43a605dc8d0f8e0524a92c9153a968f4da5e020a))
+    - use #ifdef for IMAGE_BL flags ([1c16a9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c16a9fb11efa420cb68b2abeb4c39a242328cff))
+
+  - **Secure Payload Dispatcher**
+
+    - **OP-TEE**
+
+      - allow NS preemption for yielding calls ([d865e59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d865e59a3c2ecb82ec0df073704408a16f11bbb1))
+      - always evaluate OPTEE_ALLOW_SMC_LOAD and CROS_WIDEVINE_SMC ([b7cd69c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b7cd69c33b2b06e2295644794ff05823ad33b4ed))
+      - cache image size from non-secure shared memory ([19437ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/19437ec98164aee3f81db27bc4894822d34a958f))
+      - correct operand order in dynamic map size calculation ([b062d78](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b062d78c220d710b3f985afde98b7300ee49fec0))
+      - lazy init per-CPU secure context in S-EL1 interrupt handler ([0c00ae7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0c00ae7815f82d3d45451d6338d42008410528d7))
+      - unconditionally clear and validate C runtime state ([4b46367](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4b4636774574635ccaf82b2aa540e451b8374a26))
+      - use spinlock to protect opteed_allow_load ([dc958ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dc958ba61d00444408f02c8e0447997df222f7c0))
+      - validate source buffer dimensions during SMC load ([b6f17fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6f17fda76538c8000bff8fa75dc663efdb6b0b1))
+
+- **Libraries**
+
+  - **CPU Support**
+
+    - add C1-Nano errata 3806270 and 4394104 ([fa0db7c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa0db7cc3d5c399800a7528190f4abe677c00f64))
+    - add Cortex-X4 errata workarounds ([c46984c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c46984c2045efbb1f13ef276a527e0c9be4107dd))
+    - add errata metadata for AEM Generic CPU ([e22d128](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e22d1282de903d59568b462ac5cb7c0ad4ea1f3c))
+    - add errata metadata for Caddo ([fca3ea2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fca3ea2ee4419452358095cd85e1242a7fe14355))
+    - add errata metadata for Denver ([4a5156d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4a5156dee9eaf13355296136ae621a0437988c37))
+    - add errata metadata for Dionysus ([8107e9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8107e9ef1ba617372ae07d1089b009440550565c))
+    - add errata metadata for Fujitsu A64FX ([e2ed7de](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2ed7de9e4da401a30411f94cb8d3f8d1a2fddf7))
+    - add errata metadata for Generic CPU ([88abe61](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88abe61fd8367c7d30f871e391ef217ad28e8781))
+    - add errata metadata for LSC25 E Core ([42da6fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/42da6fd1397b5798e35af5b6719ec8cb83407881))
+    - add errata metadata for LSC25 P Core ([96fa491](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96fa4910e69cf5a167b97f53da1f2e37971c47e9))
+    - add errata metadata for qemu_max ([307580c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/307580c37eb4db28360753600c56da6b0520ae53))
+    - add errata metadata for Rainier ([a25f3e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a25f3e0ee2fd932f953575d136242c069c760d38))
+    - add errata metadata for Rosillo ([c5ed771](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c5ed7712ca36d63950e53b78cdb5950bfb6aa38c))
+    - add errata metadata for Venom ([1d9cf56](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d9cf568b232f9690657a6aa9a62df35cb9accaa))
+    - add errata metadata for Venom AE ([47fb697](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/47fb697c4ed314bbdd9deb331fafb31879060e35))
+    - add errata metadata for Veymont ([f724851](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f724851fadfc36c1b9a6e0684e52740a816ee01e))
+    - add errata workarounds for Neoverse V1 ([04d341e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/04d341e24ed8032439d6c765db6ff040e90d23ae))
+    - add erratum 4011463 for Cortex-X4 ([93db037](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93db037584a2c142b397b9c1cacd86a2f4682479))
+    - add erratum 4015814 for C1-Premium ([27718c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27718c72c3323646671735a783fbddeb5e7ff2eb))
+    - add erratum 4015817 for Cortex-X925 ([2484281](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/24842816d71ca824d4e7637ce92f374609f230d0))
+    - add erratum 4060225 for Neoverse-V3 ([f6297e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6297e625c65fa226e8c29c5b99ada2a14dc28a4))
+    - add erratum 4060225 for Neoverse-V3AE ([d7616d5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7616d5576bd6e4e845078ff85d48928887048f7))
+    - add Neoverse N2 errata workarounds ([19a5028](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/19a5028208adc0b467cafde0f57758538041e49d))
+    - add Neoverse N3 errata workarounds ([5c2cff0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c2cff06eb03133336a61e68a78c23297d3a4cb0))
+    - add Neoverse V3AE errata workarounds ([524e2c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/524e2c42e9f2c19de05ce7668c1e97f1e9526236))
+    - add workaround for C1-Nano erratum 4497400 ([2205c04](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2205c0454953e4546cee9afa1d8d9ecc338b7a0e))
+    - add workaround for Cortex-A510 erratum 4568615 ([1f8c292](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1f8c2928c9a5b2323fc39b59439fce2339ff88e8))
+    - add workaround for Cortex-A520 erratum 4491980 ([60d4dc9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/60d4dc919b889b70aabc8f3ba203e9eaf2f36f11))
+    - add workarounds C1-Premium errata ([4746311](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4746311e6954408edd3a8e54b14b1811d13433ba))
+    - add workarounds for C1-Pro errata 3679375 and 3806276 ([8e5ce7a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e5ce7aa0a255eff8f9416499569c466f85591ee))
+    - add workarounds for C1-Ultra errata ([bec952c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bec952ce832f4510c3a5e807e942bf4b617ba8bd))
+    - apply workaround for CVE-2025-10263 to N1 ([8d8c18c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8d8c18cd54c787d0d733f807d280453964efd60b))
+    - check __clang_major__ is defined ([1266b44](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1266b4492d33780d5cf075b5cf028fc238022da8))
+    - convert IMP DEF trap handling to C ([c65d2ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c65d2ee9ba47cbe0663e4a74b693bc58ebfce618))
+    - correct Cortex-X1C erratum 1951501 identifiers ([ddab8f8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddab8f854f2c8b6d7856b41d9902698717c8f5be))
+    - correct definition for CPUECTLR_EL1 on LSC25 E Core ([f907a23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f907a23122b0affbc1621022df4676369863594c))
+    - fix workaround for Neoverse V2 erratum 3099206 ([371f518](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/371f5189a04beb61ad4a2139fdf6c5d16f2b1560))
+    - put erratum 2726228 for Cortex-X4 in order ([6b8a0d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6b8a0d76be9caacf4ad8bfde770261a9899c1115))
+    - re-introduce errata ordering checks ([7ea60ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7ea60efa84e14df0816f8c4e5acb9a4040af3046))
+    - remove C1-NANO implementation-specific register 'IMP' prefixes ([898d65c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/898d65c53badcf4b38d680139daf7b739c29e1d0))
+    - remove C1-PREMIUM implementation-specific register 'IMP' prefixes ([581ea2f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/581ea2f257f0487733d0a269030e16ee03098ad8))
+    - remove C1-PRO implementation-specific register 'IMP' prefixes ([4e71f84](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e71f849f4ee456211e8c85b50ede9b61f1bb405))
+    - remove C1-ULTRA implementation-specific register 'IMP' prefixes ([f6002d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6002d2e9f7749c73c93331b0d21e8bbf814cbf0))
+    - remove cpu crash reporting ([90dfb7e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/90dfb7e8e2b6c0566cf46808df66f98742a022ca))
+    - remove duplicate comments from lib/cpus/cpu-ops.mk ([4f53045](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4f53045e6a15cd76faf60b71fa0f38daa6408950))
+    - remove non Arm interconnect errata flags ([9f926bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f926bc15184149de1e8662435023f7b2efc6d6d))
+    - repair broken SDEN links ([b3a1716](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b3a17161c02fdc6350c7634721875f08454edc26))
+    - update MinRevision for Cortex-A725 ([3df3a72](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3df3a720cccbec90eea7d9c20c7cf6457f34ad5a))
+    - use #ifdef for __aarch64__ flags ([6bd2c7a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6bd2c7a951355be4c42aaef897a4a55c934b23bc))
+    - use #ifdef for IMAGE_BL flags ([76d5416](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76d5416966ef366b4c752886c952dbed229f2a6f))
+    - use standard checker for FEAT_MTE2 on Cortex A715 ([d36eb71](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d36eb717d9d6aaaee7cb974ac50b5fd9b727299d))
+    - workaround for C1-Pro erratum 3773617 ([85e9f6d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/85e9f6dc95ff6fd719d9bc1c412b64404d2a8d43))
+    - workaround for CVE-2025-10263 ([08fab0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08fab0f083db753682a12dae3c00eedb20f02620))
+    - workaround for Neoverse V2 erratum 2394277 ([7c8405e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c8405ebb4abdc1d8e08b9b992be05e8d3499524))
+
+  - **EL3 Runtime**
+
+    - add some missing prototypes ([04af9c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/04af9c91b343f0e4ff747b1aac6af1095a3c8a9c))
+    - add the target EL check for PSTATE.EXLOCK ([30cff0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/30cff0b4f99eae4df53fa9b2e6bd90528b94d7da))
+    - correctly detect a trap of a sysreg read ([ddab8b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddab8b144490b36cb7f926b78d7a8caa4efc7123))
+    - harden against sysreg accesses targeting XZR ([5e1c66b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e1c66b62be02f00ac0f7bfe89801a365bec8747))
+    - improve PLAT_PCPU_DATA_SIZE check ([2f2b7a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f2b7a6963ba63adddd7cb30c164f446117a04ce))
+    - use #if defined for IMAGE_BL flags ([139cd13](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/139cd13b06a4e01e7b4c88ae434bfe813784ac20))
+    - use #ifdef for __aarch64__ flags ([2538940](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25389406a2b3b7ee524c8dabdb4a658a97f59443))
+    - use #ifdef for IMAGE_BL flags ([463b9be](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/463b9be45f768b75b487ce7b4d06394959274e5c))
+
+  - **PSCI**
+
+    - allow OS-initiated mode while other cores are off ([0307c30](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0307c3044d5d047c99de676b90ecd4aa7e4c281d))
+    - mark state_info as nonnull ([f2ba57f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f2ba57fa8424a1e6d2cd94adb45002d1c4fdeb34))
+    - serialize cpu_on entry publication ([852bcd7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/852bcd771ee818014437156aad688af7e9fb9f1e))
+    - validate last_at_pwrlvl bounds before use ([9dab559](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9dab559505c41a6ae7bbfc0fbf8b11fcd1d59fe7))
+
+  - **Granule Protection Tables**
+
+    - allow partial progress for range transitions ([2e865a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e865a4876c0d5feec4818525f7dfed69738cf41))
+
+  - **SMCCC**
+
+    - also report 64-bit FID for ARCH_SOC_ID ([1c54981](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c5498126c159bd4141d426a99960dd8149e5356))
+    - always report SCR_EL3.TERR for FEATURE_AVAILABILITY ([7c784db](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c784db624582be70b08f080d8c7af36ad31f209))
+    - initialize ret for SMC_PCI_READ ([05087af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/05087afeda3d1273d494f20353cfa0f3398c61d4))
+    - report SCR_EL3.FIEN for FEATURE_AVAILABILITY ([f6d627e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6d627e334c1c913b477c4071ea44515cd310967))
+
+  - **Translation Tables**
+
+    - allow locking dynamic mapping updates ([77ad9d1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/77ad9d134ec0799f1672618575a9729f07c80b42))
+    - check definition of PLAT_XLAT_TABLES_DYNAMIC flag ([172467a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/172467a75e8b259e8493b51291cc92fd2c93e0dc))
+    - use #ifdef PLAT_RO_XLAT_TABLES ([115be24](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/115be2435d572b9e266a01fad669bdf8e15ab589))
+
+  - **C Standard Library**
+
+    - define __BSD_VISIBLE to 0 ([a6d10d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6d10d2c521fb0614869866f2f6782fb5c3bb5a0))
+    - fix memrchr pointer underflow ([3f732da](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f732dad512ae4d783ebf20b95437b02bb334f1f))
+    - fix undefined behaviour in memmove ([6ccc10c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6ccc10c1599317dba517591909a26456c70e1593))
+
+  - **PSA**
+
+    - increase heap for PSA RSA-4096 ([f28462f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f28462f261de27f20255410122d14c8d87222405))
+
+- **Drivers**
+
+  - **Authentication**
+
+    - use #ifdef for IMAGE_BL flags ([6ec4bd2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6ec4bd2663d0b22142de754b7b5acfa822a94a53))
+
+    - **mbedTLS**
+
+      - key PSA cache by algorithm ([316cab8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/316cab8e748e0548d6a5b8bdb3f17463f128d9af))
+
+  - **Delay Timer**
+
+    - count timeouts in the configured frequency ([c3e6666](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c3e6666ee1a001b1a96cfd96c53290ca2843ce9e))
+
+  - **FWU**
+
+    - add newline characters in warning messages ([2043715](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2043715616f8cf1973a0d1a32cba8acba0faecfa))
+
+  - **I/O**
+
+    - correct SIZE_MAX management ([01255a3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/01255a389631d75202efdbbf6867056b866dc8df))
+    - use simple braces for uuid_null definition ([c02a89b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c02a89b2d330b93d7df1b8b0afb5cd73c39bd285))
+
+  - **GUID Partition Tables Support**
+
+    - check definition of platform flags ([68dd3c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/68dd3c9c48d07c960cebc1cddf055302e93fb830))
+    - harden backup GPT loading ([2e4f2f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e4f2f094237ac5dc1cdc7ae4fcd02142502560c))
+    - reject malformed GPT entries ([4093b19](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4093b190e44ba4d73b5bc7af409cda166259c86c))
+
+  - **SCMI**
+
+    - accept CLOCK_CONFIG_SET from clock protocol v1/v2 agents ([1db1a46](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1db1a46c4232a36de27b591d8b0c13fcf6882fe8))
+    - remove scmi_msg_get_voltage_handler ([f7ec061](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7ec061461e41a58c9abf60d4acc70ffa5b95f1e))
+
+  - **UFS**
+
+    - correct ocs definitions ([5293181](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/52931819e035d0b4d55864637eb3dc0f1d3204f8))
+    - correct query and response handling ([11e9b35](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/11e9b35573ee497bf3eabc0203a5cdf329c6257d))
+    - correct query response UPIU size ([5db9d90](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5db9d906f9d6ea25391b3aee049a2d11c42bc998))
+    - handle LBA zero and capacity overflow ([74af5f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74af5f99526b3abd065950db7cce7752227b71eb))
+    - SCSI sense data handling ([2da84b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2da84b1d436a3b3332b47775b6846d4ad80544ed))
+    - use unsigned slot mask ([3585b24](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3585b24cb4aeabd78de1accf0c4b8ef6175d6c23))
+    - validate descriptor response lengths ([418af2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/418af2caeb4207057ac056ee90f5c965e64d8ddf))
+
+  - **Mentor I2C**
+
+    - don't print uninitialized stack contents ([e439f66](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e439f66dacb5c44cb9cfe677157c96df98ee3946))
+
+  - **Arm**
+
+    - use #ifdef for __aarch64__ flags ([b84ca10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b84ca107d8edc060b6f436dcc0acd097ca55efeb))
+
+    - **GIC**
+
+      - check MIN_SGI_ID at compile time ([df0ee91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/df0ee912fee0f07cd533889dd3c410636625b8ff))
+
+      - **GICv3**
+
+        - use the correct IPRIORITYR accessor ([022199b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/022199b837d8cea720c26660f0ce1dc23370d10f))
+
+    - **RSE**
+
+      - validate reply output sizes ([8b66bfa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8b66bfa9b5b9e91ae666f766577502ebc09843aa))
+
+  - **NXP**
+
+    - **DDR**
+
+      - adjust DDR_DSR2[2] per LX2160A RM ([93307ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93307ca915830c9795440282a70923866f87bc3b))
+      - align the PHY CDD read buffer ([f5286e8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f5286e878a388483898f8612aaa17bc50da9759c))
+      - align the PHY message blocks ([5077b73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5077b73a19d1e26d57a4ac4831d2965154d59f12))
+      - support SPD diffs between dual DIMMs ([ab04000](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab0400010e22e4be3f843a198af2520b5b724c4b))
+
+  - **Renesas**
+
+    - **R-Car3**
+
+      - increase CMD1 polling timeout to 1s ([28405ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28405ffa20932b482455c7a1402718a1b3a71ee0))
+
+  - **ST**
+
+    - use #ifdef for IMAGE_BL flags ([a3ba8ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a3ba8ce34a6b575406f6d410d7fece30c8536e9c))
+    - use BIT_32/GENMASK_32 in ST drivers ([a7e8f80](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7e8f80e03aa6b7934df1e4e28f37ce08f8a6852))
+
+    - **Clock**
+
+      - correct some STM32MP15 clock driver function ([ddcc8db](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddcc8db85b1660c8234be0f26776c471c030cae3))
+
+    - **Crypto**
+
+      - adapt kshareid values for STM32MP25 ([e2a0c57](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2a0c57478295eb2c684fcd02c7abbc4a4d2dc39))
+      - increase RNG robustness for STM32MP21 ([374dfb9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/374dfb985e9cc3bce6c16d1b47614e4186adc5cb))
+      - use static CLKDIV for RNG on MP2x platforms ([3274020](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/32740206ca6b18a0d213f2d4ac76a049c6de0ec7))
+
+    - **Regulator**
+
+      - remove const for driver_data ([f3fa63b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3fa63baf64d7e8097df22f6b69d8c7b2e572c24))
+
+    - **Resource Isolation Framework**
+
+      - change type of risaf_get_platdata to void ([e12c854](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e12c8548b9efd9d67cea0cf501d39c0a6f196bd2))
+      - use const for fdt pointer ([4d28b34](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4d28b34e76351473dd341ce7b87b0e5ed10faf61))
+
+    - **SDMMC2**
+
+      - update plat_sdmmc2_use_dma prototype ([7991c89](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7991c8967300ae85f91c4cd0cca341034b3661c4))
+
+    - **ST PMIC**
+
+      - check volt_table in stpmic2_regulator_get_voltage ([e1e8815](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e1e88154d334e8c48f143a51261d8c9869dc6ee4))
+      - initialize state in stpmic2_dump_regulators() ([8b335ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8b335ecf5b55c7394f354194c8b4089a61eb4ab5))
+      - store regulator ID as an uint8_t ([cc05017](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc050178952812ffa541a232f775b74b4c2b56d5))
+      - stub some functions for STPMIC1L ([a33a522](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a33a522d6d7a48f0eb5165e8847063ec4d6b9229))
+
+    - **USB**
+
+      - avoid dead code in dwc3_read_dev_evt_type() ([9bad114](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9bad114f8a1cf215664d38350af22bd4fae94f9b))
+      - avoid unreachable statement in dwc3_execute_dep_cmd() ([89cf8ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89cf8ba2b126989efc964aa18e3f825365abacb5))
+      - change prototype of usb_dwc3_init_driver() ([dc23336](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dc23336c110813d1c3af0fc232082f37ba524dc4))
+      - check that endoint number does not overflow ([e62b920](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e62b9209d709b7f579f6ff4495f333f42f16e496))
+      - make register_usb_driver and register_platform return void ([f5a2dc7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f5a2dc7befed376053cc442eeeb395bc7cdc0a60))
+      - move usb_dwc3driver inside usb_dwc3_init_driver() ([d0bdd58](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d0bdd585c156506842928ebcf0eef59a28e0ece5))
+      - remove useless asserts ([6a168ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6a168ea03de348b91e4c7179a5b73dc3ed61205f))
+      - rename some global variables ([398c842](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/398c84289031c1143fadb12ea54b50f062166906))
+      - staticize dwc3_dev_init ([7d46d40](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d46d400c74f7a1844cd0ee8cc1f4a30be0b9f86))
+      - update __HAL_PCD_EPADDR_TO_PHYEPNUM macro ([a7339c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7339c65e684a11f3298de2b566c01af9b4ee2fb))
+      - use const pointers for function parameters when not modified ([0f2ad6e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0f2ad6ee7b2b11174e86051f66196472c129183b))
+      - void variables instead of using __unused ([78f7a7b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78f7a7b5e9b675d87f6fc60d3f23f7cc07ee39aa))
+
+  - **Texas Instruments**
+
+    - **Clock**
+
+      - fix false success in ti_clk_div_set_freq_static_parent ([e0efbaa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0efbaa8db03444f1c4641c9bd72884e552376b0))
+
+- **Miscellaneous**
+
+  - **AArch32**
+
+    - remove unnecessary feature helpers ([02941b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02941b288bfbd8a03bf2f247178200d6b151a20d))
+    - remove unused macro ([76dd763](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76dd763e3368e0d6d0b69d1304f63373147c9dab))
+
+  - **FDT Wrappers**
+
+    - reject negative cell counts ([d60ccf2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d60ccf20ea57bea3f7d404bc5c8856a6ba0c05bf))
+
+  - **FDTs**
+
+    - **ST**
+
+      - **STM32MP2**
+
+        - **STM32MP25**
+
+          - align rcc node with Linux ([dced5ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dced5ba857d78d2932260dd1a5de68074c1f324e))
+
+  - **SDEI**
+
+    - move `SDEI_SUPPORT` flag management in Makefile ([365c2f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/365c2f09a4266bd71f2fc2845da7d3efcb061aa4))
+
+- **Documentation**
+
+  - **Miscellaneous**
+
+    - correct plat_get_soc_name() documentation ([88c90d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88c90d25db89cb02943245df7d186639bb303661))
+    - correct platform removal versions ([0ff27d5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0ff27d5b1b481c0cf4dce0b4a644fc72d356b709))
+    - do not use topics for security advisories ([615b8f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/615b8f0e442aa90a223de7d75929aa0bd3beecf9))
+    - document handling of non-backwards compatible sysregs ([ab78e61](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab78e61edc825e4de1c005b3a263d35ac13ebe08))
+    - don't say FEAT_AMU isn't contexted ([8325635](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/832563549a997e8d58e403a6db5cd24acc572c62))
+    - fix CPE ([efd7b18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/efd7b189fa259c349699957462c7b52bf640e27b))
+    - fix EXTRACT macro documentation ([8bb2687](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8bb26878231c67ffeb6476ccb3b2c219be47dff8))
+    - list all ST bindings in the maintained files ([8f65692](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f656928c7793e591459bacf73f4ccbd28ad88dd))
+    - update stale reference to the CI all configs ([a177e23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a177e23466ffbe3959e3852bbcf67170ce1b00d1))
+    - use #ifdef for IMAGE_BL flags ([79c9e2f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/79c9e2f21bacff5f86cbc8832cac86ce0cf5ec49))
+
+  - **Maintainers**
+
+    - add files already covered by code owners groups ([78c00ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78c00ba716db3179397d7b003a2fd9341e3804e4))
+    - update known code owner activity ([28d94f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28d94f06183c3b6061a88f78d9d88b27a3ddc31f))
+    - update Sandrine's last name ([83d8da8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/83d8da810cb00b1f75a938e751afee528838aa45))
+
+- **Build System**
+
+  - add a default value for XLAT_TABLES_LIB_V2 ([ae7510f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ae7510f1d04014d9f862ccdf4d9f5751d728ac2e))
+  - align LLVM triplets with GNU triplet prefixes ([38fae91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38fae918efa063d7ec305dc135f4bd88d4ca6690))
+  - always define DYN_DISABLE_AUTH ([5fa0977](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5fa09779f60258421b6954e2489d8bb9d81da225))
+  - fix misapplication of errata A53 843419 ([810a5bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/810a5bc4f038e4b2671db284092e52a924614093))
+  - ignore autogenerated files in mv-ddr ([bd3d30b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd3d30b938473994c601b7c33c33d7d1e44a1588))
+  - make select platform build option defaults conditional ([939d794](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/939d794f0a7dda9a23145591bc45cb9751f3b587))
+  - manage ARM_RECOM_STATE_ID_ENC in Makefile ([8ba1444](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ba14448a3e8de5570af64b3cc8f4cc792c0ebe8))
+  - move `SMC_PCI_SUPPORT` flag management to Makefile ([e4ad895](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e4ad89579c6b1541a83ec1f3d9b4134fa80c71a2))
+  - move `USE_GIC_DRIVER` flag management in Makefile ([8ae55a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ae55a5efdc0bef873d5277fb306f99e6c33754f))
+  - move DSU flags to Makefile ([29e3ae7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/29e3ae744b1c8bd3da8e0d481c9c59cb661ac80a))
+  - move FIRME_SUPPORT flags to Makefile ([3180336](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3180336943999674abe12b5fb4cc4bace6e29edb))
+  - only describe TF-A's own git repository ([ef6bfb8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef6bfb81c8ad7a252cd32b00b06bb7f0993558b5))
+  - remove ARM_PLAT_MT in plat_arm.h ([df5f1b4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/df5f1b47a52bbe5342ab8ad8bac8038892ec131d))
+  - remove compatibility symlinks from host-tool builds ([2692ffd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2692ffdda4fd969a5f0d29ac1224af178178accb))
+  - respect exported OpenSSL installation prefix ([5968ddb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5968ddbc2795465c64b7d0ef73eeec02904464f6))
+  - sort compilation flags alphabetically ([e020a26](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e020a26f6e70c93ecbbe572bebbd56416baf40b0))
+  - use absolute path for config header ([132b5e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/132b5e2757f7c8a2c7938de498037581bc37e292))
+
+- **Tools**
+
+  - **Errata Automation**
+
+    - fix errata discovery ([f93658b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f93658b72f256deb1602a05eaacd99143b5f0ae3))
+    - fix makefile flag updates ([d57fbe0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d57fbe0787f870067bab94014b9872ea8059ad02))
+    - skip CPUs without available documentation ([77a334d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/77a334d51db512bf004d9473101bab38eb0af9cc))
+
+  - **Secure Partition Tool**
+
+    - accept multiple protocol UUIDs in SP manifests ([eec0699](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eec0699330fa06144b83d471f6a684d71c9c5006))
+    - reduce sp makefile generator verbosity ([9f95a3a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f95a3a722abe6172eb403743288289ee4e0e6ce))
+    - sp_mk_generator handle image-uuid field ([664d393](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/664d39306c6b355f14749f7a73220074cf199161))
+
+  - **Certificate Creation Tool**
+
+    - generate only keys needed by requested certificates ([e0f3068](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0f306872e958ee25565f126d13fe7d0828644ee))
+
+  - **Chain of Trust device tree to C source file**
+
+    - normalise arithmetic cell expressions ([3f33908](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f33908ca97f6bcb64b88a2b70da4ad4c37ded9a))
+
+- **Tests**
+
+  - align FEAT_GPC2 mocks with their uses ([34afbe0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34afbe023dd08672f2299ad848c4962d077a1337))
+  - disable the fdt tests ([c125235](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c1252356d11f08007d55041c3bc49ad2c289d4ba))
+  - remove spurious bracket ([7144b26](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7144b2611fb9aaf7f8389027caa51230e2791bfb))
+
+### New Features
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - add a stub for FEAT_DoubleFault2 ([98a1a77](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98a1a77036340945c0269c7fac6656f190951836))
+    - add support for FEAT_BRBEv1p1 ([d7aa847](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7aa847231d6f27cb8505d2f24d45af3bb70a08c))
+    - add support for FEAT_SPE_EXC and FEAT_SPE_nVM ([4128102](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4128102de78191e9a40b8318a317e22459831969))
+    - add support for FEAT_SRMASK ([cdb7cb9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cdb7cb965e6a5201a868a7cca33171a951c35c3f))
+    - add support for FEAT_TRBE_EXC ([ff96c42](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff96c4222f621339efac74b7da35f80cc7485d01))
+    - complete branch recording at EL3 ([540134b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/540134b53d7892f2383739aad5f0b2a2069134c1))
+    - create a central feature database ([53e114b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/53e114b38424df419d3f1d814313fee0283ff436))
+    - enable FEAT_ANERR and FEAT_ADERR for EL3 ([f29b2b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f29b2b163d087a3110af6a20623914b6b3eda60b))
+
+  - **DynamIQ Shared Unit (DSU)**
+
+    - support new L2Core PD PPU states ([98cc9d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98cc9d2a065db3086696d449b33a85d8accb275f))
+
+- **Platforms**
+
+  - **Miscellaneous**
+
+    - add common hold-pen suspend magic tags ([3f1e7d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f1e7d6e4972a79ce6c3b834f069377613c24869))
+
+  - **Allwinner**
+
+    - add support for allwinner A133 SoC ([a584e86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a584e8632a7aacab26b2a46d0d8dc18b794eb5f5))
+
+  - **Altera**
+
+    - add Agilex72 platform base enablement ([425d988](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/425d988f165cfa1be6ee019e589cedefe91c1a98))
+    - add cache maintenance to CPU_OFF ([cf0171c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cf0171c85c3ebcd083e26155b37db01fa922a11d))
+    - add Config DMA and Cadence xSPI drivers for Agilex72 ([0d0a494](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d0a494b63f15d4dbe972a15d8fcb3dbdd148f89))
+    - add configurable UART selection for Altera platforms ([2e26f6c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e26f6c17603fcc2ed6b3dc0e37d779a40a11563))
+    - introduce Agilex 3 platform support ([2ccc7ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2ccc7ecb2695bfc47e51465b4154ba888ef1aa37))
+    - refactor register maps and mailbox for LS/HS and MCSR ([0b99018](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0b99018a556f8d15f894c9898e3e58df560a1f28))
+
+  - **AMD**
+
+    - add support for ns-tl overlays ([8a61931](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a6193191f2b39b95c64afb1b4403820319748aa))
+    - add TL overlay reserved node parsing ([72aae89](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/72aae8906d961665e2d714107c6f061758bb67a9))
+
+    - **Versal Gen 2**
+
+      - add build time arg for non-secure tl ([fe4ca64](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fe4ca64f9f5f6204db29614ab5c6440febd70c28))
+      - add PMC_TAP accessors for SOC ID ([ec04908](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ec049085c570e0481cfca21d6b9f98f780375678))
+      - add spmd args passing in dyn TL ([131dd92](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/131dd928bc4ca5e645fdb7817330371d3c52b285))
+      - add support for dynamic TL ([50c5b65](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/50c5b65c3380e99dbe1b03fd8b7110b9caf13b3d))
+      - add support to clear PM specific data ([1de146a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1de146a8bbdb815e2d595cf1dcf1e3a1b641cb6f))
+      - query transfer list address through IPI ([741d6ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/741d6ef57ee245c6118287ca2c8bed8cd13927bd))
+      - support non-secure transfer list ([8d968a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8d968a43bd5554f7c1d8b36520196dcf370ea499))
+      - support up to 32 custom SMCs ([3c9e3bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c9e3bc71328bb8cf5438ec7e266e761760b6f32))
+
+  - **Arm**
+
+    - **BaseV2**
+
+      - add BaseV2 AEM platform ([dc004ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dc004ed62ea896d4617d02cef478f68dc06943ff))
+      - add image-signing dependencies ([11848d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/11848d653310550dbf82be923d8879e0cdab584c))
+      - add standalone flash image generation ([37915e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/37915e09d39950f7f9906229081947387a88f07a))
+
+    - **Common**
+
+      - add BL33 image encryption support ([0bec94c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0bec94cb616528afd356e132158915b7c949808e))
+      - add stubs for PCI SVC functions ([cbeb100](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbeb10011548ea3ed1a0104a6b61e7c5f3583d65))
+      - make NS range hook a mandatory porting interface ([547f330](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/547f3301f2233e65a0321fa43229a78f1f0a4455))
+      - support PSCI idle states for platforms with 2 core PDs ([e978903](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e978903ba568c59b7a65e08e526db7d26831069f))
+
+    - **FPGA**
+
+      - enable MMU ([1f0fcdf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1f0fcdfe78fbd92c02694adfe5d8efdcf804a1c4))
+      - enable new architecture features ([b5891db](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5891dbc68273ec42a5e7862be717775a4597a01))
+
+    - **FVP**
+
+      - add FVP platform support for BL31 live activation ([c457b88](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c457b88f839c2bc88da003e6cc17baeeaf544a7e))
+      - eliminate extern gicv3_driver_data_t gic_data ([88597ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88597bac01da8f1b55aebda4a2c99dbbb463c0f0))
+      - increase ARM_TZC_DRAM1_SIZE for SPMC_AT_EL3 with FWU ([701091f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/701091f23030273ecb0e01825a44295ad60b64b8))
+      - increase BL1 max size for when DECRYPTION_SUPPORT is enabled ([818e5d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/818e5d33dee9dee9f7607d08352b7c2106d6ab27))
+      - simulate delegated IDE key management interface ([49880ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/49880acfcb11123c4fd8b4380b1a532aeacab69f))
+      - simulate IDE key management unit ([c63b31d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c63b31d8a98dc30886d8474401f9deec2db5bb4e))
+      - wire in FIRME attestation service ([272b42f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/272b42fcf50aefd1f80f34ead9b35fdda0889ec7))
+
+    - **Neoverse-RD**
+
+      - **RD-V3**
+
+        - add FIRME attestation platform hooks ([7953d9a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7953d9aec7c570f4e3fc0634db5d1f728b24e5e5))
+
+    - **TC**
+
+      - enable standalone GPU support for TC5 ([2d1ed0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2d1ed0bb43d974c1f4d7e8456b509bfc5dba0cd7))
+      - initial support for tc5 ([c13b11b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c13b11bf2f66494ce33e27656cd3a644ddc3bcd2))
+      - update tc5 dts for FPGA ([1897dcc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1897dccac22467828e3578e49a589f817e3626c6))
+
+    - **Automotive RD**
+
+      - **RD-Aspen**
+
+        - add PFDI stub ([b4ad516](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4ad516500aba2129532a24739494fd7d1c3815d))
+        - add SBIST definitions ([ac2e15f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac2e15f4692020e8479ea858cabb92210e4a6a75))
+        - add support to retrieve SoC identifiers ([e025e2d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e025e2d3aead44a33a9e182e9a2b9772a12fcacd))
+        - run PFDI OoR on secondaries ([07deb4f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07deb4f76876bb4801ac4ff3e4063a6abcf38b42))
+
+  - **Intel**
+
+    - add cache maintenance to CPU_OFF ([1b4506b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1b4506bc1426b682947ba5ce1797a5abd21a368e))
+    - add configurable UART selection for Intel platforms ([8171298](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/817129814d8ad0fbf5233091c4c12975c097186d))
+
+  - **Marvell**
+
+    - point MV_DDR_PATH to the submodule ([6d09b0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d09b0bf67f4c4171ee7055c3e9e8c84b2298a5d))
+
+  - **MediaTek**
+
+    - cleaner DFD support disablement in production ([5028f4c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5028f4c809fef7554c3894cd18b4795851968d35))
+
+    - **MT8196**
+
+      - add CPU errata workarounds ([89fbd1f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89fbd1fb2b6a6859539914df22bee9976a6fa939))
+      - modify CPUPM_READY_MS form 40s to 60s ([c63762d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c63762d39c0e723cb9c6e0ee36dac6e1f7812283))
+
+  - **NXP**
+
+    - **i.MX**
+
+      - add platform GIC helper to clear pending interrupts ([6737308](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/67373088b94d45ae77172b87021c9683b94c1887))
+      - add SIP cpu_off service for imx93 ([4575636](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/45756362aae31546d04e49575307a31756884fd2))
+
+      - **i.MX 9**
+
+        - eliminate extern gicv3_driver_data_t gic_data ([faa72fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/faa72fdd99c44a1425039d6aac88cb395babfe77))
+
+        - **i.MX93**
+
+          - add common interrupt handler and enable it on imx93 ([ddf8c18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddf8c1830049c61071afe68703037737b06a68e6))
+          - add Cortex-M33 lifecycle management ([75c5ca2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75c5ca2d5a4a74e3d54a42b58d57f6df3851fe0a))
+          - add DRAM power management support ([5bfc953](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bfc9534ef944c4242077dea49322844a073f8e5))
+          - add fused-module slot protection ([851b5ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/851b5ef2d882d74c5b37dfb02905b167cd2abd0f))
+          - add M33 awareness suspend ([d7fc2bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7fc2bd70236881a83216530fbe861debab4f71f))
+          - add nicmix and wakeupmix qos init ([5404d4b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5404d4b2a5fd1bf16fbda91b7285295855deebbb))
+          - add system sleep support ([f1069c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f1069c9e2dd561cb2c33f18fb42bc0864c309512))
+          - ignore s401 halt_ack spurious wakeup ([cbf64a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbf64a64a97dc7f4833e4d25312b810e38e6dd83))
+          - lock down nicmix OCRAM for more DIDs ([7fe3628](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fe3628ef27ad010a044c22e55ec74340b7dee54))
+          - optimize power coordination flow ([499d4c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/499d4c9d4e4c1dda57e1e3eaa2a2368a7cb21e08))
+
+        - **i.MX94**
+
+          - add IMX_CRRM config to support CRRM feature ([59d27c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/59d27c6fb906acae44f67414572b4dfd580b2227))
+          - add OP-TEE support on i.MX94 ([8c8548c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8c8548c24998dd44a59a488eea425af79b29b986))
+          - remove release XSPI GMID ([3d05182](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d0518232299b0e9c9f95a88e28a98c35bbaf0f8))
+
+        - **i.MX95**
+
+          - enable A55 platform power-off in cpuidle ([816fb1d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/816fb1d83168183f9c8dfad4ce51a9dec8c6cf3a))
+
+        - **i.MX952**
+
+          - add CRRM support ([152c452](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/152c45255b30d5f5dbe38917d8a8918bb6fc0008))
+          - add iMX952 initial support ([9721581](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9721581ef0f7e30613076b8ff3161dd9aa31bcc5))
+          - add logic of detecting SGMII wakeup ([6766971](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6766971a0d8821ab5dc6d641a1b9e555f0309aa7))
+          - enable OP-TEE support for i.MX952 ([3f674ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f674ce99485cee5f69c177909be2c4e357aee40))
+          - runtime detect GPIO2 ([2a9393c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a9393c1499b7ec9b6f880153adb134a3df9a331))
+
+    - **Layerscape**
+
+      - **LX2**
+
+        - **LX216**
+
+          - **LX2160**
+
+            - add IO_XSPI_NOR for lx2160ardb ([27b315e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27b315eaeef1b25810086564e3c61719dde6abd5))
+            - add plat_soc_early_init_hook ([54cb11a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/54cb11a9fd29c0cf762df6236a0d03b46dc8f32b))
+            - add semihosting boot support ([ba1d005](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba1d005b7e06d3891365798439460b5e6c82a365))
+            - force semihosting boot for SEMIHOSTING_BOOT ([2f127a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f127a47c62ca4535c5a199637715fc25288d3b6))
+
+            - **Nodebox v3**
+
+              - add Nodebox v3 (nbxv3) platform port ([ee53e87](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee53e87f18b1b3b32e19a06d1fed8cdd2ca558d4))
+              - print the RCW build stamp from BL2 ([4be326e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4be326e5b04de6634f4f6330aa6bd9e151833a6c))
+              - reuse the SPDs in DDR init - save 1s ([31df9b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/31df9b0c678092057826cbb1b8d61962bb2f360d))
+
+    - **S32G274A**
+
+      - **S32G274ARDB**
+
+        - add in-BL31 SCMI SMC service ([4b38712](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4b38712d6317f61786ec2074a002e09003083c45))
+        - implement SCMI clock protocol ([e2450ab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2450ab3c28dfc5e383b36f83078385c4d03c459))
+
+  - **QEMU**
+
+    - add fw_cfg driver ([824ba8b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/824ba8b3160716cf068eeec79c81478b571a8f9d))
+    - add plat_handle_rng_trap() for FEAT_RNG_TRAP ([2968f89](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2968f89fed21f54da645dc78689ac4ba72d4b7b6))
+    - add plat_rmmd_reserve_memory() for SBSA platform ([9d59474](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9d594743aa4d4e8160cdf025ea7538041648972c))
+    - add PSCI suspend support using hold pen mailbox ([7014734](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70147347eaa9bf32db3adbb9f9418ada6e926dd4))
+    - add support for coherent and non-coherent memory ([f4f8e73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f4f8e734b347b020e0d04a1ed189c98ab2b78a3a))
+    - add support for PCIe root complex memory ([fbdede2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fbdede2c9ea7c9ebc222cdd56985192a62fbcf60))
+    - add support for smmu area ([c5f6a2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c5f6a2b0fd1554a89bbba7b983f3ed0c1d36fc78))
+    - advertise PSCI SYSTEM_SUSPEND ([79ff468](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/79ff468cb5bc25d460979d152145817351cf3913))
+    - support loading FIP via fw_cfg ([30d6eb5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/30d6eb5b6a651f368dbf2c4761da7e2153481a3c))
+    - upgrade boot manifest structure to version 5 ([e6302c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e6302c403526eaede33b7573d2ed1cb3a6d4bd68))
+
+  - **QTI**
+
+    - add Agatti SoC support ([217a001](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/217a001185eff51638c6a43d7fcb02efd4b9a0a6))
+    - add aux data APIs to CMD DB driver ([8c34eff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8c34effd46ff811792114a2430845ce75291fb5e))
+    - add chipinfo driver ([52ad35b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/52ad35b1ce93aaec7565f765705c7493e03e2127))
+    - add chipinfo part-gating query ([579f6dc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/579f6dc3a378846070d9d90a5e03aff4bd8a7a24))
+    - add clock driver framework ([a08891a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a08891aee365a7f21029dff30938d37d270f255f))
+    - add common hoya CPUCP start infrastructure ([9646baa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9646baa93573dc8895b1014b4999546c013eef38))
+    - add CPUCP clock-domain driver ([459f34f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/459f34f49816313019dcc44bee35564cd39056d1))
+    - add extra rails to power utils ([bf949cd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bf949cdcab6008c6190210c48273f9e0974cf7f8))
+    - add ICB config query driver ([2044d3d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2044d3d7fbb6ba27b75838b8f13cd94cb5f174f6))
+    - add ICB micro-arbiter and core initialization drivers ([fd1a59d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fd1a59d01f184d2a08fb4f8ca7ec5f2e9f0892c7))
+    - add Kodiak CPUCP support ([aeb6b15](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aeb6b157dd78f0fc6140979cf35fb58f9c493490))
+    - add Kryo 2xx Silver CPU driver ([f9d076b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f9d076be0a25d047c91f97858fe53cf2a5ba7820))
+    - add lemans CPUCP clock-domain data ([ceff897](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ceff897e3873b14d4839e472cafed13224777d30))
+    - add lemans sec_core config ([949b408](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/949b408a8d279e890f3d6f4e5706d8f0a8742352))
+    - add Lemans SMMU config ([7c40eae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c40eae5017b9c9ea2bea379e95ddf2787d299d0))
+    - add minimal CMD DB driver ([159f869](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/159f869bed917bb2cc40c183f0ade30d0806463d))
+    - add Monaco sec_core config ([896de01](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/896de01b74e636b6317a035e5e9ff6a94f2f200c))
+    - add Monaco SMMU config ([93ecfeb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93ecfeb1b8850c590c65971d1643105af43e054d))
+    - add Monaco SoC support ([f0515ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f0515ffd348766deb4c5a9dcdffbdd58e16fe280))
+    - add native hoya PSCI backend ([8489f97](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8489f973796b5f7732fe400bf4293fe946c37f11))
+    - add NoC error logger common driver ([a80ada4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a80ada4fe6583360b7826117a883b0a5470775ab))
+    - add nord and shikra chip IDs, fix NSP part bit ([845d373](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/845d373047e9f21620927940898bb9a75e435b78))
+    - add PDC driver for lemans ([0a75434](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0a75434a5a2d8f4e1378381941cc1a9220efec66))
+    - add power utils (vlvl <-> hlvl) driver ([c9f3142](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9f31422942e87dabc86d85560de77bf53f6ee2a))
+    - add ring buffer console driver ([74b77ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74b77fff00793939900597bcd8607f5a05f54f7f))
+    - add RPMh command service driver ([558451b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/558451b9c74b59c8bf47b4bb9f327eba6955a226))
+    - add SMEM driver ([8812515](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8812515ff25ededfd6de0d07ceb89a1f857cd7b9))
+    - add the Kodiak PDC sequences ([5bd311a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bd311a5dee037922217b617b54a21f0beb63643))
+    - deinitialize RPMh after BL31 setup ([945eb34](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/945eb343746e34756512f8c38996b4081cc0755c))
+    - drop platform banner requiring QTISECLIB ([9f8df18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f8df186a16487105b6f317df8c84586d81992bf))
+    - drop unused PDC GPIO MUX table ([96facd2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96facd23d53cf631b9593f448d97d63bf43311a1))
+    - enable chipinfo driver ([55dd7e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/55dd7e25191910af6ccb3acabdf2f3d3419e553d))
+    - implement WFI-based CPU standby ([28f61d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28f61d6fe592c68248576c1a560d2e25cbf28130))
+    - initialize command DB explicitly ([64a91b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/64a91b00627c43ea4ac32712105b47bbf023b8f0))
+    - initialize the Kodiak gold domain ([05985af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/05985af0a71a7d1ed1f3924923c912bf540e4f8a))
+    - load SPMC core manifest as TOS_FW_CONFIG in BL2 ([30f5b9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/30f5b9e68ed464a3ab5e1ceec14f53dff947f38b))
+    - power down Kodiak cores at CPU_OFF ([9a26071](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9a26071895e5773401498025e4de595db7006d9d))
+    - share the PDC tables between Lemans and Monaco ([91809b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/91809b96c37af8fabda1a16957ea48ca2bc3d312))
+    - start CPUCP from BL31 on Lemans ([70132f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70132f5146b7c3183c9683d3101992dfb38dca0e))
+    - start CPUCP from BL31 on Monaco ([33ef5fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/33ef5fb8280dd715560db58efe382878d7e1a782))
+    - support LeMans CX collapse state ([d995b33](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d995b33f5236d30d2b41145b932fa2e3ea83eeca))
+    - wait for AOP before RPMh init ([76816cd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76816cd7b92f3d3e69552617c780863b9e0c1fc4))
+
+    - **RB3Gen2**
+
+      - boot without QTISECLIB ([e85daeb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e85daebf6017f8fe23f684c3020457cbb785ca65))
+
+    - **Lemans**
+
+      - add FF-A/SPMD support with OP-TEE as S-EL1 SPMC ([2f4302f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f4302f5f43c7e8b34777d077d74bc4eb6e3fd3e))
+      - add qcs9075 access control configurations ([15f8b7e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/15f8b7ea73cdc736d370ecbca019a63367d30d60))
+      - replace the qtimer stub with the real driver ([a04d197](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a04d197ea4bc3c3805fb823e26bf796eaab9dbaa))
+      - replace the watchdog stub with the real driver ([7a459d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a459d3a8f2afd587179f3dc069d2cee733f59b2))
+
+    - **Lemans EVK**
+
+      - add lemans clock back-end ([2d69fbc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2d69fbcc2748536a0bdf8a938457ec1447141c44))
+      - enable clock driver ([beabeb2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/beabeb2e264272b605c131146be819a3737fd2eb))
+      - enable ICB, NoC error and coreinit drivers ([2e2aacd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e2aacdaaf1b9eb610232d33f2fc9cab4662c50e))
+      - enable native access control ([70db03a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70db03a6345da942bbddfad6327982dfec17ab6b))
+      - enable PDC driver ([eab4f4a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eab4f4ac2ed19ece5fe31fe8ec7dcad87cde8559))
+      - enable power utils driver ([0e20de6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e20de677f6330721bce1f3f87a10f9c20d4bc8a))
+      - enable RPMh driver ([456e765](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/456e76541e31d908afef6eda64191654fd546c1c))
+      - enable SMEM driver ([bfc3539](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bfc35395f3f0577ce891e4e9cffc6bf0f26c38be))
+      - select PSCI backend by QTISECLIB_PATH ([82223df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82223dfeb934cd19a0256cb188097063ae750014))
+
+    - **Arduino VENTUNO Q**
+
+      - add Monaco clock back-end ([42e85d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/42e85d6e09221dc37f9272ec9e535c7cffb90e99))
+      - add support for Arduino VENTUNO Q ([896adae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/896adaece8efbadfb94ffd3c29241a300ad0d3f8))
+
+    - **Arduino UNO Q**
+
+      - add support for Arduino UNO Q ([eb327b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb327b639b04b0342e2b14ce0d13d21656a2a1c3))
+
+    - **Bruin**
+
+      - add base Bruin BL31 architecture support ([76cb51d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76cb51d292224f04bf64b3a35820c8ae1d79f405))
+
+    - **Shikra**
+
+      - add base Shikra SoC support ([a2f4565](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a2f45659380963d1eb7ba4ea894db8373b38bf2f))
+      - add qtimer driver support ([67f437f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/67f437f95210ca5f925cc935bb0f48794a6677c2))
+      - add sec_core driver support ([9f97404](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f97404b46454b6de8588a949652fdf78c5ad874))
+      - add watchdog driver support ([4abc819](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4abc819e25705b5da7b84cf0da0c9f59b26d59e8))
+
+    - **Shikra EVK**
+
+      - add GICv3 and platform build support ([0cc5324](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0cc5324171e06dde6eab78ae705f3a88f02df757))
+
+  - **Raspberry Pi**
+
+    - **Raspberry Pi 3**
+
+      - add SPMD TOS FW config support ([234d6dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/234d6dd02363b431cbc260067370de00808219d0))
+      - validate TPM PCR bank at boot ([695f294](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/695f2944ef38e1d310ae5ebb528d7fb31813265d))
+
+    - **Raspberry Pi 4**
+
+      - add dTPM measured-boot backend ([e9300ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9300cea9390cfd8a472b062d1bc94e92a02c796))
+      - add fixed-address firmware handoff ([0db52b4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0db52b4ef598b690f52134c422f4d6cd8b2afd5a))
+      - add measured boot to staged boot ([e553002](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e55300212cb77950398c5300828c51be7e571d30))
+      - add opt-in staged boot flow ([442ef0c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/442ef0c9f10e647b00ee9b33d348124814e9c902))
+      - add SPMD support to staged boot ([3f13e63](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f13e63593e5f40bcb696d00b3f97c4e25db299d))
+      - add staged transfer-list handoff ([e9b3921](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9b3921e82c2eb7907bf501dfe004c673bfe3ab8))
+
+  - **Renesas**
+
+    - **R-Car**
+
+      - **R-Car 4**
+
+        - update GIC priorities for all but R-Car S4 rev.1.0 and rev.1.1 ([7482c35](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7482c35449aa57c952324396c53f7bc05fcbe2c9))
+
+  - **Rockchip**
+
+    - **RK3576**
+
+      - forward any boot ROM boot mode request on reset ([2a97ba2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a97ba20e901f183b500b7f6f226dd1d0812e442))
+
+    - **RV1126B**
+
+      - support rv1126b ([2bf2a4f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2bf2a4f1297f64aeb835ee27de29034dc636bb1b))
+
+  - **ST**
+
+    - add a helper to get OSPI memory mapped size ([1049ba0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1049ba0caf6fa8f602a1b0b79f4506f3f4076232))
+    - add a provisioning mode to manage shadow OTP ([38b691a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38b691adef6d2d59d05a0e777f7d2edb81964811))
+    - add an API to retrieve STM32 image header ([0ec37d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0ec37d60c6cc89ba9bcdbab9f1b518d1a8e2eac1))
+    - add check to function linked to NVMEM ([1c0554b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c0554bd57d37d1173cabbcdba4cc7ce71b6c8dd))
+    - add extended bootloader GUID ([e9a8085](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9a8085667b849bcba562aaf457089d3f63888d7))
+    - add GUID support for metadata partition selection ([5eb389d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5eb389ddccceb975a19b3c1cd48d1ba889aaf6e7))
+    - add interface to get otp from phandle ([e48b874](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e48b874652fb359d590e42d3c4ec4c1860245b5e))
+    - add Linux data partition GUID ([caf7a47](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/caf7a47b57e1227b9c28af84ff4097b072d2440a))
+    - add optional recovery FIP for NAND boot ([37a66c8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/37a66c811bc7c6c9a75375e5aaa195c31c746bf5))
+    - add specific GUIDs for metadata partitions ([ed35f53](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed35f5394b063e8a1e1490e95856e266aa45ba62))
+    - add STM32MP_PSA_FWU_AB_SUPPORT build flag ([3f01837](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f01837eb5c726acbccd75de844e2a551c9af11d))
+    - add support for TAMP backup registers ([a97cc6b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a97cc6b6e10c6b8ced2f6a434b2eb2e201be4143))
+    - allow booting Linux directly ([707740c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/707740c5999edfe7401483cf4fc157c7de70f1ea))
+    - enable A/B redundancy support ([15208d0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/15208d0117dfa16e6ed4db05c7518b06fd9f46e1))
+    - enable some warning flags ([d7135a7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7135a7214e49c6364ba518cdac343aa595a8db8))
+    - force DEBUG=0 for TRUSTED_BOARD_BOOT ([af12663](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af126630a1b89da574b162f58032a43ac9014546))
+    - get encryption key info from DT ([bba9637](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bba963723054e4223da64252378970538bddf7d3))
+    - make BL33_CFG optional ([57ea6e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/57ea6e29d64a27e5f969802a14a366ce93863b2e))
+    - manage BL31 certificates ([d454c00](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d454c00c44330d7e0555bda3bcab58124a532249))
+    - rework FWU to consider trial counter 0 as uninitialized ([f4a3581](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f4a3581840864ea491dcfffd312e39189306a6c3))
+    - search FIP entry explicitly in plat_fwu_set_images_source ([6045d67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6045d67b3cec7cd0adc7e590224f6aa67e8debb2))
+    - use NVMEM framework instead of direct reg access ([f8a1d67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f8a1d67c38ed86447ac647325504d3b48ba5e343))
+    - use x0 for physical address of device tree blob ([b32de86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b32de86e05df2f589471fc1654f457fdcd63db5f))
+
+    - **STM32MP1**
+
+      - add a cold boot detection indication ([7440820](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74408204313a150fd14eef9651204b7b56e761d4))
+      - add PDEF_EXTS management ([9624374](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9624374179739f37319a2272934cba2c9d588a38))
+      - allow overriding secure DDR size ([a96b482](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a96b482eb6dee45cad6c5f0abac755811e66b7ee))
+
+    - **STM32MP2**
+
+      - add a cold boot detection indication ([152d7e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/152d7e20064a71f7a2cec1accaf9cd34fb9db79a))
+      - add BL31 & BL32 encryption support ([a548bf3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a548bf3f5b78b376db982ae793eb5f467c363bd3))
+      - add DDR firmware OID ([89acb74](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89acb74789431894d89cc9329575b55396fb612f))
+      - add hyperflash support ([9693b2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9693b2cdbdf5590e8e48103569573c3f26949256))
+      - add IO exit API ([8de83ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8de83cee6cb0c3a5f49653e0670b28ab05df9a06))
+      - add OSPI support ([48e61bb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/48e61bb8618dbb8cb5a42ae4ae124e652f5b61c9))
+      - add PWR driver for STM32MP2 ([f888997](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f888997e47c13c1917a20a18b8e29c82c8876233))
+      - add support for raw NAND boot device ([acff74e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/acff74ec70028586e1134a538d75cd215faca769))
+      - add support for SPI NAND and NOR boot devices ([7b90438](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b904383a88d4d79c7ca3b1a0490ca25cab136e2))
+      - add support for trusted boot ([678a00a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/678a00aed487955451ed504b51e6c38b2aeba259))
+      - add trusted boot for serial boot devices ([0bf5107](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0bf5107e43fa33025bf892f84f8364dd3e1d1bb9))
+      - boot BL33 at EL2 by default ([d5d413d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d5d413d1929318fdef1aabcdbcca4c5ca9163d8c))
+      - check if chip is in closed state ([c92ea16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c92ea16d52e9e5559539c3f8420abd9b1234055c))
+      - configure cert_tool for new images ([b058568](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b058568f6b5a328803da44054fd405ab7c2e2b24))
+      - enable LTO support in STM32MP2 ([50794ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/50794ea423baeff748ba9b6a09e5375722fa682b))
+      - rename stm32_otp_is_closed_device() to stm32_is_bsec_closed() ([f97e16d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f97e16dea7afdbddc4606bf3b888574012fb0e9f))
+      - save a copy of STM32 header ([0559e7e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0559e7ee488937bae9b29145453023510002ec16))
+      - save encryption key info before overwriting DT ([e117b0d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e117b0db5c5c3737d1fde0cdaf50d753717d3756))
+      - set VREF and VTT regulators as optional ([bd803c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd803c9263b2010bedb8b1c5266d1da10d21115b))
+      - syscfg: Add delay block management for OSPI ([3398ce5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3398ce5b27170a8cae1b25a41c9433cddc6df263))
+      - syscfg: Add IO compensation handling ([3f75aa1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f75aa1f9e40a7adc66d4ce281f69a2b1a43a0d8))
+
+      - **STM32MP21**
+
+        - change PKH_OTP value ([9d2da5d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9d2da5de449b2a8d7bb0e67c7a4b327fbd705626))
+        - update BSEC fuse map ([271829b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/271829bebae76e42f2bf328583ec2501add3f04d))
+
+      - **STM32MP25**
+
+        - adapt authentication status ([87be964](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/87be96482ad18464796bd6eacc813a518838ae58))
+
+  - **Texas Instruments**
+
+    - add device ID-based power state and clock state API ([1b60a67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1b60a676e4b07ab125194ac73f21abba54514b1e))
+    - add system poweroff support for AM62L ([3e6d368](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3e6d368016edc35245da7eb89749a8634d2f8cb6))
+    - psc: add PSC power domain skip-wait flag ([29ed0ab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/29ed0ab2d54a62e87fc4f1abb48025382d38202b))
+    - tisci: add prepare sleep message for AM62L LPM ([6c31657](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c316570e57b71ebc13f79e82d264a7b99adafe4))
+
+    - **K3 Low Power Devices**
+
+      - add am62l3-beaglebadge board support ([5d0c316](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d0c316c7510f529b6b16053eb9446f2614cf46c))
+      - document the SCMI IDs for am62lx-evm ([2c7e963](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c7e9633e9ed3e1ada16fc9e86425d9d5961194a))
+      - make DDR configuration board-specific ([dcd457c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dcd457ceaa8f37f0b1b007acbb483681d24d91ef))
+      - support for dual core CPU in AM62L ([5b73fd1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b73fd1df12b62b74b2e9aac2257f4fe96cecfec))
+
+  - **Xilinx**
+
+    - add SoC name for Versal family ([5aa8b84](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5aa8b84d282f752599e473a2ded3449f2e67f353))
+
+    - **Versal**
+
+      - add TL support in versal premium gen 2 ([696cf6c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/696cf6ce39cba7dfc49ee33a204aafa4809b2fa7))
+      - cache PMC_TAP identity at boot ([82f7dec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82f7deccbfb68017ca6d8716fdcab58159456ec2))
+      - pass non-secure DT address to OP-TEE ([db3cf9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/db3cf9f344ff7f9340b7097cbe47083a0eb4b6a2))
+
+    - **Versal NET**
+
+      - add PMC_TAP accessors for SOC ID ([7bfbe67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7bfbe677294ee576e3d0fc9d5f7386d430ae0463))
+
+    - **ZynqMP**
+
+      - add SMCCC_ARCH_SOC_ID name ([a7a4acd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7a4acd8a92660151e15dc33ad730512b7fa0dfb))
+
+- **Bootloader Images**
+
+  - **BL2**
+
+    - load TB_FW_CONFIG in BL2 for RESET_TO_BL2 SP flow ([f0b4399](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f0b4399ef2297ce93ce2621859f3fe2a42d8a97b))
+
+  - **BL31**
+
+    - add EL3 GPF trap handling ([d4eee9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4eee9ff561e2d828ce6557394cafa5fe7dd5a62))
+    - add GPF-tolerant memcpy helpers ([9b00479](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b00479dae65d3b12ab481c768548e86efbdd3ed))
+    - relax GPF hardened write alignment rule ([18d7a12](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/18d7a125b7ed9a52335e10e5583c49f1fe23cf23))
+
+- **Services**
+
+  - **PFDI**
+
+    - add PFDI error injection ([41d666c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/41d666c24e893bc8ebd71012965ed74d4af076a1))
+    - add PFDI MPIDR mapping ([b03a564](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b03a564eb7f8dd6570e857aae66e7c8475855b2c))
+    - add PFDI service ([5a4f632](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a4f632538485e7f454e1d665a03fa553abdb3bd))
+    - run PFDI OoR tests ([a9b955e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9b955e7b1f29e007f96530a79b1d0ce62e7b37c))
+
+  - **RME**
+
+    - create arch RME public header ([2afa9f8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2afa9f8dbf916d7c8fc781458e73778613be0184))
+
+    - **RMMD**
+
+      - route MEC refresh via FIRME ([5bfbf4b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bfbf4b83974aefc109415454eaf00fcb7cccee6))
+
+  - **SPM**
+
+    - **EL3 SPMC**
+
+      - deliver TPM CRB information via hob list ([4ba4d80](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ba4d80da9cf444f16999ffb568ab1728f61e9f3))
+
+    - **SPMD**
+
+      - forward FF-A notification2 interfaces ([b678653](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b678653db59f7f73e721951d32104e22661f24ef))
+      - forward FFA_VERSION query flags ([4c5bd3f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4c5bd3fdfd5ed087cc0dc6a263468b7205aaafbd))
+      - update FFA_VERSION handling for FF-A v1.3 ([79d31f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/79d31f5fa87ff1b533d77734cb59f2b84ef59b06))
+
+  - **FIRME**
+
+    - add COMMON_MECID_WIDTH feat reporting ([dd6bd54](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dd6bd54c40c7f51e59428afb31a4e79fa2ef0e07))
+    - add support for non blocking FIRME IDE KM ([6b8cbee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6b8cbee84fdcb8b17e46ad32e2cc5e46818ab6bd))
+    - allow platforms to restrict supported services ([45c306b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/45c306b65f78c089b199b93ccabec7e7613e987f))
+    - enable serialization of attest reqs ([1d8c963](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d8c9630ca53a1d3189fabd0df2be1bc09062e7c))
+    - implement FIRME IDE key management service ([3f3dc82](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f3dc8227f1f79c424c9dc34ec918368ced7383f))
+    - introduce FIRME attestation service ([54ed984](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/54ed98453066ecf6d4c9fbf998b2d8a6856c12b9))
+    - introduce FIRME MECID service ([1cdb2e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1cdb2e13ae7147b11f65f8cd6be0de9871fb3b20))
+    - separate firme rules from gpt_rme lib ([bc43c9a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc43c9aa2d814693f3b709ab09ee917b4f3a1d61))
+
+  - **ERRATA ABI**
+
+    - add support for version 1.1 ([acd23f7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/acd23f7dcbf6624e8118151e170044b635304c5e))
+
+  - **Live Firmware Activation**
+
+    - add build flag for BL31 LFA support ([1a95cce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1a95ccecd33ed1ac13c748461cdd5df5c9a41657))
+    - add relocatable code for BL31 live activation ([567e435](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/567e4357fb29be24ab5917102d2a5ed6f6feba4d))
+    - bl31 linker file updates for lfa ([769380b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/769380b33b0a20f6c05b22e6897680a9e28f573d))
+    - harden cancel handling and lock around LFA_CANCEL ([7196825](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7196825ce71266d6656165657d4936d185bd439b))
+    - lfa service updates ([e6bccf4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e6bccf43c4f93a25a0e1c7877107022537a17cad))
+    - prevent LFA when not allowed by RMM ([da60710](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da6071022dd933da4e1108706fda9fee7bf1f4b8))
+    - serialize activate across CPUs and manage rendezvous policy ([7a5b083](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a5b0839b5b95b21c82cd0a5d10dc13901e53185))
+    - update LFA service to support BL31 live activation ([c6ca1ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c6ca1acd3238b3d3aed1ea3bef4b2ae64a2a6a53))
+    - xlat changes for BL31 LFA ([779393a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/779393ae1b092ec6f4e02c3a522b8e9ab8acd345))
+
+  - **Secure Payload Dispatcher**
+
+    - **OP-TEE**
+
+      - add SVE/SIMD context save and restore ([ac6ad75](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac6ad75a1056040274851367b7badc1b4db03628))
+
+- **Libraries**
+
+  - **Miscellaneous**
+
+    - introduce check_size_t_overflow ([1d5817e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d5817e7840b45d0070534da230e0f8461a648d8))
+
+  - **CPU Support**
+
+    - add a header for Arm IMP DEF registers which share encodings ([fe35ca6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fe35ca6ac07988b6da184984730a000bdfd70981))
+    - add links to each core's TRM and SDEN ([7f9703a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f9703a0de085582e76dce152282be9e717b9a90))
+    - add support for the Cortex-A520AE CPU ([fa97cc8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa97cc832301e8dad1bcce13837be519cd7f9771))
+    - add support for the Cortex-X1C CPU ([33f77db](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/33f77db3e9b279d11523e455e14880676d6e1cbf))
+    - add support the Venom AE CPU ([2723282](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2723282200252c11aa81a27fbc7a5282c25ce620))
+    - introduce a framework for IMP_DEF EL3 trap handling ([a8feef4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a8feef48a230ce8640a8231d06f5d1db266270b1))
+    - minimum revision in Arm CPU files ([70fe3ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70fe3ec2f0c9597229db6498866190eff6fb528d))
+    - place errata into their own section ([8e41e5c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e41e5c6e976b4a8ede38a3932a6d89dc0259842))
+
+  - **EL3 Runtime**
+
+    - add platform exception hooks ([808fc0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/808fc0f3a36a269d008927718676c4bed0fe5a99))
+    - implement synchronous EA injection ([0c3709a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0c3709a8957abc99ee6e5fdb6f93b0d958118884))
+    - make crash reporting easier to read ([a73e8c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a73e8c703deafafbd51b9edb4338967963148bca))
+
+  - **PSCI**
+
+    - add common API to get CPU affinity info state ([226388e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/226388eec43abbab012f81970ba9ea0f398c3148))
+    - add hierarchical power state consistency check ([ea2335f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea2335fbeabfa1280610a218a100f7395188e4ad))
+
+  - **PSA**
+
+    - add non-blocking call semantics ([40859e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/40859e2936c52f0640f6935470cd7e40b74bee6e))
+    - implement initial attestation client ([f892a74](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f892a74f3564a696cd934d5736fe38b723f43a26))
+    - preserve blocking wrapper semantics ([884f85b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/884f85be41bb403c69f1923b2febcdc140e2e121))
+    - support non-blocking attestation calls ([127f734](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/127f7343d48f1e06b4e5d03da8269f37c21a05f6))
+
+  - **coreboot**
+
+    - add coreboot_has_serial flag ([0f3411e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0f3411e4eb59c6b77b1da417e5bd356af2acf426))
+
+- **Drivers**
+
+  - **Authentication**
+
+    - **Crypto**
+
+      - add support for AES CCM decryption in runtime ([98d4cbc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98d4cbc5fa13e029af8035aec5a3b70d4a208dd2))
+      - support AES-256-CCM decryption in runtime via PSA API ([4f3d999](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4f3d99974027475e06da0864ef584972c6616104))
+
+    - **mbedTLS**
+
+      - add PSA X509 auth parser ([b793f8d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b793f8d51a6ecc97bf39f4e9ac197800fd1bcd74))
+
+  - **FWU**
+
+    - relax metadata validation for image count and size ([a3d810f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a3d810f6a6b79243d27066881903b94fb26836c0))
+
+  - **I/O**
+
+    - add fw_cfg IO backend ([549b319](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/549b319f36460db48d4f7210a92f97831ef6d650))
+    - add io_erase() to the io_storage API ([1388368](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1388368aad1f41c9e1cacfc1b5e82f6c34982d96))
+    - add io_xspi_nor io_storage backend ([85450f2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/85450f22508b294b5e14dd76506a0f51a073d4fa))
+
+  - **Measured Boot**
+
+    - calculate ev log size ([f21705d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f21705d3e7162039b24ba46a8117a17e4071b8c8))
+
+  - **MTD**
+
+    - add 4-bytes address opcodes for NOR ([ec60e2e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ec60e2ef05d1808682354cb349cbdd06a9ed4895))
+    - add dirmap_read callback ([2e6f73b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e6f73b9856b51639daadf896b4b7be57181e4b1))
+    - add DTR support in spi-mem ([fc074bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fc074bd20485fafc098411a67b4b2628583d785a))
+    - add hyperflash framework ([cc29ca6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc29ca6ce7b97b154071bee777c901467f899ceb))
+    - add reset callback ([c84efe9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c84efe9c0c7338f168569daa997587095548b873))
+    - spi_mem: add octal mode support ([a4f10e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a4f10e27756a7c60b693d23bb8b2f0f6876008eb))
+    - spi_nor: add octal DTR support ([2b52a05](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2b52a05885b6ab998db15212fd8a69f44ce9ceb6))
+    - spi_nor: add octal read commands ([8eb831a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8eb831ad3c10e52a7d60d48e9c50740df542363b))
+    - spi_nor: use spi_mem_dirmap_read ([587a3f4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/587a3f4f9fbedc50f11b5ac14a32d7b6343c8ba7))
+
+    - **NAND**
+
+      - **SPI NAND**
+
+        - use spi_mem_dirmap_read ([5a5209e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a5209e240e61f4f3efd4878f57ede239b824b6e))
+
+  - **GUID Partition Tables Support**
+
+    - add function to retrieve entry by partition GUID ([1bac994](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1bac9946efa1f218d4a0007c21a5c7905f9d395d))
+    - add metadata GUID define ([bc013a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc013a9be305482a6c7f8aff17b4f083abd8da3a))
+
+  - **SCMI**
+
+    - add timeout support for command completion ([5325cbf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5325cbf259aac363a3ee9820e5924eece42a3e07))
+
+  - **TPM**
+
+    - add SHA384 and PCR capability support ([fdf9afe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fdf9afeb07267e814197d4d82fe1e788c9efff1e))
+
+  - **Arm**
+
+    - **GIC**
+
+      - **GICv3**
+
+        - explicitly clear IGRPMODR when defaulting interrupts to G1NS ([ccb3bae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccb3baefdb03d2eafb8484a47b08053705a3875b))
+        - staticize gic_data ([eed59b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eed59b2ec18023709b217c5ca9e2341fd0607899))
+
+      - **GICv2**
+
+        - make IRQ groups optional ([f20dcb1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f20dcb11ff3311de2cda80b09909bb6f2c79ae18))
+
+    - **MHU**
+
+      - add non-blocking MHU receive support ([4561e43](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4561e43ebfee5b8610100ab06da0c7524c75082d))
+
+    - **RSE**
+
+      - add non-blocking support to rse_comms ([625b3fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/625b3fba7ad53551d4e176af9f1bd8f341057d7b))
+
+  - **NXP**
+
+    - platform could set the I2C clock divider ([77ce87d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/77ce87d9f05632a97e1f72cd54f7cb527f5244a6))
+
+    - **FLEXSPI**
+
+      - add GigaDevice vendor helpers ([6615baa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6615baa8bffaaf163e436020072d90749f3b3c82))
+      - add JEDEC/SFDP probe + SCK ceiling ([223e7df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/223e7dfaed0a7afd2932ee2ba00d3675841f9db7))
+      - file-local LOG_DEBUG gate in fspi.c ([389d1f3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/389d1f324d593bf28ab516a7301a8e1c1d86afa8))
+      - flash_info GigaDevice GD55LB02GF ([7ce57c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7ce57c7a91eca6498be67f77cb38574f33a14190))
+      - generic xspi_nor_diag module ([f4f1834](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f4f1834d64ed7f02e2db600bc19c80bbea66400c))
+      - pipeline/kick a sector erase without waiting for it ([ff06675](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff06675892fee0d2452a60236477c5248974c5f4))
+      - skip fspi_init() for BL2_IN_XIP_MEM ([f6ffcbc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6ffcbc7e65f71679f69775753d60bbda894cf1a))
+
+    - **DDR**
+
+      - add a platform hook for cached SPDs ([ac1e7ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac1e7caf637ffe8bb56514bf4e3c3354424f3e56))
+
+    - **TRDC**
+
+      - add MDA/GLBAC lock support ([1847ee4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1847ee4bfde419d1201e9c8b23e9ea8161497341))
+
+  - **ST**
+
+    - **BSEC**
+
+      - add hardware key information in bsec state for STM32MP2 ([fa98079](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa9807996299f163182ea6f439f09c3e531eb87a))
+
+    - **Crypto**
+
+      - add STM32MP21 SAES driver support ([dc0f2af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dc0f2afff3fc7f58ced51a93713497ddcbe6b666))
+      - change PKA compatible name ([48005b8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/48005b8cd3a4e1b8f51ce464b33cf1ecb6ca9751))
+      - check if SAES is already initialized ([7dd90ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7dd90ad0a313c3e00eab4323414d119aaee4a1ce))
+      - improve RNG parameter for all platform ([b9cc82f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b9cc82f024b7841b7703db50d9e63f59d4ea3224))
+      - manage RNG customization with device tree ([80d4876](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/80d48762a7e8c271b69d8782a97863b2f2892c34))
+
+    - **FMC**
+
+      - add RIF support ([090d54f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/090d54f0c0a7fce8c5bc4e45fd09fa92ec69147e))
+      - make the reset optional ([a91d6e5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a91d6e55e7129296994cdc43c12ca09a683ace77))
+      - reset FMC2 if CFGR access is allowed ([3be0c7e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3be0c7e6f73aabdbd95b284e2d2be516866c8dc7))
+      - update the driver to support STM32MP2 ([7c7ef87](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c7ef878de9c859144c134b693dd175d80fb8a76))
+
+    - **NVMEM**
+
+      - add nvmem framework ([f52ba43](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f52ba43a41e5f06b2d7b60a2b41e21fbb4650723))
+
+    - **SPI**
+
+      - add hyperflash support ([6f9010b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f9010b7a5bb7dc0c850bc39ad4320e23586f5b3))
+      - add OSPI calibration ([2b2c3aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2b2c3aa2c17508381008505316e00c90436fd129))
+      - add the support of the SFDP calibration ([7b98143](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b981433a9d04fae539af7338e52a302fa01ca5b))
+      - multiple fixes added for DTR support ([224e3e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/224e3e75b85a1e10abfa3cab09a805f9a260e4f2))
+
+- **Miscellaneous**
+
+  - **DT Bindings**
+
+    - add S32CC SCMI clock IDs ([381ca8a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/381ca8ae1c4d4ccdcff0e5d14b2a98557cc19d43))
+
+  - **FDTs**
+
+    - **ST**
+
+      - **STM32MP1**
+
+        - **STM32MP13**
+
+          - add nvram (NVMEM) node under tamp in stm32mp131.dtsi ([2cd8ff3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2cd8ff328cb089f010d79be2a58cb9256976ccd5))
+          - change PKA compatible name ([f06166d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f06166d4b8647009de3d4b263a552bab21f1305a))
+
+        - **STM32MP15**
+
+          - add nvram (NVMEM) node under tamp in stm32mp151.dtsi ([552e3d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/552e3d3396b679f3e22509182df923e5171b81f4))
+
+      - **STM32MP2**
+
+        - add alternative I2C7 pin muxing ([09f4138](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/09f4138ca3b9c1d89d2badd7870feacd57d8e4bf))
+        - add Engicam MicroGEA-STM32MP257D-RMM board support ([c88953b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c88953b006749fd18f94f7156481c0bee011cb0f))
+        - add fixed IO compensation on vddio regulators for stm32mp211 ([c224011](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c224011f617dda628cf2be911b4759b88a87b986))
+        - add fixed IO compensation on vddio regulators for stm32mp231 ([2c77ec5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c77ec5410b7fb1151ded48ee1f2adba70afea84))
+        - add fixed IO compensation on vddio regulators for stm32mp251 ([bfa3e01](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bfa3e01ba3615c0df1000bff3573853617cb3855))
+        - add LPDDR4 1x16Gbits 1x16bits 1200MHz configuration ([e27b824](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e27b824508737822b6904a7dc04d1972ede71a08))
+        - add nvram (NVMEM) node under tamp in stm32mp251.dtsi ([594057a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/594057aef7891c594e1c8f4958512f666a171489))
+        - add OSPI muxing ([7d172c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d172c574098d3bf8d89e9ad29f9e1a6f27a65b7))
+        - add OSPI nodes on eval board ([17440a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/17440a5fe471718f0bd0d0e4541885906059b5b9))
+        - add OSPI support ([d3e15b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d3e15b1dbc5864131221454d0262f86e7d5a090f))
+        - add security nodes ([6896b1b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6896b1bc6b32398a4b1775efdd5eba43e8921eb4))
+        - enable HASH, PKA and SAES for eval board ([3fa4714](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3fa47142814cba25fb8b290643fe5850c7e13cdb))
+        - update DT for TBBR ([d9af28d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9af28d3d1a12ed29b633fe0ccf489d42963ad04))
+
+        - **STM32MP25**
+
+          - add crypro peripherals ([8e37d1f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e37d1f6be12d35cc1ceab6cf6cb476b8635e5f6))
+          - add default hconf1 OTP value for stm32mp257f-ev ([4a133a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4a133a5678ceab104f3f51f2e451635999e5366b))
+          - add eMMC supplies on eval board ([f924d7d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f924d7d1f81d6d7db480900c0a75e52584a5abd4))
+          - add FMC2 support ([dce1cfd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dce1cfd1b4966d5622d890933df021a5dca10fa2))
+          - add SD-card supplies on eval board ([7cb47e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7cb47e40d274950f8805e2575702259e9ba3fb6c))
+
+  - **SDEI**
+
+    - use per-cpu storage for PE state ([2c1b734](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c1b73427412b36531b8d4b2ec30a5829e19ccf9))
+
+- **Documentation**
+
+  - **Miscellaneous**
+
+    - add commit message guidelines for new feature additions ([afa1178](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/afa117826c1740114e7c8019b89a6647a03325a5))
+    - add documentation page for BL31 LFA ([8936385](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8936385d33a3ee77642f1bf3dda41c538d935fca))
+
+  - **Changelog**
+
+    - add nbxv3 scope ([34d1efc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34d1efc7c4fa7cae23a0cc2d76fd7e5c40483d60))
+
+  - **Maintainers**
+
+    - add a script to sync code owners to Gerrit's config ([9f13a18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f13a1808ea915fa67e1800b5616d9b5ead01fff))
+    - add code owner groups for missing components ([0aaa22b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0aaa22b9644a4bfd605fa40596645e0cc09a880c))
+    - add per-branch gerrit notification rules ([39e1d16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/39e1d163fbb6b5d781922c60e8446037e03380f6))
+
+- **Build System**
+
+  - add encrypted payload as FIP dependency ([e32e6b3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e32e6b3ecafd206039eb610169659362653c36d8))
+  - add Marvell DDR driver submodule ([f373e93](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f373e933377c8c3e7c5f1d0c6f5e552c84afad98))
+  - add per-library ASFLAGS support to MAKE_S_LIB ([93a2191](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93a21910e9fa1f84d4ac4570b8ab333098931acb))
+  - enable -Wundef for C files if W >= 1 ([ccb3eb9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccb3eb9aefd8b2f6d762366c4c7ba0a2e81b720e))
+  - introduce BL_FLAGS ([c208645](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2086457307204726be11ab4cbe55cb5013ea569))
+
+- **Tools**
+
+  - **Errata Automation**
+
+    - add CPU discovery and register resolution ([fe42286](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fe4228671f9910c16ddc1dda78fffb14f62c799c))
+    - add domain models and document handling ([81256c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/81256c51d4f0623de3d06c0e096deda57b5de9c7))
+    - add Poetry package configuration ([fdbda96](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fdbda96ab85ced7486ecdb37545cb1a26811e8cc))
+    - add TF-A source file editors ([c953e4b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c953e4b40cb3ec7fb273771687bb185418813449))
+    - integrate end-to-end workaround automation ([da7958a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da7958acb6e8bb0ed7981f7cdb5e671d22125488))
+    - skip errata fixed by MinRevision ([b9e4ede](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b9e4ede4130ccbfc1b2b512a2efdfe6d6cc35eb4))
+
+  - **NXP Tools**
+
+    - create_pbl: add -x for XIP BL2 ([722dd5f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/722dd5f1f40bce8033c245645a8e9e4034f729be))
+
+  - **Firmware Encryption Tool**
+
+    - add support for AES-256-CCM ([0cd38e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0cd38e0bde8828f020796209e476170b57f68542))
+
+- **LLM assistant tools**
+
+  - add `new-cpu-feature` agent skill ([17730aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/17730aaf7270e7ef98e6523327eba390e5dff3ad))
+  - add AI extraction and classification ([ba5e2dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba5e2dd3ddbb888a1763ae85da369e984af1b941))
+
+- **Tests**
+
+  - add a unit-tests poetry group ([8be4393](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8be4393f62c2ec653faa7c874a8fea5e4c7a3c08))
+
+## [2.15.0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/refs/tags/v2.14.0..refs/tags/v2.15.0) (2026-05-27)
+
+### ⚠ BREAKING CHANGES
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - do not enable FEAT_RNG with v8.5
+
+      **See:** do not enable FEAT_RNG with v8.5 ([6d39125](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d3912590f20308549c45c33301858d1975b0745))
+
+- **Bootloader Images**
+
+  - **BL2**
+
+    - This patch also changes all existing platform files and
+      functions that use format bl2_el3_* to bl2_plat helpers. If any platform
+      or out-of-tree platforms that need to support running BL2 in EL1 or EL3
+      must now handle it in bl2_early_platform_setup2 and bl2_plat_arch_setup.
+
+      **See:** support RESET_TO_BL2 and ENABLE_RME ([8c82427](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8c82427369f21d2e4888a3ac40cd83290263f454))
+
+- **Services**
+
+  - **RME**
+
+    - **RMMD**
+
+      - RMM v1.x compatibility is now disabled by default.
+        Platforms which continue to rely on the RMM v1 ABI must explicitly
+        build TF-A with `RMM_V1_COMPAT=1`.
+
+        **See:** set RMM_V1_COMPAT=0 ([b986631](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b98663177050a40a1b0995ddf0cebc8547b96750))
+
+- **Libraries**
+
+  - **CPU Support**
+
+    - make ERRATA_SME_POWER_DOWN work with the recommended state ID
+
+      **See:** make ERRATA_SME_POWER_DOWN work with the recommended state ID ([93c7e70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93c7e701917c2658f9063a9eaeb1336588b1e4c4))
+
+- **Drivers**
+
+  - **Arm**
+
+    - **RSE**
+
+      - platforms can no longer retrieve the host ROTPK from
+        the RSE as these are no longer provisioned.
+
+        **See:** remove host ROTPK support and test ([bd14181](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd141810f456f9852cfaac00c538259f3274bab0))
+
+- **Build System**
+
+  - Mbed TLS is now included in the TF-A repository, and it
+      is no longer a requirement to pass `MBEDTLS_DIR` to the build system.
+      Please run `git submodule update --init --recursive` if you encounter
+      issues after migrating to the latest version of TF-A.
+
+    **See:** add Mbed TLS submodule ([bc9a699](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc9a699d9c2eb3d49945d66dc97f59311ee37794))
+
+  - LTO has been enabled by default, which may cause
+     unpredictable issues for platforms where the linker scripts have not
+     been designed with LTO in mind. Please report any issues to the
+     [mailing list](mailto:tf-a@lists.trustedfirmware.org).
+
+    **See:** enable link-time optimization by default ([fa28b3a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa28b3afd3dc12d3eff922f61520dd0bab52755e))
+
+### New Features
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - add support for FEAT_HACDBS ([c2d6bbd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2d6bbdc87e5051554dc288f00c3cb6682b3f2ab))
+    - add support for FEAT_HDBSS ([7e58ab3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e58ab32403a88614de7d241e1586809bf888c25))
+    - add support for FEAT_STEP2 ([b6cf126](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6cf126a42376275a313bd2b41c9400368b838fd))
+    - add support for FEAT_UINJ ([4286d16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4286d16f0fc3b0b97acb9900726658c1a6968f8c))
+    - add the newly analyzed features to FEATURE_DETECTION ([5eceb40](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5eceb40373a146f668115cb3be8c50176676c404))
+    - advertise support for FEAT_RASv2 ([caf00e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/caf00e1b81f16be760b1270fee261306a2524de7))
+    - bump FEATURE_DETECTION features up to 9.5 ([bef4849](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bef48492271e195e6c8267ff7b9c0af0cf807d93))
+    - constrain RAS_TRAP_NS_ERR_REC_ACCESS on ENABLE_FEAT_RAS ([0e3e882](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e3e8829f6e159c6ea538ffc5b70c157ad00f5b9))
+    - enable FEAT_RAS for FEAT_STATE_CHECKED again ([553c24c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/553c24c3ad1fd996b4ae873b09a325c1747990a8))
+    - enable mandatory Armv9.4–Armv9.6 features by default ([9838436](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9838436c8dff40525fe572ad9304ae65c2368994))
+    - enable USE_SPINLOCK_CAS to FEAT_STATE_CHECKED ([38e580e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38e580e6411c7a2eb2801a6aacb0a19bb9b1ac46))
+    - update FEAT_SB's FEAT_STATE_CHECKED status ([9dda408](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9dda4082afac4e87cbcf7ede6f9ef43961d1a960))
+
+- **Platforms**
+
+  - **AMD**
+
+    - custom package linker infra ([89aae9a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89aae9a1f480bf0c98fa6f3b6593c9ac29b9c18c))
+    - support multiple custom packages ([87daf65](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/87daf659012bc6f9c5f59ee70b69f6e372bed166))
+
+    - **Versal Gen 2**
+
+      - add build macro support for IPI_ID_APU ([6244ccf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6244ccf69873a96439bc9b2650c7ff36118fca11))
+      - add dynamic fetching of core and cluster ([31dac54](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/31dac54d59c96978d948a512938f894fc68ae174))
+      - add PM support for 1-cluster 4-core topology ([0994aef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0994aeffd5460def791b7ade4fe5fb05d04e2422))
+      - add static topology via build arg ([c0bb80e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c0bb80eb40103cf284d1c8124ebfbb18369669c2))
+      - support alternate core as primary (non-cpu0) ([90cdb04](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/90cdb049c20cadf1d0daf1a2737b888f97e330e5))
+      - update plat psci based on dynamic core and cluster ([ea435c8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea435c86b82efe64526ba6e164391292356de3f7))
+      - use runtime core/cluster variables for dyn topology ([a6d4318](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6d4318d97171442f0787e99c960738f06b2a65c))
+
+  - **Arm**
+
+    - allow custom BL2 mem params ([7622cec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7622cecc2c07fb56a520b584598009d87e7411be))
+    - prefer GUID-based GPT partition lookup ([d4e8772](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4e87722e414a66c47ef638db376bf3fedc8ec64))
+
+    - **Common**
+
+      - introduce SMC validation framework ([92d6ae6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92d6ae607eaa5516bed468d357f8b7c5945a651a))
+
+    - **FVP**
+
+      - enable discovery of two Secure Partitions for live activation ([bec6bd0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bec6bd012e9e14e735c13d7fdda0505979e32461))
+      - enable FEATURE_DETECTION on FVP ([69871af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/69871afc2117df15e53d591544328ec94b04a442))
+      - extend image decryption support for FVP ([d81b3bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d81b3bc12918f521619e8e703c8d8ad59c4e5d12))
+      - fix PLAT_ARM_FW_HANDOFF_SIZE ([ac18ce2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac18ce2bfe2c94c4265ec42586fb51a1b1fb3213))
+      - implement SP live activation callback ([5a76376](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a76376012085ded268fb941f536bfe1aa882e5b))
+      - introduce SP live activation component manager ([4cd4918](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4cd4918843932c874bde5377c90e88756aa69261))
+      - load SP_PKGs with TRANSFER_LIST ([6ae88e2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6ae88e2859b25b46c1ef3213eb1a2b31aaeb97b1))
+      - pack/load tb-fw cert with ARM_FW_CONFIG_LOAD_ENABLE ([636654d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/636654da25096a4dc68108ed110572fa5e7080cb))
+
+    - **Juno**
+
+      - increase BL2 stack size when MEASURED_BOOT ([1e68092](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e6809268f5f5d86aade1e074c4d5ede439999d0))
+      - increase size of PLAT_ARM_EVENT_LOG_MAX_SIZE ([66c0674](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/66c0674276f181970479db19474f44baddd6939b))
+
+    - **Morello**
+
+      - add capability load/store/track support to MMU ([6a548c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6a548c34675da49dfe59ee93b62af324e1a73157))
+      - add missing is_feat_amu_present_asm function ([3d3d1d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d3d1d84b237b4507810dbff85adf7c09888f0a3))
+      - add Morello capability enablement changes ([27bc138](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27bc1386f00a2a5089e27ff00f97b41821dc08ed))
+
+    - **Neoverse-RD**
+
+      - set the correct Arm version for rdn2 ([b928b7f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b928b7fc840e7094ae8eb21e800892d9775bc940))
+
+      - **RD-V3**
+
+        - use SFCP PSA call instead of RSE comms ([66e46af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/66e46af64f0c15ee2ddb22fda39df836c6ec1937))
+
+    - **TC**
+
+      - add fpga flash regions in spmc manifest ([66d0d75](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/66d0d75228e191241169e629aa87763bfbaec6c9))
+      - add tc_sfcp.c ([05076cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/05076cbf009dc60f7a197a6be792786bc56d5491))
+      - enable workaround for CVE-2026-0995 ([0bc52ef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0bc52ef2a0588e29865ef06e6a9094a37aedcf2c))
+      - set Arm CoreSight context loss property ([b79eb3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b79eb3ef1e27bcd275806991bb4db847d3bea7eb))
+      - support 6mid2big CPU topology for FPGA ([f84905d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f84905db83ebf7777b55ccbfba8cc845eb3d9b8b))
+      - support buildroot ddk runtime integration ([743de0e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/743de0eab253235096798df00c60d0d46e0cefd7))
+      - use SFCP PSA call instead of RSE comms ([65a4925](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/65a492522d60a889ac5b8a394a1ae6511df8a610))
+
+    - **Corstone-1000**
+
+      - add Cortex-A320 support ([25148ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25148ce39d76cde6a427afad2af130ebebd6c1c5))
+      - make mutlicore support platform generic ([5c9b030](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c9b03033db80404301099c2395d2ed5199d7b4a))
+
+    - **Automotive RD**
+
+      - **RD-Aspen**
+
+        - add DT buffer and IRQ setup ([761d0c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/761d0c72c32bfd45d2a2bedbf92e5a0e629729d6))
+        - dump the CPER buffer contents ([96f40c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96f40c7b2b843ff830d52e371a8ef72d3497ead3))
+        - enable measured boot ([0bf4d2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0bf4d2bcf5f126064009f0e1d2ca1b4922e71928))
+        - event handler for CPU RAS ([0702fe7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0702fe72cf4cc8ace77530f484456b2a7d450919))
+        - generate CPER at TF-A EL3 ([cbad38f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbad38ff58980c4abd7c8f603f24870435883ac4))
+        - intr RAS handling for PC CPU ([3f3b9ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f3b9ec69730d5bc02aab7da2cb7cc0f8a30c130))
+
+  - **Marvell**
+
+    - add odyssey platform header files ([4b8b8d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4b8b8d742823340bcd3e235ba6b5f306e644a90b))
+
+    - **Armada**
+
+      - **A8K**
+
+        - add a80x0_nbx Free Mobile board ([88a6e61](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88a6e612923c34a4804ffc41ec6e04f7b31e0e79))
+        - add user callback for skip_image ([7b46c62](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b46c6245a5ad70909f14cfd8f50165b6bd19cba))
+
+  - **MediaTek**
+
+    - support write-access for DSU PMU in EL1 ([eb949d9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb949d9974bbe2f5675fb6eba3fb5184214226d7))
+
+    - **MT8196**
+
+      - add audio SMC cmd implementation ([6866675](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6866675ae17a94e85a913c71b75f01c3de9290c3))
+      - add booker driver ([997eba3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/997eba328088d83618cd0500e52787f7fbf2d0f8))
+
+  - **NXP**
+
+    - **i.MX**
+
+      - **i.MX 8M**
+
+        - keep console at runtime when building TF-A/bl31 with DEBUG ([d7f0864](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7f086496bef36f26b081219654e86be39167215))
+
+      - **i.MX 9**
+
+        - **i.MX93**
+
+          - enable the s401 clock on/off handshake ([38db815](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38db81525afd44961d07da5247557ea49fc30a7d))
+          - optimize power switch acknowledgment timing ([7e8caac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e8caac6440a18f501bb87df5e8d71180756e472))
+          - retrieve SoC info from EdgeLock Enclave ([78df8f7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78df8f74c8f60e7c1c10b4a88acfec94435902fe))
+
+    - **S32G274A**
+
+      - **S32G274ARDB**
+
+        - add DDR FW binary check ([4c117de](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4c117de6bae3aa2291eed84aee893d685bf67efa))
+        - add DDR FW entry to storage ([ced66a7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ced66a7c4f8d1c72a3538109561dff47972e917d))
+        - add DDR init call ([83971c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/83971c4ad9192029ab0dc82302baa9e067da64aa))
+        - add DDR PHY mailbox support ([30c8a20](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/30c8a20d3c5a2163eb676da7f0d575d3a9499fed))
+        - add DDR post training setup ([a60aeae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a60aeae75c0596cc594ea4e881bef62f9ead247a))
+        - add DDR register accessories ([a4efd42](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a4efd4289f53b5c3f477e72a421214045c5c719b))
+        - add DDR training stubs ([5423906](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/54239065309a41a5b7901b928fc13723fd3483db))
+        - add support for DDR img in FIP ([ce775d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce775d81da708bd349bb7b1725e1c91eb7f6f8a2))
+        - add top-level DDR init ([e0b79c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0b79c5798f4971c6aa0a0fe54c73b0612296765))
+        - add training for 1D and 2D ([47f0a59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/47f0a591a46da853bafdc7c3936836f6b4733cb5))
+        - document DDR integration ([a482ee2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a482ee2380a9e585e231377bbda27c88ab1dead8))
+        - load BL31 and BL33 to DDR ([7ba9e47](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7ba9e47a1cfac3bc103c97e3535f73dfb5e6ac84))
+        - map regions used by DDR driver ([bfcb0fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bfcb0fde9e219091465812a6cbc1d27fbad23eb3))
+        - use DDR reset deassertion ([717ab11](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/717ab11b0bdd984320db3285f26b404e8d606817))
+
+  - **QEMU**
+
+    - disable fpregs traps for QEMU in BL31 ([949b0d4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/949b0d4610b154017941be3faf4e7865a6f6d71d))
+    - enable ENABLE_FEAT_RAS and ENABLE_FEAT_SB ([996d08b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/996d08b8b909250327284ee42cf218c0773ff233))
+
+  - **QTI**
+
+    - add support for Lemans SoC ([b4d4a10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4d4a105f131901c8ff0e7a481f6bc6807ce0969))
+    - extend interrupt dispatcher ([4cf39ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4cf39ffc7d6d109cdd834f25684b083fcf4b020d))
+    - integrate access control stub ([c533f76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c533f768d90a97df2e1879dbbceb3d37337b3b9e))
+    - integrate qtimer stub ([41df20a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/41df20a3f434db349d9b6d87a43b9c575e3cf881))
+    - integrate sec_core stub ([88f1171](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88f1171d85dd1ce0c8cc7bc300ddb006d4f36e72))
+    - integrate watchdog stub ([e1ef7e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e1ef7e64994647df764681f3a572ef8e3b9bcb68))
+    - port SMMU driver from QTISECLIB ([5534dad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5534dad81585eee5d89d9a20317c45aeea18b363))
+    - reorganize bear-based SoCs under a common family directory ([22170af](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/22170af6bb22ef6f2c073ac57a2afa3fc8fd0fbd))
+    - reorganize hoya-based SoCs under a common family directory ([f575472](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f575472eb217b1760e239b646c5fc8e68b0e4046))
+
+    - **Kodiak**
+
+      - add access control driver ([6ae8fce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6ae8fce3dea5b8f8054de52a1d8721ea4e96a669))
+      - add qtimer driver ([9743b9d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9743b9d97681a19c746b44173980600d9d5c3f30))
+      - add sec_core driver ([a757f5f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a757f5f89394ba6ca8ce09632455173c63444297))
+      - add watchdog driver ([349fe8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/349fe8c31f69348440a60dc814a04688d9ca7641))
+      - build XPU bypass only when bypass is enabled ([0510141](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/05101419120e795a49a850ecc2dfcf03023410b7))
+
+    - **Lemans**
+
+      - add support for lemans EVK platform ([cba81c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cba81c39591e0e051648807f8e5b851f72862c2c))
+      - expose dcache flush all callback to QTISECLIB ([a9d7f98](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9d7f9856e8d275ac1d6424d765d9a79b525aca3))
+
+  - **Raspberry Pi**
+
+    - **Raspberry Pi 3**
+
+      - use transfer list to carry the event log ([2de6d44](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2de6d441bfd25a38d17209ee9d86b58bbf6e6101))
+
+  - **Renesas**
+
+    - **R-Car**
+
+      - add initial BL31 support for Renesas R-Car X5H ([f180a3b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f180a3b7e0a65450ba1c8900079e42babfe0e787))
+      - fold console_rcar_* functions into rcar_printf.c ([4a6b037](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4a6b037d87199ea63602be38e41272ab0d00172f))
+      - rewrite console_renesas_register() in C ([ded1b9c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ded1b9c73ccffef61616d353e63fe4d0ea279c19))
+      - rewrite SCIF driver from assembler to C ([656a856](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/656a8564ec06a4f737c2eeb9fd6e580e8f002c14))
+      - test only for SCIF TX FIFO empty before writing the FIFO ([c83fb4c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c83fb4c399198118705fe0c22617f5f0d0213e72))
+
+      - **R-Car 3**
+
+        - add R-Car Gen3 M3Le R8A779MD SoC and Geist board support ([ac41faf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac41faff6393381ed94142f07924ccc766a40591))
+        - rephrase RCAR_BL31_CRASH_BASE definition ([ecf9c23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ecf9c231064a9a66c841879e878219be7685e265))
+
+    - **RZ**
+
+      - **RZ/A**
+
+        - add initial BL2 support for RZ/A platforms ([2aa6335](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2aa63355ee724dc1cf15e614a9ef80d5dd46c129))
+
+  - **Rockchip**
+
+    - **RK3568**
+
+      - add early CPU reset mechanism to enable crypto function ([0738365](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/073836598f2aba3ee6ba024be145042fefbf094f))
+      - bring DDR firewall naming in line ([5e4a490](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e4a490dbbfa5ee1aa5b3856793ab132da759f8f))
+      - move existing secure init to separate files ([1dc8eb9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1dc8eb91c7090e3b04e7717368cb6484c0ff74f7))
+      - protect TF-As memory area with the DDR firewall ([1248db7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1248db70b9622c4f886d2a443e52f1e7a243022e))
+
+    - **RK3588**
+
+      - report actual measured PVTPLL clocks ([d2d6928](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d2d6928641bacfa2370a9bb38cdddad229d99ad6))
+
+  - **ST**
+
+    - add a halt on panic flag ([041b406](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/041b4064533555475b8d8e69d9ef72447cc98d3c))
+    - add stm32mp_gic_cpuif_enable/disable ([7fa282a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fa282a316b6743cef48a6fbd72c8eac61ffdf44))
+    - add STM32MP_SUPPORT_PM flag ([0870faa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0870faa2c94fa1d638ff37536c52751b6b25c608))
+    - allow the use of clang as linker ([abf5915](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/abf591562dd88ee1b839539175fdc348957fb59f))
+    - disable FWU on serial boot devices ([25bfb4a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25bfb4af284f8749ab30da1e6a75c9e7160782f0))
+
+    - **STM32MP1**
+
+      - make stpmic2 usable for STM32MP1 ([d404b27](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d404b2741cdd2394ac7410277257de972711c1a5))
+      - remove stop watchdog when going in low power ([8db6a92](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8db6a9261bef0bedcd42e1c51600be3c079fee44))
+      - rework ddr supplies handling ([ae25a7b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ae25a7bb0e8eab49545b54340fb0701437b22395))
+      - update STPMIC1 driver to handle more properties ([f86b751](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f86b751223fb16040b4957437a38657143cc328e))
+
+    - **STM32MP2**
+
+      - add a ca35ss driver ([48545b3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/48545b381ca59f193dfb053d98e1a7f93274026b))
+      - add a new stm32mp21 power compatible ([8621405](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8621405684f45f14000019a1958f5f7c66ef9526))
+      - add RIFSC USB configuration for variants ([052e0c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/052e0c0025038a989bdb2bc1745b5f5e592fe7e6))
+      - add watchdog support ([9529933](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9529933b3b5d2e36097eac703e5fb99dc95a2e12))
+      - define UART8 and UART9 under STM32MP25 flag ([6715534](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6715534bec9cf5dfbd1c55c069f4592675e2423e))
+      - enable watchdog driver ([258c471](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/258c47118fc00f1ea843593ca5ba409e074fd250))
+      - include dedicated RIFSC ID headers ([c7143a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c7143a40090e3b0c9c176a7287d76cddaf727cf7))
+      - introduce MCE encryption level in RISAF dt-bindings ([00da809](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/00da809cfe757e39ed3047cda3d00fcc15411a24))
+      - manage core 1 enabling ([376ac16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/376ac16008d8f0a2b6b865689b90b1f6b3a1fe12))
+      - manage RISAF MCE key for STM32MP21 ([7a563a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a563a6f0e932e8622227f4b9dff2521063483f9))
+      - remove function stm32_iwdg_shadow_update() ([c455c1b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c455c1b766db21a1763718d9813217b68dacbeb8))
+      - stub PM code in serial boot ([e976546](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e976546082df6758bdcb2962146eee039805931e))
+
+      - **STM32MP21**
+
+        - add RIFSC IDs bindings ([ad1fca2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad1fca27495bdd6015f675f663edbd14d2e68711))
+        - add SoC part numbers ([3d797c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d797c711174505f6229c9f583f94b6901f74616))
+        - display package type ([44b96cd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/44b96cd70ef5927f19f9b69cb0a6b6e7224835e2))
+        - enable USBOTG DFU ([838de22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/838de220bde3a80716a0cc0fbcf677ef5caed19f))
+        - manage STM32MP21 DT overlays ([e0a6bfe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0a6bfe87f84f505d8b26432d2405015cc77c329))
+        - remove GPIOJ and GPIOK ([b112cd9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b112cd904ee42d50fc86dcaae10f5cb513858737))
+        - update boot API header version ([c91fd51](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c91fd51f92511f38eb94919a86ee3c8951a1e8a2))
+        - update SRAM1 and RETRAM base address ([185252d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/185252d7fff29434e965cd1225312a7a6891a6ed))
+        - update STM32 header size for STM32MP21 ([76043d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76043d81b56e3e11054c23d8be74bb09374efd45))
+
+      - **STM32MP23**
+
+        - add RIFSC IDs bindings ([f9c665d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f9c665d225873f25043540eb09582ff7a5dd6f9f))
+        - add SoC part numbers ([d80e7fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d80e7fb102fd4b5723a477b5aa32db3da94f968b))
+        - display package type ([260b1c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/260b1c26ed2857725f7daf58ba40886693761a7c))
+        - manage STM32MP23 DT overlays ([080a672](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/080a6729ba49ad180a56f30e651e58fe642ef7ae))
+
+  - **Texas Instruments**
+
+    - add clock device integration to TI clock framework ([cd88365](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd88365f504675888e037f64fb87cb7fa3b929cd))
+    - add clock operation request handler ([367abca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/367abcac818d2fa5545cf5968c2009ffd46a9ba5))
+    - add device group filtering to clock initialization ([574e3fe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/574e3fe78537292a81a76c2b0059df9b92691592))
+    - add device state request handler ([61dbb0c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61dbb0ca6805fcddb04c6a97574b5ed5d674171a))
+    - add message to encrypt tfa during suspend ([ea83fd8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea83fd87c1243e38337fcb4d4b789d4fe1c21ad7))
+    - add support for scmi power and clock mgmt ([b5c7f3b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5c7f3bff4cbc9f3f3971af067ab70f0ef093b9e))
+    - add support for TISCI firewall APIs ([481aabb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/481aabb1ca08a9d137fbe31e7ebcb8777697b535))
+    - add TI 16FFT PLL driver ([757df43](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/757df432b55fef2636b8fe8394a5ba098abe3f94))
+    - add TI clock divider driver ([243873a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/243873aadcc4b048c08307a5c5f17e72024c3028))
+    - add TI clock management framework core ([6b875d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6b875d381b33d41f9ef46a4d5da1986ee8b0e210))
+    - add TI clock multiplexer driver ([8a46d04](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a46d04d0aab97f31bd283b8536c6d83077023ab))
+    - add TI core device management driver ([43b5c09](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/43b5c0951cf803f4656dc27e79deb1d4377fd435))
+    - add TI device clock driver and power domain API ([6f2a879](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f2a8791a5fa32b5321f6ae7c23b5295ac545d85))
+    - add TI device power management driver ([92ee37f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92ee37ffb1d575286430d2bd51b5d242628f8d2d))
+    - add TI device preparation and validation driver ([bc55e13](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc55e1313c36f01779ace623d2e0a02c9c69842f))
+    - add TI device PSC integration layer ([a1a3a16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a1a3a16f2f866d69b5973b29674175152d0616e9))
+    - add TI fixed clock driver ([db8a399](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/db8a399c538ac47777d8012136a0801a333469af))
+    - add TI generic PLL driver and control ([28c0633](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28c063335ae7caadc6ed4975501de3af455a4d96))
+    - add TI high-frequency oscillator driver ([73c2e6c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/73c2e6cb8cbeb5450266358e084fb6dc7ff4f5c2))
+    - add TI low-frequency oscillator driver ([aabf6fe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aabf6feae211ca2e89cdb91bf7a80b59b995a260))
+    - add TI PSC hardware driver ([f6db41e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6db41e0666269cf0a6bd4d95a8f2c4ad1cc815a))
+    - cache the response for msg_version and query_caps ([a9d0d6a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9d0d6a252cd420c2b1d9746352c3bec85061281))
+    - platform_defs: increase BL31_SZ ([1022574](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1022574d40c53a5725d1852b344f1cc629dfd3a0))
+
+    - **K3**
+
+      - add SoC detection support ([e76a0fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e76a0fc4c999529801053177495932ac7a03dbec))
+      - choose PLAT_CLUSTER_DEVICE_START_ID depending on the SoC ([9b1350d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b1350def9f51e5487fb42f5f041efceb73456f8))
+      - handle suspend in case of LPM_BOARDCFG_MANAGED ([76500ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76500ceaeefcda967d8a1f4e30bb04f9fe0425a2))
+
+    - **K3 Low Power Devices**
+
+      - add AM62L DDR platform shim and EVM board config ([9527667](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9527667d5b5e1abd373a34f5106bfdc67b87c752))
+      - add BL1 platform definitions and integration for AM62L ([d26945f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d26945f47beaf6e98ee13564a9fd2acf25c382bd))
+      - add board specific power management drivers and data ([3fd3906](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3fd390699594a6fa1036b73aefdb7c7734a90579))
+      - introduce Cadence LPDDR4 core driver for AM62L ([5421f84](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5421f84b7e553c16894d7732a6ed531bb661e721))
+      - map devctrl regs ([a4e6321](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a4e632129a66728734ea0ea0ebb240039786694a))
+      - optimize firewall configuration to minimize boot time ([ad6ffb1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad6ffb14d1ad880bd1e849e138c9ea8f3623d45f))
+      - re-configure firewalls for TI AM62L ([6af16d1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6af16d1790ad7995a24f36660fc8ec35e8bb7c46))
+      - scmi: init scmi server ([75d75b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75d75b536d22f5935869c2b9b2a286b53e4e0b61))
+      - support SCMI protocol on k3low ([1b2b4b4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1b2b4b41ee6a963d1a2daec1ff01a84171034d20))
+
+  - **Xilinx**
+
+    - **Versal**
+
+      - add build macro support for IPI_ID_APU ([27746e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27746e4ebbae028b5990e13d8917b12d2ad33b5d))
+      - add support for TFA_NO_PM configuration ([e76ac8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e76ac8ef778a3a0f0a32a3d5a78a270b02f9357c))
+
+    - **Versal NET**
+
+      - add build macro support for IPI_ID_APU ([ab8120a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab8120a5580385f8358048828fe312075d866450))
+
+    - **ZynqMP**
+
+      - enable PM_QUERY_DATA bitmask merging with FW ([dfe8d0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dfe8d0fb294a3e398308acd65559cb4ad67701fb))
+      - forward unhandled PM_QUERY_DATA to firmware ([3266844](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3266844a332847ad54bf0fe87d3a08709f816c8b))
+      - sync PM query IDs with firmware ([0d2ec61](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d2ec61ff848fe4846ac6401c5e4402cd51436b4))
+
+- **Bootloader Images**
+
+  - **BL2**
+
+    - support RESET_TO_BL2 and ENABLE_RME ([8c82427](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8c82427369f21d2e4888a3ac40cd83290263f454))
+
+- **Services**
+
+  - **RME**
+
+    - split off ENABLE_FEAT_RME ([dfdbda0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dfdbda02e5ae770c510520ff8f697ae634373fc7))
+
+    - **TRP**
+
+      - add support for rmm 2.0 abis ([da1a043](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da1a04336d0c143e655c9d9ffc2abcb3c3da57eb))
+
+    - **RMMD**
+
+      - expand RMM SMC return registers ([01c4821](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/01c48218167157765744e0dc9e419bbdcff6218a))
+      - extend RMI function ID range validation ([bd5ee0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd5ee0bce9c33cb24acfc076e173266fe537eee7))
+      - replace ENABLE_RME with ENABLE_RMM ([b0ddba2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b0ddba24fe15ae6dd1d23eae165496de86e3a923))
+
+  - **SPM**
+
+    - **EL3 SPMC**
+
+      - support 16 args for FFA_CONSOLE_LOG_SMC64 ([cdb520e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cdb520e03db621eedcf73c0da6655024db4b282f))
+
+    - **SPMD**
+
+      - helpers for SP live activation framework messages ([0080c2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0080c2c34f11cc4e424e64f017657480a28d99cd))
+      - support FFA DIRECT_REQ2 for logical SP ([065fa8a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/065fa8a97ce8abb602d0c91719684f5f68ad7a9d))
+      - support for extended partition info descriptor ([60cef66](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/60cef669af9b16bd27df8ee03b423b1842c9d530))
+
+    - **SPM MM**
+
+      - fix wrong range of SPM_MM ([6c79953](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c79953cd6d9a93d3c71796be0e056b4fbb3c72c))
+
+  - **DRTM**
+
+    - check for DLME image auth plat support ([c743d87](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c743d8770c2e958d04910a1837a5329131abfc04))
+
+  - **FIRME**
+
+    - initial commit of FIRME service ([c359aeb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c359aeb17e7078722df94c05ed93524458ce2ba6))
+
+  - **ChromeOS**
+
+    - add GSC, DRM, and Stable HUK SMC handlers ([33fc163](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/33fc16372d149af6ef35fb4cef00b151ce04c9f1))
+
+  - **Live Firmware Activation**
+
+    - build flags for SP live activation support ([f5cb144](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f5cb144df1d96c9adf45fbf2376b4068d16d8701))
+
+- **Libraries**
+
+  - add libtpm submodule ([92311ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92311aee5608ed15e18ca70356a44f94952aeeb9))
+  - add mmio_setbits_64 inline function ([184e787](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/184e78767a764938f72fa48e45f7e215cde08a0b))
+  - add u64 overflow helper ([6d99bc0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d99bc06331fa82b00bda01c2b20af739f906227))
+  - bump event log library ([a04f67e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a04f67edce48ad5c22960193388aaa04e7e1d6e5))
+  - use C/assembler for HI/LO macros ([2d05494](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2d05494012a51467a1984649e194c63ca154606b))
+
+  - **CPU Support**
+
+    - add support for LSC25 E-core CPU ([bff6e60](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bff6e602264b7ade20d740b97fe009a8a8383f92))
+    - add support for LSC25 P-core CPU ([e1fbad0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e1fbad0bf5b78788003130001c4b301a5c135b8c))
+    - add support for Rosillo cpu ([c9017cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9017cbc299a837b0f1c5912fa1beab33b87873e))
+    - add sysreg_lazy_* macros for batched read-modify-write ([b5b5769](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5b57691b917056bbfb78770d79dca639b70617c))
+
+  - **EL3 Runtime**
+
+    - check the exception vector size ([8df6a7c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8df6a7c9effc17b7c6016ee399af9e18f49dc2ce))
+    - translate EL3 handled exceptions to C and always call prepare_el3_entry ([14320bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/14320bce3a5e8c213dd65c0c9c43dc8026e3bbbe))
+
+    - **Context Management**
+
+      - propagate EL2 register compatibility init to all worlds ([5cadaf9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5cadaf9340bcde1efdd14c950e3af14de73e5f14))
+
+  - **Per-cpu**
+
+    - migrate AArch32 amu_ctx to per-cpu framework ([ef545e8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef545e81134013639a8cde489d16786ddaf9daca))
+
+  - **PSCI**
+
+    - add psci_cpu_off_start event ([e0b614c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0b614c25970043a4c770b6b44692aa95339648a))
+
+  - **Granule Protection Tables**
+
+    - move gpt support under ENABLE_FEAT_RME ([d63c296](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d63c2960c147244d5e8edfd6744d661e5986f5d1))
+
+  - **SMCCC**
+
+    - add support for CPU Service calls ([7a42d35](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a42d35ef2915d66f6092755cf13deac7644aee2))
+
+  - **Locks**
+
+    - make spin_trylock with exclusives spin until it knows the state of the lock ([07ba153](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07ba153fda3b31d515f0adc0b9d7991174bf7997))
+
+  - **Firmware Handoff**
+
+    - bump implementation to spec v2.0 ([933248b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/933248bcb490c696732d0ef391ff85444fb9e401))
+
+- **Drivers**
+
+  - **Authentication**
+
+    - **Crypto**
+
+      - build flag for SIMD crypto extensions for v8+ platform ([e8cc970](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e8cc9706e2ec5baf718d502ff5b24673c1ac1e07))
+      - enable access to SIMD crypto in BL1 and BL2 ([78efac7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78efac713ef81a6341a2aef2731e049cb74655e6))
+      - enable floating point register traps in EL3 ([96f227b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96f227b72a4d0af5670a586d0d8cd8bd93df9f88))
+      - enable SIMD crypto extensions for S-EL1 ([3f8cf8a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f8cf8a168f137b9f4f17e7ff89b5d6b2b100cf1))
+      - enable the runtime instrumentation for crypto extension ([993c004](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/993c004cab4d086ba4afe0bc6385a2640521ded2))
+
+    - **mbedTLS**
+
+      - enable AESCE under ENABLE_FEAT_CRYPTO for AES-GCM ([79e9edb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/79e9edb42aaecdf0d350df540fc44efff2c14ee4))
+      - update mbedTLS to version 3.6.6 ([28aa61d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28aa61ddc04dd2c8698199a25e02adceab3e82af))
+
+  - **Generic Clock**
+
+    - add get_possible_parents_num callback ([e9f69b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9f69b9fbfb836464278425e2f383d8df022f68c))
+
+  - **Measured Boot**
+
+    - enable dynamic hash provisioning ([265f148](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/265f14837f84fb22c53874a8a30677020f14518d))
+
+  - **GUID Partition Tables Support**
+
+    - add type+index GPT lookup ([841f85e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/841f85e4f5b69a0fccdc87191066587221c87f29))
+
+  - **TPM**
+
+    - add TPM/TCG hashing helper to crypto module ([7bbb008](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7bbb008618d28713edc24ac02bf26abc63f0f164))
+    - changes to support TPM lib ([6963f71](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6963f715dcbb18ee8d76557dade638d3791d926f))
+
+  - **Arm**
+
+    - **RSE**
+
+      - fix iovec parameter check in rse comms ([785b7df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/785b7df2d5ed8e3eacbb6fa1a17c28b9a882126b))
+
+    - **Simple Firmware Communications Protocol (SFCP)**
+
+      - add SFCP stack and PSA call ([479e264](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/479e2648eb22a5bf39aed18ea9f2ff834cf26200))
+
+  - **ST**
+
+    - **BSEC**
+
+      - add STM32MP21 version support ([b499da4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b499da4066680db4dce799fd0643ab72904e0f49))
+      - update OTPCR masks for STM32MP21 ([e0cd2df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e0cd2df297b28eb20ecd93df63a5f739432c1fa6))
+
+    - **Clock**
+
+      - add barriers in clock driver ([bc4ccae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc4ccae36a2a814150675e5abead1c08cd3f1666))
+      - add ck_sys_dbg clock for STM32MP2 ([ebece79](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ebece79554602a8e52852fe839b2a84efbfde133))
+      - add trace for unknown clock identifier ([78dbe68](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78dbe6895a4326d23e54f036c788709771c988b7))
+      - keep TAMP_BKP_REG_CLK always on ([3218d2f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3218d2fac52a8dd4ee2134f616ded25830b5c3d9))
+
+    - **Resource Isolation Framework**
+
+      - add RISAF MCE support for STM32MP21 ([f22005f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f22005f1e7651a9052bb64528d89359c4012e40c))
+      - add STM32MP2x support in RIFSC driver ([3549f1a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3549f1ae6efce76fcae304545e2b67155700262c))
+
+    - **ST PMIC**
+
+      - add a switch-off function ([fb04a0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb04a0f58b1a6e253ba68fe3c9fd172197398b26))
+      - add default regulator configuration for enable_ramp_delay ([b1d732b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1d732b0dfc642c3b6a0d71ef57d8cac29f3d378))
+      - add support for STPMIC1L and STPMIC2L ([8325976](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/83259767101737b959bba45388d2b8ab30a99f95))
+      - display information only in BL2 ([dfdb6c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dfdb6c206ea3998937c71b72a551f4035c8b67af))
+      - force STPMIC1 and its I2C secure in BL2 ([d72003f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d72003f36ec3eb36c31a18a9253de712ea0bcc53))
+
+    - **USB**
+
+      - enable USBOTG DFU for STM32MP21 ([f57e492](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f57e4920646131ede174e7168ed8dde73cc42d3b))
+
+    - **Watchdog**
+
+      - remove unused flags ([c3ac6ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c3ac6ca04efe41bb9f4cc8f0392f3e3460b36021))
+      - set watchdog timeout from DT ([b6a26c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6a26c32620accaa54b6f2e38d10a4092b3ff4f6))
+      - start the watchdog on status okay ([c53dd82](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c53dd825583996ce28a56d9bcae2151033c430b7))
+
+- **Miscellaneous**
+
+  - **FDTs**
+
+    - **ST**
+
+      - **STM32MP1**
+
+        - add DDR power supplies description ([ad8f869](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad8f869edee546799033221baebf08c3e8859009))
+        - introduce STM32MP21 pinctrl files ([ad47dc7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad47dc744859b92fa57babd68ae686e43529f09a))
+        - use iwdg1 instead of iwdg2 ([84b68c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/84b68c6692d64a5f12c7bf6e27319ef946a251a1))
+
+        - **STM32MP15**
+
+          - add STM32M157F boards ([416773d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/416773d0f6cb239ed3029ea5eea9f13a7a781818))
+
+      - **STM32MP2**
+
+        - add watchdog support for STM32MP2 ([1582f1c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1582f1c6d0ec29010f68cc3e1c3cc0952d15b32b))
+        - remove ramp delay on ddr supply ([88ae2e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88ae2e1ba0cc2905ac085a360c3abc963719dfbb))
+
+        - **STM32MP21**
+
+          - add fw-config file ([ed717ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed717ea5ae0c51652048f9105b79be167d1cf20b))
+          - add pinctrl DT file ([f262ebf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f262ebf61dd0072baaca63687f11ae53fef413bd))
+          - add SoC DT files ([b4cf410](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4cf410201664b7a220adff4df1f4d87d75078c5))
+          - add STM32MP215F-DK board ([5d6034a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d6034ad9ec3da5be5cad5b387b50e4ce39bbd22))
+
+        - **STM32MP23**
+
+          - add fw-config file ([b1fb4d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1fb4d8004d3c659be2d78f90e6a698ca5fdaf70))
+          - add SoC DT files ([bf4f90b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bf4f90bf5274c5dd98c8b51922e520ac64d78f3a))
+          - add STM32MP235F-DK board ([b841fb6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b841fb63cda2ef16eb5020244ca4b27b2ff9cf99))
+
+        - **STM32MP25**
+
+          - add iwdg1 on dk board ([5ff6e86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5ff6e8682cf6ee87a109b5f639d8a9d73fe57b04))
+          - add iwdg1 on eval board ([3674e0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3674e0bdc6ab57cab8a1fce1fc53b6f3640821cd))
+
+- **Documentation**
+
+  - document PSCI power_state ([9d0f944](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9d0f944a33aac0bd6c0d91a70986d21fe35c8f11))
+  - update the feature guide to mention FEAT_IDTE3 ([3ced4f3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ced4f3e3f7b439729cd69c2c2cdcce632a15de9))
+
+- **Build System**
+
+  - add HOSTLDFLAGS to pass flags to host links ([0607fb7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0607fb7f6bd9480eea8e989700b0fd5bc7f79148))
+  - add Mbed TLS submodule ([bc9a699](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc9a699d9c2eb3d49945d66dc97f59311ee37794))
+  - add size metadata for each vector_entry function ([55fbbeb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/55fbbeb7f0eae145d52c0e18c97a0e7a4363b678))
+  - enable link-time optimization by default ([fa28b3a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa28b3afd3dc12d3eff922f61520dd0bab52755e))
+
+- **Tools**
+
+  - **STM32 Image**
+
+    - add header version 2.3 support ([9f3b4fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f3b4fb81e78ce15df3785cdc8f4037d8c6de0e2))
+
+  - **Secure Partition Tool**
+
+    - align SP uuids to byte words ([a46cca0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a46cca03976b7116e1180b960c10c329108a7b29))
+
+  - **Certificate Creation Tool**
+
+    - make SoC AP firmware hash extension optional ([62b9afa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/62b9afa213b393669021ef6c8558f786dc0feb43))
+
+### Resolved Issues
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - account for FEAT_RME registers in FEAT_FGWTE3 ([98dee19](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98dee19a15380a449714ace78a6b329a9e35f2e3))
+    - add arch_extension directives to bit_lock() too ([6472270](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6472270ba9bc522197221070e6e315302c9b9dde))
+    - add FEAT_SPE to FEATURE_DETECTION ([b4f47d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4f47d8418cbf469c2222ef281dc41ed5fe1b40b))
+    - always allow accesses of FEAT_RAS registers ([4945956](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4945956b7bf244256b8a1900f54f3bae893c69cc))
+    - always provide pauth context helper ([650bfcb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/650bfcbd1f1855bca47dd9edc00cc4d14995d733))
+    - correctly set PSTATE.NZCV on trapped RNDR(RS) ([fb6218d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb6218df180d55f1553a17d0fea943c2a3a770e4))
+    - disable FEAT_AMU counters on context restore ([753c749](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/753c749cc1cb7cdd173592d6c1614cfaa4c21da0))
+    - disable FEAT_RME_GPC3 by default ([34ca93d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34ca93d159f058decff93aae22c2844c25901556))
+    - do not enable FEAT_RNG with v8.5 ([6d39125](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d3912590f20308549c45c33301858d1975b0745))
+    - drop feature_panic() as unused ([8145e2f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8145e2fdf2891a24fbf6e7ac01060f324b4cc0e5))
+    - enable access to extended BRPs/WRPs ([2edb8b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2edb8b6d32caabc8b4ba2e47dcaed81818c0fbb2))
+    - enable FEAT_FGWTE3 after FEAT_CPA ([3840242](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3840242b45d9c7a06bd7c46bbd06f35e47a28904))
+    - fix compiler warning in feature detection ([8b4b054](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8b4b054e2d97d32df15cf5ee1cbf357c291625aa))
+    - give `stxr` distinct src and ret registers ([b0c7709](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b0c7709a651f2dbb0a5982e8f86b66b1d11fcd23))
+    - prevent FEAT_AMU counters 2 and 3 from counting across worlds ([8cd9c18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8cd9c18bfd5a5ef2a399506d76c592721a98626f))
+    - remove the feature list from arch_features.h ([ab04322](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab043229bcb3fd3863301056324bf9f719a86e6b))
+    - require FEAT_AMUv1p1 to enable the auxiliary counters ([6edbd2d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6edbd2d6a8ae69755d720e178bf391e5bf0c886f))
+    - simplify AArch32 feature disablement ([3ca44b8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ca44b82286620f6da067d4f92a3fc02c0d18e6d))
+    - update feature names and comments ([3a6e53c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3a6e53c8aba2f771d9c4bd280d87865a01da3c6d))
+    - use correct inline assembly constraints ([e080eee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e080eeecdf8ea515be74e664f7b9fc05345389d6))
+
+- **Platforms**
+
+  - remove circular dependency on ENABLE_FEAT_RAS ([813bfe5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/813bfe57fdbadeb21905ec409918ad1e93a5623b))
+
+  - **AMD**
+
+    - update topology before GIC init ([dbba773](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dbba77366cfda76f21f21de7607fecb580512db2))
+
+    - **Versal Gen 2**
+
+      - add prototype for external linkage ([d9435e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9435e4ff563150792b22415c09e8aa30a422b26))
+      - buffer overflow due to missing bounds check ([c9597b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9597b2e061a39806b2c9e13e58e0e7d2a4a9e74))
+      - correct NS entry point check for reserved regions ([8b90e80](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8b90e801cc9284cd73cf5391332f4de6673f01a8))
+      - fix misra rule 10.3 violations ([1673f4d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1673f4d73c17be63f4939749b95dd0016ce88bde))
+      - fix misra rule 10.4 violations ([7645bde](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7645bdea77fa5c9ca1f402f904b0adf1c1a35753))
+      - fix misra rule 18.1 violations ([866cfa8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/866cfa8e941660daedf2b034f810a89eac07e141))
+      - fix misra rule 2.5 violations ([4853076](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/485307637e00577d29ac084391857d22e760479b))
+      - fix misra rule 2.7 violations ([59bc7c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/59bc7c673fc3eb8cb2917f5efa11b59b54fea8b9))
+      - fix misra rule 4.6 violations ([f68dc7b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f68dc7b5b341ace5fcd687ac75bda4f3f53bd932))
+      - fix misra rule 5.7 violations ([0719f9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0719f9f1af0ee1618c00311f294c8ae6fe9daf3a))
+      - fix misra rule 5.9 violation ([155a819](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/155a8199dfcd1e2c4536cea8ffef4ad836c89ce2))
+      - fix misra rule 8.13 violations ([4c7f7bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4c7f7bc8777dbcbb7aca1bbba7995c907b0a2395))
+      - fix misra rule 8.4 violation ([b799622](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b7996221763817b9d98f19dd9616abac798d10da))
+      - fix violations for unreferenced functions ([a9e1fd1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9e1fd1ff1b9f56ca045f2b91eb8de59ba5fa6a4))
+      - remove SCMI drivers in NO PM configuration ([d27a323](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d27a3233dfbd8745666e53f70f3b402dc29263ef))
+      - resolve type mismatch ([9121cc9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9121cc9aa73708fc3e513b8a16c7aca1d3c1d397))
+      - update IRQ_MAX for SDIO interrupts ([b542478](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5424787583966b5ddc3738eba99003edc76d4b4))
+      - use 64-bit macros for BL31 checks ([7a7b298](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a7b298591102285e38c3042a7db9f3388674cd2))
+
+  - **Arm**
+
+    - bound backup GPT spec length ([a37d078](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a37d07828641df2119badca2a6108c0611ac4671))
+    - build fails on RESET_TO_BL2=1 and ARM_FW_CONFIG_LOAD_ENABLE=1 ([7cc8f16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7cc8f16593faa7c74284547fb0b9917ddd71fa84))
+    - clean up FEAT_RME #ifdefs ([62759f7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/62759f70a1e391eda1cb32059f74658fcace2e02))
+    - harden FWU address range checks ([08c7f0e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08c7f0ede044e42e285f8507e22eacfd429687da))
+    - remove unused scu driver ([e2504d4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2504d43ee276ad3889d7160ef70022204d7c406))
+    - rearrange the include order ([26fa09d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/26fa09d7284b7e986305199c21d25f8a6f8727a7))
+    - support FCONF when TRANSFER_LIST and RESET_BL2 is set ([a36ee52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a36ee52e1683926549235c75205e1bc8c94f1a09))
+    - update next image's ep info with the FW config address ([010f458](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/010f458e5968d74fc650d6ee90ce58c3a6b250bb))
+
+    - **CSS**
+
+      - fix SCP to AP shared memory address ([221cf4b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/221cf4b901810ddca432d246a16e16310682737b))
+
+    - **FVP**
+
+      - correctly describe the IRS as non-coherent ([d4d6433](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4d643334ac5d45f094c3962fd9b18867efc27f5))
+      - fix SPIs for IOMMU with GICv5 ([7a617d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a617d8ec29bd237824be6942d689529e29103c4))
+      - fix the interrupt-map for the PCI DT node with GICv5 ([2cd4773](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2cd477335676c5a5be2867249a382a3623b59d6f))
+      - fully remove FVP_Foundation ([dabe88c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dabe88c5de5a9a291efea1ffe90b102d316230f8))
+      - increase resident text size of BL2 ([ef86015](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef860154581b3e376a846764ce1bed3aecd75e04))
+      - mark the ITS as dma-noncoherent ([d36f109](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d36f109d8a91b2d8cd9900c9b40a58220322e4f9))
+      - match boot manifest to PCI topology in RMM ([02ca660](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02ca66061156eba34debfff4c2f0476cd5d605fb))
+      - remove erroneous comment from GICv5 DT ([130fde9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/130fde9c5135d29df1e66da47f9ac648f549e80a))
+      - reword misleading error messages for GICv5+RME/SPD ([d8b7717](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d8b771795f5a4444dcdb6a528c1a53803219e2dd))
+      - support FEAT_RNG_TRAP without FEAT_RNG ([3422b84](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3422b84eb02383f48e616a53cd64a6ccadffe39c))
+
+    - **Juno**
+
+      - debug build fail with MEASURED_BOOT and SPMC_AT_EL3 ([7eaa4fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7eaa4fa16d8d11de34f58fe2de0c7e20d4c2419f))
+      - increase BL2 maximum size to 0x15000 ([07ca3c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07ca3c738f838e3d9d339df36d715e5494a62d85))
+      - increase BL2 maximum size to 0x16000 ([36a961b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/36a961b97d599d150c51abff915b98f277e1d760))
+      - raise BL2 max size for hardened IO checks ([8335566](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/833556644a143dbb247745a1da059ced4a63512b))
+      - restrict measured boot to a single algo ([b5f6d09](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5f6d0922dd5956b4b328ba0b6118d1f3b34615e))
+
+    - **Morello**
+
+      - avoid capability tag fault on data access ([3247828](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3247828c3d6c43c2e591b07cb7cf0091c3a84189))
+      - don't define get_mem_client_mode() when it won't be used ([afe5d94](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/afe5d94d44d5f3af94fd72fd3c0dc7c95510b11d))
+
+    - **Neoverse-RD**
+
+      - **RD-N2**
+
+        - don't use V1 as a label ([662eb59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/662eb59333942a99448dc55750d571bcefb8e74c))
+
+    - **TC**
+
+      - add missing platform.h include ([8a389ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a389bad352688fa8c35fa477d5e057e6759113b))
+      - configure mte addresses and sizes ([cd76410](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd764103c0555f3a3417ed7ef3736c47c746d54c))
+      - correct register write in rng trap handler ([cfbfe39](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cfbfe390c743575abe3994af203351c7ed55d285))
+      - don't use non-secure UART ([d014579](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d014579d3e96f99a885a2ee0702bd582d1f5d3d8))
+      - fix BL31 size for PLATFORM_TEST ([853a2ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/853a2ad9de9043e3e8b74c11c2989bbe73cac146))
+      - fix the platform topology ([f6e46a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6e46a623de4ccaea8aa1f2c5e2ef5733ad93597))
+
+    - **Corstone-1000**
+
+      - use generic hold pen ([249c6f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/249c6f9f59536b3cb1981d6258e6292ee79d6a8f))
+
+    - **Automotive RD**
+
+      - **RD-Aspen**
+
+        - dts: make cache nodes DT spec compliant ([75ecfa7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75ecfa7895e4ca6e7ba6694e5cb8abfab619e675))
+
+  - **Broadcom**
+
+    - fix bad Mbed TLS check ([f0022ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f0022aee70d6fcba63ab79145c0a342648a5a806))
+
+  - **Intel**
+
+    - allow kernel access to TSN TBU stream control registers ([cc22653](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc2265390f7b205b38e7c997a281604aea9e056f))
+    - prevent invalid register rejection on non-A5F4 devices ([d625940](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d625940fb85df18f6f25d1b6da1293f5f1bf8779))
+    - remove invalid SDM SMMU Stream ID register from bypass list ([e928912](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e928912f16757f96465f578f10e94684c6d6740a))
+    - restore overlap-safe memcpy_s to prevent SoCFPGA BL2 hang ([e885959](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e8859595878e1c5b56e54e82d99d4d48f2443a35))
+    - use const for socfpga_memcpy_s src ([393ea86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/393ea8643d86b504026beb11a60ef9df9e922757))
+
+  - **Marvell**
+
+    - provide a default compile target ([520d3f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/520d3f54638c124779f5e12ffd6e7e5efb69ec6a))
+    - work around uutils coreutils truncate -s %SIZE bug ([9b6cb3c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b6cb3c614b1d0cc55e9e8e31eb99637fe950ee6))
+
+    - **Armada**
+
+      - mv_ddr path may not be a git repo ([47e2d0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/47e2d0bd1aea2abf9384acd6bdaed39b132d7037))
+
+      - **A8K**
+
+        - add XFI params for NBX SFI 10G ([72a5029](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/72a502949916ef2f6b90a426a7cb938424f72dcb))
+        - declare amb_memory_map as an array ([5cffee4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5cffee40ff472f197ddf3e93d7fc579d87fc8911))
+        - mv_ddr path may not be a git repo ([40929c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/40929c29bffd655d3e0551c0a7dc5653875f7d9e))
+
+  - **MediaTek**
+
+    - disable ENABLE_LTO ([f6ac5ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6ac5ad5014bfa7ae9e26567fbc897c1c38067c7))
+    - fix syntax error in mtk_vcorefs_bl_handler ([16f73b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/16f73b9f8b539c1f0f864a8b15bbf628f5724470))
+
+    - **MT8196**
+
+      - check apusys write ce binary address ([be276a8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/be276a82bfe5cfc95ce4e5f9a8eccc3377efa458))
+      - check apusys_ace_he_config address is valid ([fbf9688](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fbf9688acb3192749f0ab35c8725fa1ac1166db1))
+      - increase apusys hardware semaphore timeout duration ([6171865](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61718651158f4d27c02d024e3f68958917aac36d))
+
+  - **NVIDIA**
+
+    - **Tegra**
+
+      - fix receiving boot params on Tegra210 ([b097e2a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b097e2a51e988182034735ecd27dfa48afd08f0f))
+      - remove unused drivers ([73ef9f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/73ef9f91c0513fce62bfb9a427f7444bbcf53229))
+
+  - **NXP**
+
+    - move includes to where they are needed ([b55caec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b55caec5c58fd7571f9c26555f6e82740072657a))
+
+    - **i.MX**
+
+      - **i.MX 9**
+
+        - set GICR frames ([15a06e9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/15a06e969ebc3188eec200f652ea19ad5ea9a53e))
+
+        - **i.MX93**
+
+          - add null terminator to mmap region array ([3322cc1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3322cc19a110e18693439b3dfb213c6946f4dbb4))
+          - reduce BL31 limit to reserve DRAM timing area ([c5c3378](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c5c33785a9ceae1504499f59d393aced6e8ea824))
+          - reduce the pmic stby off delay ([2afd27f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2afd27f7e11a865a2a15e8d71bf9eec95586c811))
+          - remove the unused platform helper code ([ae943f1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ae943f169e74905471e3f7d323ccaf1da733b1a4))
+
+    - **Layerscape**
+
+      - unlock write access SMMU_CBn_ACTLR ([4040019](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/404001972ee7e18a7a1758ca0e98cc761ea7b5ce))
+
+    - **S32G274A**
+
+      - **S32G274ARDB**
+
+        - init CSR fields in DDR config ([3e13402](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3e13402cbf95e142ed3a3bb1b4f38d1cae7dcc8f))
+
+  - **QEMU**
+
+    - disable fpregs traps for QEMU in BL31 ([39c01bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/39c01bc9347eac9b0c89383ab540c5d743025041))
+    - produce manifest entry inside transfer list ([61f2534](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61f25343c804864599c8f38792a29c827c514f65))
+
+    - **SBSA**
+
+      - fix build break when SPM set to SPMD ([d2d85ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d2d85ed7bd24ed4b9b3532c6f7471977685be8ec))
+
+  - **QTI**
+
+    - do not map secure regions ([d52d755](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d52d755aed757ee6d2daf2d2d553644d3119a717))
+    - don't fail to write dload mode register ([8567679](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/856767904baa7cc7dc11610a344cfa1dbdd054e5))
+    - don't panic() without QTISECLIB ([b7249aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b7249aac66a8757dbfde7e93337749b7edc4d453))
+    - harden mem_assign parameter handling ([81671a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/81671a96e3288928d92ac50d344ee148023ac615))
+    - restrict EUD register r/w to debug builds only ([fedc288](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fedc28873a935c05732166be087c419f7417c0ed))
+
+    - **Lemans EVK**
+
+      - move BL2 to pIMEM instead of system IMEM ([23442a0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/23442a0e075ca24f790ad5bd66b81a337cf80c74))
+
+  - **Renesas**
+
+    - **R-Car**
+
+      - enable intialisation code for EL3 to NS-EL1 handoff ([9397357](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9397357c276d4da3c88c8f9e3d016f7116471595))
+
+      - **R-Car 3**
+
+        - change the migrate information for OPTEE-OS ([1394f1d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1394f1d5a32c914c2a42e921fd598e3983461cbd))
+        - disable stack protector for functions in SRAM ([71b6bf7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/71b6bf71497dc546267ba19c5a37141e4f69a596))
+        - fix issue unable to access system RAM after warm boot ([fb3a564](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb3a5649514438e333f74aae3344822f18ef1620))
+        - fix order of DRAM DT nodes for 1x4 GiB bank ([e226fa6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e226fa6400bb07699549ef73bb84bf308d83b260))
+        - prevent boot CPU hot unplug ([460b5cf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/460b5cfc6c0be440f919e6a392b85456bcf20a3e))
+
+      - **R-Car 4**
+
+        - change the migrate information for OPTEE-OS ([178c5cf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/178c5cf779522289c990d0440918ee2861f77262))
+
+      - **R-Car 5**
+
+        - enable missing FEAT_AMUv1p1 on R-Car Gen5 to fix the build ([a00fee7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a00fee775116b55ea0d37bf5001c0b2648458948))
+        - enable SVE support for secure world ([5b767b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b767b50a421b2069a4347aa7d54e882c64d4d55))
+        - fix linker script indent ([4620c91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4620c91bbbb55b2b3e17f5b312cde4727797a360))
+        - fix multicore boot ([ad5c9d0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad5c9d06ceb2af3fa546a8a316803010d75f73ae))
+        - prevent boot CPU hot unplug ([9a01785](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9a0178503a28c6c176c838525955d50d03058073))
+
+    - **RZ**
+
+      - **RZ/A**
+
+        - give more time to J-Link debugger ([7f3481a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f3481ab864c42159457586a17ecd8484340eb56))
+        - staticize handle_debug_mode() ([7fd671c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fd671c7bd06d2383117ea52a1da1b90b2e4c535))
+
+  - **Rockchip**
+
+    - fix comment and value about TZRAM_SIZE ([4ebc5a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ebc5a9029cafcc20968726d52924e85d0548708))
+
+    - **RK3576**
+
+      - shorten names to fit into the allocated space ([03e8e22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/03e8e222f68c6651f51a8fccb5c26cdf6bdc83bd))
+
+  - **ST**
+
+    - avoid enormous tf-a-stm32mp13*stm32 ([b66160f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b66160f43b9dbc9a1617d94d6aab61ea5bc37c12))
+    - restore support for multiple entries in DTB_FILE_NAME ([83dec00](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/83dec00de6d12f0470a601277a2468a908c95a89))
+    - update stm32image tool to address Coverity issues ([56a90ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/56a90ca12e6eb0ccf7153a5ff82e12c7470f0a10))
+    - use KEEP for .dtb_image and .bl2_image sections ([9cbde74](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9cbde74780a66079822f3614f0fd210dc37ba421))
+
+    - **STM32MP2**
+
+      - correct ORR instruction in plat_crash_console_init ([4fa2733](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4fa2733b1d0610202efe6360398a4c97f8ef60a7))
+      - remove unused macro PLAT_NB_GPIO_REGUS ([1e9860a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e9860a7f9899df47f4a7ff7a2692ab3837c3787))
+      - reorder DDR3 and DDR4 power supply sequences ([d4346e5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4346e5762955d3b03e417500482f8e7aad09f5f))
+
+  - **Texas Instruments**
+
+    - fix invalid parameter in the function comment ([af1fee4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af1fee4a87de9de695cf16a9d464895882d7352a))
+    - handle null parameter early in query_fw_caps ([50d125b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/50d125b116abbaf643966e7e1d8112630c86d678))
+
+    - **K3 Low Power Devices**
+
+      - add plat_get_image_source stub for BL1 ([f121738](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f1217385fe5934428c02598737a97733e4da574a))
+      - extend BL1 RW region for debug builds ([0b76c56](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0b76c5638e0052be06b2e885050e430f75646989))
+
+  - **Xilinx**
+
+    - correct node idx for Versal Gen 2 ([92f0f6a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92f0f6aa6995fbcca307254a88e8838ae6343283))
+    - use bool in control expressions ([b0d8470](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b0d8470f57dfdbaa1cf2c283258f677a8bf73901))
+
+    - **Versal**
+
+      - use 64-bit macros for BL31 checks ([0837148](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0837148ca3048ebefa8e58b8238331b9ba8d4430))
+
+    - **Versal NET**
+
+      - use 64-bit macros for BL31 checks ([45d5d0e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/45d5d0e129f12f532a116cb9dca806771b841009))
+
+- **Bootloader Images**
+
+  - error out if image read size is too short ([4ad5837](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ad5837ed8cb354e41210d965c39d4b9c7b45109))
+
+  - **BL1**
+
+    - clear loaded ID on pre-image load failure ([f3f88df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3f88df6510e5f6c6e3f9746f0770fe3450091fd))
+    - harden FWU copy/auth overflow checks ([1d766b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d766b6fdb8c98ebf11500332a60511c1c313dae))
+
+  - **BL2**
+
+    - disable FP traps early when crypto feature is enabled ([4dd9e2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4dd9e2b5a5557869b952e209198d5aa8079952b6))
+    - pie fixup size calculation ([545e54d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/545e54dcfca4b22677ce5e7db7eaf09a780b2a22))
+
+  - **BL31**
+
+    - declare function prototype ([4504b34](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4504b3420a20aafc2f8cd8e410eb717d75010adf))
+    - don't enable D-cache inside a function call ([5654972](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5654972c4d32c202a7cd6887762a3d7feaaf8e48))
+
+- **Services**
+
+  - add suffix 'U' to unsigned integers ([9c3faa0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c3faa08c21692aeb889abba5916ff1dfbc7adae))
+
+  - **RME**
+
+    - do not force set ARM_ARCH_MAJOR/MINOR for ENABLE_RME ([f85f130](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f85f130a3031f8cf9c7aa257df6f1da5b179e102))
+    - harden check in get PAS ([af9303b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af9303bcb67e86968c2e80270693154a24c877d2))
+    - increase worst-case event size ([a1439c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a1439c9448eda50e92e9815a5cbdf1a3503ff7e1))
+
+    - **TRP**
+
+      - add new RMMv2 ABI support ([988eb1f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/988eb1f428248f2be1606186e740d25ec28a995c))
+
+    - **RMMD**
+
+      - fix rmm_init() return convention and LFA activation failure ([d31e090](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d31e0903cff3eaa0f083b439e16cc1a5366f9ac7))
+      - set RMM_V1_COMPAT=0 ([b986631](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b98663177050a40a1b0995ddf0cebc8547b96750))
+
+  - **SPM**
+
+    - **EL3 SPMC**
+
+      - avoid NULL deref in FFA_MEM_RETRIEVE_REQ path ([850eba9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/850eba90fce722b67eb1c3328ab9b0d51dc1b174))
+      - fix v1.0 EMAD traversal ([263561b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/263561ba15bca028df726adc58f80503428a87f7))
+      - prevent integer overflow in memory overlap validation ([6a44494](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6a4449471f75b539149be863ec9a4be74adec6b7))
+
+    - **SPMD**
+
+      - add parentheses to clarify precedence ([ae63fa0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ae63fa0aa469968ff97690fb7a9e8d38274dbec4))
+      - align parameter names in declarations ([ea72d5f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea72d5f34d918b465cbaad04c4f180fe75891db0))
+      - fix operand type mismatch ([f21b831](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f21b831deadf08f4bb67054bee8da3fdb7bf56b4))
+      - mark integer constants as unsigned ([64a2189](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/64a21896f8e3f8a659054f1710420d82f665ef34))
+      - remove a racy assert in g0 int. handler ([520db2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/520db2b212f8cae2955c8c6c1520644fb5ecb83a))
+      - suppress unused function parameters ([aea4b3d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aea4b3def4ce8addab5c5687e27bd35027858a57))
+      - use appropriate types in expressions ([21d81ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/21d81ac98e730edccffc2a0ecd1c5cc582c50559))
+
+  - **DRTM**
+
+    - map DLME and DRTM parameter region as execute-never ([43cc99f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/43cc99fa21be4702fd9151dcca7d7b94445f5ecc))
+    - validate NWd DCE region size to prevent overflow ([4406b73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4406b73fdebac8fc5337156b38f636f93c216c5e))
+
+  - **FIRME**
+
+    - enable FIRME interface for CCA ([f474a5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f474a5a0a0d1690c53bf1686630274372bdf9651))
+    - granule management service ([776edfc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/776edfcc10f0ac3eea539c479f63a9e0f2ddb609))
+
+  - **ERRATA ABI**
+
+    - use boolean and braces ([263c911](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/263c911bddf0f936bde852dd69731a96ef85aed7))
+
+  - **Live Firmware Activation**
+
+    - fix verbose message for CPU hold count ([6457630](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6457630dd1963083f8bce69f38b2b8584a1b218d))
+    - no need to decrement activation_count ([d8abee8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d8abee8855ecf4f97fce7ac11fd1c96521dd5395))
+    - update activation_pending flag on SUCCESS ([7bb963e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7bb963e430fc9841c896d1a119bfc51d5d073eda))
+    - validate component_id before activation check ([3675bd8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3675bd8931c5ac5ef3a598e3afa738e3107d66d6))
+
+  - **Secure Payload Dispatcher**
+
+    - **OP-TEE**
+
+      - add boolean type for expressions ([bf7901c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bf7901cd6dd76a0d73c581ad7a788225590ba699))
+      - add missing curly braces ([6c61ed4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c61ed4d97782060d08539fcad28845dcd46cb0c))
+      - add parenthesis for macro expressions ([c9535e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9535e669ef4e494b7afc612c8a32706ab3ebd0f))
+      - align FDT buffer size with OP-TEE for in-place updates ([d5aaf2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d5aaf2c9e42d31d6adbb5904d08050999b0c3126))
+      - evaluate condition for boolean ([a080ef5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a080ef55039ac603730c4c69a22188c16c3eeb33))
+      - initialize the structure ([ada9e22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ada9e227e90f78dfe36ffe924faba3747a988745))
+      - match variable type ([827fb91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/827fb911539b6b925cbfa5780f922f3a43c657c1))
+      - move function to conditional block ([18f8d11](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/18f8d11e5489ed140917007294ae681265150c7d))
+      - typecast operands to match data type ([3b9016d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3b9016d683c49378ecd56f9647932a9d042ca4f1))
+
+    - **TSP**
+
+      - don't forward declare tsp_vectors_t ([cc1c867](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc1c867d57224b8b2d3c7bb3c259c0703b868cd4))
+
+- **Libraries**
+
+  - add header include guards ([3daf1d1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3daf1d16787a0ce8e51f8c4d763daa9b0398627e))
+  - append ULL to unsigned constant ([276bf69](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/276bf690229c6b5f67eee364b6e55f808ed9f06e))
+  - remove duplicate macro identifiers ([7e68be5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e68be552b90a818efafe1042ca08907f4853bfd))
+  - typecast operands to match data type ([fed7bf5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fed7bf5ff5c5501d7e389286b6073511de18edd6))
+  - update utils_def.h to use assembly compatible integer literal suffixes ([067c4bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/067c4bcd27ce73323b8cb635a5d18b8e6aad3528))
+
+  - **CPU Support**
+
+    - correct comments for Cortex-A720 erratum 3711910 ([597ca8a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/597ca8a405cbb3998078888e254ff9d4f17adc41))
+    - correct CVE-2024-7881 workaround and drop duplicate erratum ([807d7bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/807d7bc0a7d12dad8f0b64287b00345a7313c25b))
+    - enable Neoverse-V2 external LLC support ([1df0bb5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1df0bb505644bb00d2e700e4baeea2c1ab730de4))
+    - fix A78 workaround version for WORKAROUND_CVE_2024_5660 ([ed45969](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed45969f73b31f1d7b8cef3f25ead563fac60e24))
+    - fix C1 Pro powerdown abandon behavior ([7783823](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7783823c09583e8cb5157f0e97480c6fb1471605))
+    - fix feature detection for C1-Pro erratum 3686597 ([98e89b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98e89b1bec5c1bee2c67c791f3c63b8cc0d649ad))
+    - fix the ordering of errata for C1 Premium ([ed98a62](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed98a62602052094799aae342a7593c7740ec729))
+    - fix the ordering of errata for C1 Ultra ([b8fd42a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b8fd42ac248375f05683823f9d85a96879ba4a09))
+    - fix version for Cortex-X1 CVE-2024-5660 ([8a20c2d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a20c2dc59557d3740c54fef425ea0d4d2616c94))
+    - fix version for Cortex-X2 CVE-2024-5660 ([4273a6b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4273a6b91a27680f8a403af38bb6512355ba0d81))
+    - fix version for Cortex-X3 CVE-2024-5660 ([b165cf8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b165cf82f95d9739a7e34d24f420d325acd29b2d))
+    - make ERRATA_SME_POWER_DOWN work with the recommended state ID ([93c7e70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93c7e701917c2658f9063a9eaeb1336588b1e4c4))
+    - only turn off CME when it is present ([aded7f5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aded7f53dbc4e04781b58b9671cb7c67a4b0a30e))
+    - register ARCH_WORKAROUND_3 for Neoverse V2 ([ecb7a36](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ecb7a361ae9547062eafa52c382a6c06ab7085dd))
+    - remove C1-Premium erratum 3651221 ([82ec67c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82ec67c2798993eb0bfe2d1721509421c68cfb6f))
+    - remove C1-Ultra erratum 3651221 ([5b7afcb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b7afcb3eda8bab345c7552f81c6583df0b82f60))
+    - reorder docs for Cortex-A76 erratum 1165522 ([eaf2931](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eaf29316aea7d09a3ea0574e06969ae429327da2))
+    - return ERRATA_MISSING when errata not found ([284f5e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/284f5e783e9ca9c0350149097586b5c87684a71e))
+    - sort erratum entries in A520 and X1 files ([1bd44b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1bd44b69deef04f3725df50e11438b5fa99f6c8e))
+    - unconstrain WORKAROUND_CVE_2025_0647 ([716c864](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/716c86481244772d12dea25999ac69a34406d28e))
+    - update Cortex-A77 applied revision for CVE-2024-5660 ([8726180](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8726180b45bbaa2990af5481c04ed61c5b543b7d))
+    - update Cortex-A78C WORKAROUND_CVE_2024_5660 ([2012412](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2012412ee9e6cd84076354a462a4e11050867bfc))
+    - update revisions for Cortex-A76 erratum 1946160 ([166c04f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/166c04f82be2028b1b801fccf43ab3f5bc22f404))
+    - use correct workaround for erratum N1 3324349 ([54cbdcb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/54cbdcb4c08c300d3f3c2957f055b77acd3721a5))
+    - use hint instruction instead of the psb mnemonic ([7905898](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/790589828a269969b6a530d82fbd66e76fd31b6b))
+    - workaround for C1-Nano erratum 3392149 ([cc2da10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc2da10ff95a86a5519eb4043714cd3b33d5cff0))
+    - workaround for C1-Nano erratum 3419531 ([843c5cc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/843c5cc93a942dedf1f00489cc506c387dcc1332))
+    - workaround for C1-Nano erratum 3437202 ([f54c7d5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f54c7d5edee46be9b8604e000c32779619c98b30))
+    - workaround for C1-Nano erratum 3516455 ([9bce44d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9bce44da731d2db15c58e79d45ee4cc830d31410))
+    - workaround for C1-Nano erratum 3616450 ([2e6594e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e6594e8ca16d3e5aa802f889232bcffd1ac3820))
+    - workaround for C1-Nano erratum 3630925 ([c1e05df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c1e05dfa4a7103c96dfdc995010dac3580d85ab7))
+    - workaround for C1-Nano erratum 3754876 ([f077a58](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f077a58479dc63461d2f509cf4f47230dcd711ab))
+    - workaround for C1-Premium erratum 3324333 ([0cd6615](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0cd661581f3e105b297b4e0e5f5681ec3b22c179))
+    - workaround for C1-Premium erratum 3502731 ([37e3b5f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/37e3b5f6e16d8950741b15b7f15afc72388397e2))
+    - workaround for C1-Premium erratum 3651221 ([e3fb210](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e3fb21018f43105d094a17ae719832014c7a39d8))
+    - workaround for C1-Premium erratum 3684152 ([350a8a7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/350a8a78841117ff51e559d0693c85365ec142fd))
+    - workaround for C1-Premium erratum 3705939 ([68d095b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/68d095b1bc964da1fc17370e28a6ef7bb2554fd4))
+    - workaround for C1-Premium erratum 3815514 ([20fe6fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/20fe6fb070f53b4923ff64118f6e1821e7d3762e))
+    - workaround for C1-Premium erratum 3865171 ([f5bd742](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f5bd742a561853af91a4107c75af7c408ff52c6c))
+    - workaround for C1-Premium erratum 3926381 ([99b23d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/99b23d8aeeeef47fbeb2a63ce32f0a4c48928bff))
+    - workaround for C1-Premium erratum 4102704 ([ad01464](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad014647f28d9a65a91b5675a68aa7ed351994d4))
+    - workaround for C1-Pro erratum 3300099 ([740b3bb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/740b3bb26ec1a8f7806f8031e9a089d4f7bc3626))
+    - workaround for C1-Pro erratum 3338470 ([b7a3230](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b7a323036481ba784da10b4d042d4304fb8ccc1d))
+    - workaround for C1-Pro erratum 3362007 ([9788d85](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9788d857a9222bc188edac5953e31354406b14b4))
+    - workaround for C1-Pro erratum 3619847 ([89b6da0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89b6da02301fe51e96c566c9c1715d78806ccd70))
+    - workaround for C1-Pro erratum 3684268 ([cddf0e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cddf0e7f9ad2b5e9696e629463bddd203b025df4))
+    - workaround for C1-Pro erratum 3684268 ([0d3eb4d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d3eb4d05853e7fe24a214ff612d00ae7a670e06))
+    - workaround for C1-Pro erratum 3686597 ([429f4f6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/429f4f6eae71713a34f3dc97286165e64be2ff28))
+    - workaround for C1-Pro erratum 3694158 ([dd83309](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dd83309fcf81f1346de110b047c1e96e164a5286))
+    - workaround for C1-Pro erratum 3706576 ([7b60fae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b60fae4a5016a50e66561fd111a76ababb72bb8))
+    - workaround for C1-Ultra erratum 3324333 ([f3d5b70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3d5b7074badab181aa279a606cf05b52f289f87))
+    - workaround for C1-Ultra erratum 3502731 ([81e845d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/81e845d6ea56c425755a701d6b36da4725ad1d82))
+    - workaround for C1-Ultra erratum 3651221 ([43f722d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/43f722d251e27979a1b8a8257676741d026689a8))
+    - workaround for C1-Ultra erratum 3658374 ([3527194](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/352719479122597c0df3a52a57eaa6c76b376b2b))
+    - workaround for C1-Ultra erratum 3684152 ([9c72354](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c7235406973eeb35f1fd2a7170543513545187c))
+    - workaround for C1-Ultra erratum 3705939 ([eacb047](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eacb047095f4f419c5df3f45a2e9ee95f9376933))
+    - workaround for C1-Ultra erratum 3815514 ([8f8ee1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f8ee1e0511dc25061c271d665f580ec2babb361))
+    - workaround for C1-Ultra erratum 3865171 ([e63111f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e63111fea6492ea08a9a85846ce02bf7bc5c4a1a))
+    - workaround for C1-Ultra erratum 3926381 ([09d541b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/09d541ba1642dbe6fb5798bccd0b698bd13ab41c))
+    - workaround for C1-Ultra erratum 4102704 ([f8f6f39](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f8f6f39dc4ba6401c35e6931d6af039dc866ba04))
+    - workaround for Cortex-A510 erratum 1910738 ([84f6280](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/84f62805f0d9c43476c3d17ccb9458cbaa94aa81))
+    - workaround for Cortex-A510 erratum 1937669 ([0e37ec1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e37ec1f20ae06c836efbafc596f566d1e464e77))
+    - workaround for Cortex-A510 erratum 1942494 ([f663b0e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f663b0e10d68e81154ca400bbca998f58c5a1aaa))
+    - workaround for Cortex-A510 erratum 1952872 ([82e8616](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82e861656ef61ce825651477cfff6b0984958cb2))
+    - workaround for Cortex-A510 erratum 1966377 ([6e4321a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6e4321abe5ddc01bb529182df1afe3e348887364))
+    - workaround for Cortex-A510 erratum 1975068 ([6fb793f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6fb793f91ef1307c552a5fc620c1dcb89b17fd5b))
+    - workaround for Cortex-A510 erratum 1976290 ([46bfe9b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/46bfe9b95acafcc9bc68d3133b9e1534386d902d))
+    - workaround for Cortex-A510 erratum 2002389 ([0d8d176](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d8d17693bdfee004ed7373895c7b4a9c2c3955f))
+    - workaround for Cortex-A510 erratum 2027318 ([6a022ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6a022cac7e45ffc801c2009c5610cb6152e8ac93))
+    - workaround for Cortex-A510 erratum 2028010 ([ccfde3f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccfde3fe80ed9c14ef2a425f87b43b3066ec0623))
+    - workaround for Cortex-A520 erratum 2677201 ([dcfdd3c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dcfdd3cfeef25c717cd32d709360bce237c45d40))
+    - workaround for Cortex-A520 erratum 3631357 ([056d5d1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/056d5d149993700b00deb6a48556ce3aa73f8347))
+    - workaround for Cortex-A520 erratum 3685825 ([62844b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/62844b5a4a706dab67b68b9588dd44605597aa17))
+    - workaround for Cortex-A57 erratum 817171 ([5c53650](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c53650378844a6965219ad8fbda2740536a6384))
+    - workaround for Cortex-A57 erratum 836019 ([b6a3473](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6a347366419a74e4c691d05afd01255c985d344))
+    - workaround for Cortex-A65 erratum 1179935 ([015e1cd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/015e1cd5572dab8546ecf025ed4bcc0af4484f86))
+    - workaround for Cortex-A65 erratum 1227419 ([ede3a23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ede3a236a4f769ba638126e985299c688ae8428b))
+    - workaround for Cortex-A65 erratum 1541130 ([8177e1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8177e1ef0c9f275cf5abc73d47216b02f501f089))
+    - workaround for Cortex-A65AE erratum 1638571 ([7096d2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7096d2bca0308f3b9539532f552994b09455fb29))
+    - workaround for Cortex-A710 erratum 1785648 ([4de3978](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4de39787382683ae2f0e9cb35aa47737c60a917b))
+    - workaround for Cortex-A710 erratum 1793423 ([95ca058](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95ca058dfdcfe169fbbf8f533201823303756fc9))
+    - workaround for Cortex-A710 erratum 1847092 ([3720b1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3720b1e8b340f9ab64fd321e56aee51ee6c18889))
+    - workaround for Cortex-A710 erratum 1887102 ([58d1e97](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/58d1e97c7cc0e0c6d467acf38ad12ccd4aaa9689))
+    - workaround for Cortex-A710 erratum 3324338 ([42c33bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/42c33bc109920b56a477b85a74a8d06288eb88f5))
+    - workaround for Cortex-A710 erratum 3888122 ([2c9376c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c9376c412d91b2b61a73bafb05318468eea57de))
+    - workaround for Cortex-A710 erratum 4302969 ([17130d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/17130d2aca6f5c86ea81665d38c54120dd792494))
+    - workaround for Cortex-A715 erratum 2238661 ([85674f7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/85674f77e2f7da471fcb5d7b1a0203c09d404d8d))
+    - workaround for Cortex-A715 erratum 2239006 ([077f0ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/077f0ff7f55eef8a58fb1a7fd33002da9eb39ae9))
+    - workaround for Cortex-A715 erratum 2275754 ([5586a23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5586a237b89ee44489d6d27a42b44a1fc497ba1c))
+    - workaround for Cortex-A715 erratum 2284544 ([1d8ac8b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d8ac8bc2a2993bc33cf69e38cae8a4b2b5140f0))
+    - workaround for Cortex-A715 erratum 2285473 ([1e0da9b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e0da9b2e09db17e924fe4e89592c4325d20fe8c))
+    - workaround for Cortex-A715 erratum 2292761 ([b246d9d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b246d9d545e0865b4f1814572e078594e4b800e5))
+    - workaround for Cortex-A715 erratum 3456084 ([af1f23a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af1f23a91b5ccde5b05d4883da85af871168ce12))
+    - workaround for Cortex-A720 erratum 3456091 ([489bfa1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/489bfa18c839fdb9246f5fdc496efc65f5bfbe86))
+    - workaround for Cortex-A720AE erratum 3456103 ([0a1f91a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0a1f91a038bc1a4c5c413927354ae31a36ed2ded))
+    - workaround for Cortex-A725 erratum 2874943 ([74d7575](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74d7575370e72401413469c509fd1902e0fa4891))
+    - workaround for Cortex-A725 erratum 2936490 ([d9a21d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9a21d3c5833d661cb11f71c649c63f637568986))
+    - workaround for Cortex-A725 erratum 3456106 ([403ca6d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/403ca6da5247166546dbbc2b8886c22bc633d2b2))
+    - workaround for Cortex-A725 erratum 3711914 ([ba7716b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba7716bb80d3b59e9d2fba6125c809dbaa4fbf10))
+    - workaround for Cortex-A76 erratum 1165347 ([61f8953](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/61f895328ded49cc29807dc97184b871173be1b5))
+    - workaround for Cortex-A76 erratum 1207823 ([c2d99c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2d99c3375b5ea7d167c77b89965d0b4bbb24b3a))
+    - workaround for Cortex-A76 erratum 2356586 ([09f334d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/09f334ded9382ae9da87fdf7c4c08c9d35593f00))
+    - workaround for Cortex-A76 erratum 3888013 ([11b389b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/11b389ba6fb1707ff343e349f0497d0aba5300b0))
+    - workaround for Cortex-A76AE erratum 1931427 ([46f364f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/46f364fa0c611e96ef7f0d52e258ab4e38b4e9bb))
+    - workaround for Cortex-A76AE erratum 1931435 ([16de9fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/16de9fae932cd7b86e1aaaf73b34ff7a379e19fe))
+    - workaround for Cortex-A76AE erratum 1969401 ([d428b42](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d428b422d3365c48e1c9eac0ae45ca1b9ffe5207))
+    - workaround for Cortex-A76AE erratum 2371140 ([f27e7f8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f27e7f8ece24bec9ee865260104b8e1a88b95dd9))
+    - workaround for Cortex-A76AE erratum 2753838 ([0e88b2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e88b2c7aad7d1af5351079e19d0b4efca508d1e))
+    - workaround for Cortex-A76AE erratum 3888014 ([79ddafd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/79ddafddc0c6f58f5e879194474cf20d63f5ce55))
+    - workaround for Cortex-A77 erratum 1160841 ([b8764fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b8764fdef1256017723d5d93b816478285159ce3))
+    - workaround for Cortex-A77 erratum 1204882 ([98311b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98311b0ec1519f3196042351926accc985de54ac))
+    - workaround for Cortex-A77 erratum 1220737 ([ed3c064](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed3c0646e6d6d2df59fce85fbdad81f80043636c))
+    - workaround for Cortex-A77 erratum 1253791 ([9b73520](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b73520c9a27d18f924092d7e344892e63410f67))
+    - workaround for Cortex-A77 erratum 1273521 ([72dad2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/72dad2b4929e3b2d91c55ace97c322404c135673))
+    - workaround for Cortex-A77 erratum 1515815 ([874d48d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/874d48d875f188deb662a860c811b3925e9e1987))
+    - workaround for Cortex-A77 erratum 3888015 ([760591c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/760591c54bc221fdbeea1df7ccbac9e677ab4b28))
+    - workaround for Cortex-A78 erratum 1467580 ([21eac8d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/21eac8da8b1b66b49a718e641f7751c36e016ff7))
+    - workaround for Cortex-A78 erratum 1479939 ([d8b97cf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d8b97cf4e72689b3a644cb59e9894ad45a168d3d))
+    - workaround for Cortex-A78 erratum 1492189 ([2fb5979](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2fb5979eb8a0f046b67f9235794f2454a18ddd21))
+    - workaround for Cortex-A78 erratum 1503072 ([2100dec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2100dec28a6f3234b16bf058bd4cc200a9ea4018))
+    - workaround for Cortex-A78 erratum 1515634 ([38d1be3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38d1be361f57aa60ba9deebe615e8a284eba53d6))
+    - workaround for Cortex-A78 erratum 1827429 ([86d299b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/86d299b325b13198b008e490eed9490036973eaf))
+    - workaround for Cortex-A78 erratum 3888017 ([2a9e337](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a9e337d8f706fc7b0dc35c40c7873fccf1e284a))
+    - workaround for Cortex-A78 erratum 4302972 ([cdb62b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cdb62b6f1e427414c81ce1fce3b0c297d8e6c26b))
+    - workaround for Cortex-A78AE erratum 1827431 ([9f2fdca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f2fdca5ea6bda7cb0b3b355b539c97b952e697f))
+    - workaround for Cortex-A78AE erratum 1827433 ([6d3be55](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d3be552063b277a2c2ce649ca4fddf5e3fc36e5))
+    - workaround for Cortex-A78AE erratum 2242639 ([fa9841e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa9841eb64781014f9614f66e46d38648eabe957))
+    - workaround for Cortex-A78AE erratum 2466780 ([f7098b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7098b15918e52a200c2e9b85a502f702827c39e))
+    - workaround for Cortex-A78AE erratum 2743229 ([16ec568](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/16ec568592fe551b6d62af2ff5617202024eaf09))
+    - workaround for Cortex-A78AE erratum 2779481 ([183e1d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/183e1d799d63cf231d6f2de80e5df22535a0b6ef))
+    - workaround for Cortex-A78AE erratum 3888018 ([d451275](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d451275a7d92b49bbaa940580fb748dbe27ea3ca))
+    - workaround for Cortex-A78AE erratum 4302973 ([1b89ab3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1b89ab3466839a6ac324d8ab2b1b0a25a3390bc9))
+    - workaround for Cortex-A78C erratum 1941499 ([8317d3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8317d3e5e07a7f66dbb7e90371a75b6c7714128e))
+    - workaround for Cortex-A78C erratum 1951501 ([919ab77](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/919ab7773bf6fea5cbdcba2d131e7c59828c17bf))
+    - workaround for Cortex-A78C erratum 2376746 ([2711a0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2711a0f0c4d0ec1f83b465dc5a0c296f2e392948))
+    - workaround for Cortex-A78C erratum 2395407 ([40f28bb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/40f28bb953dadfe3db5355247631faf439f8cd13))
+    - workaround for Cortex-A78C erratum 2478780 ([260e83c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/260e83c8b2c7069061d7f66d32946b183f106f78))
+    - workaround for Cortex-A78C erratum 2779483 ([f11827e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f11827ef1683ff1671a8577600a610ed59bfbb12))
+    - workaround for Cortex-A78C erratum 3888019 ([99a5f63](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/99a5f63410fc166d087eb9d15c143dc075a4c5a9))
+    - workaround for Cortex-A78C erratum 4302974 ([be2afde](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/be2afde2e9075bf92429a7145e1dd649381b93dd))
+    - workaround for Cortex-X1 erratum 1467580 ([8cc9b8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8cc9b8c5157d379d57c71848911410169ccb7dae))
+    - workaround for Cortex-X1 erratum 1479939 ([a16bb33](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a16bb3336add6beb5995dc4aad9e57955280dd30))
+    - workaround for Cortex-X1 erratum 1492189 ([e168af3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e168af34f99b5ebbebd3ec28192714b835ba0cdb))
+    - workaround for Cortex-X1 erratum 1503072 ([95c7a1b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95c7a1b7c918faee283c0f8ead52f223ae03cd05))
+    - workaround for Cortex-X1 erratum 1515634 ([f777172](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7771724fd44e4db2938c1bf488ba56a97c0175c))
+    - workaround for Cortex-X1 erratum 1941498 ([d553a48](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d553a4892c3309add15e192811c78830c83b9910))
+    - workaround for Cortex-X1 erratum 1951500 ([331f8fe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/331f8fe8a135255c22b9612454dd43e1a546173d))
+    - workaround for Cortex-X1 erratum 1952683 ([025f274](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/025f274152b0dec7bb3fa28f243cc988bbc01a33))
+    - workaround for Cortex-X1 erratum 2376745 ([c8d0d08](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c8d0d08cbbd2b0bcd3d0d5cc6ea91978edcaa5e8))
+    - workaround for Cortex-X1 erratum 2395406 ([02bfb15](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02bfb158838e1f0565ec27593e3833d1376955ba))
+    - workaround for Cortex-X1 erratum 2742426 ([1e8f40c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e8f40c394a3c09db8b89512905f41eb03b7ef5d))
+    - workaround for Cortex-X1 erratum 2779479 ([681fec3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/681fec3bf6503e52c66c2e5dbd66ca739f16b98f))
+    - workaround for Cortex-X1 erratum 3888017 ([ab76b73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab76b73bcb446f779aecba63df09c15aca6fa978))
+    - workaround for Cortex-X1 erratum 4302972 ([ffd62bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ffd62bf63cd5bdbbff021b2ff9caa79a046f5ad2))
+    - workaround for Cortex-X2 erratum 1785648 ([3863df6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3863df632dd1d9c78f6a67493381fcb12d052f31))
+    - workaround for Cortex-X2 erratum 1793423 ([c30ff1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c30ff1eaf4a9c01fd439bd50c9aaf8ee710b7ec2))
+    - workaround for Cortex-X2 erratum 1863568 ([9764daa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9764daaf970664fc8921dea34f3f36b36892df33))
+    - workaround for Cortex-X2 erratum 1887102 ([2c97de6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c97de6b1d06527354f8f00afcbb967059506bc6))
+    - workaround for Cortex-X2 erratum 1887413 ([991dc29](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/991dc29b208e6712beee80682e4f0ec09e799939))
+    - workaround for Cortex-X2 erratum 3324338 ([df97485](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/df97485a052e2b444818d99c554366ad4218a505))
+    - workaround for Cortex-X2 erratum 3888122 ([d0e2fb8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d0e2fb83c8fe3f9f949b574d48fb6b7a5b968193))
+    - workaround for Cortex-X2 erratum 4302969 ([5b77dd1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b77dd10baef346aed4a9dab09f1c2ce83aea466))
+    - workaround for Cortex-X3 erratum 2138930 ([157ba45](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/157ba454fdfa785ffd4e5574212f899a1eb72cd8))
+    - workaround for Cortex-X3 erratum 2147714 ([045eb85](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/045eb850177dd0cd60556af4b369902c79bceb5e))
+    - workaround for Cortex-X3 erratum 2184829 ([530cf73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/530cf73561f1c1b41756056a306022276e80d27c))
+    - workaround for Cortex-X3 erratum 2214778 ([231b0a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/231b0a6322e5b4c92fa938f1bc4b529b613ccf5a))
+    - workaround for Cortex-X3 erratum 3888125 ([fcea95e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fcea95eb89cdf1ecb8ad806f935bbc8d316e34dd))
+    - workaround for Cortex-X3 erratum 4302966 ([1c0c1b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c0c1b5467a8eca071962a532b6c69b30aa0482b))
+    - workaround for Cortex-X4 erratum 2302507 ([b478cb1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b478cb16a4796aa6dd4c8ae7c7f331199b81b253))
+    - workaround for Cortex-X4 erratum 2620954 ([bb3696e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb3696ea2b67d0231add9064f92a756ce36e3738))
+    - workaround for Cortex-X4 erratum 2631888 ([06c1aaf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/06c1aaf0456753eb9a1eec82479a9ddfdfd30ab2))
+    - workaround for Cortex-X4 erratum 2646977 ([6f77394](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f7739413f6e25108ec49cd304da5f07691095f9))
+    - workaround for Cortex-X4 erratum 3841338 ([9dc81b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9dc81b2b1341e1bdee0d48acd8bc3122ce365929))
+    - workaround for Cortex-X925 erratum 2921199 ([89725bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89725bc3aae902cdf5ee84807dc781d9dee47e98))
+    - workaround for Cortex-X925 erratum 2922378 ([7c00052](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c00052c865653c2155e6b3c4ef8c7956f3c9a0d))
+    - workaround for Cortex-X925 erratum 2933290 ([030b26e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/030b26e4807d3e82418cfad201bdc468e3050ece))
+    - workaround for Cortex-X925 erratum 3324334 ([3232d74](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3232d74cff840d237f2ac3037404f31168617591))
+    - workaround for Cortex-X925 erratum 3692980 ([5d0d6e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d0d6e4009ade622d1269613ae878fc52363bf0f))
+    - workaround for Cortex-X925 erratum 3730893 ([ea24488](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea24488db75c9630eb2ce69f76f7f34429285c6f))
+    - workaround for Cortex-X925 erratum 3865185 ([dca40b8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dca40b8d2a6f26fb62d6dba7b9e979fe92aaca58))
+    - workaround for Neoverse N1 erratum 1791580 ([9df1ed7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9df1ed772756eb0de5d5d48b16947e6ab49f767f))
+    - workaround for Neoverse N1 erratum 3888013 ([f6b03b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6b03b69f677825803147b85293735838e9483e9))
+    - workaround for Neoverse N1 erratum 925373 ([224fe69](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/224fe6996e2e184741b2e8892644ee24b1e4a0f8))
+    - workaround for Neoverse V1 erratum 1542436 ([ade85b8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ade85b80900163172eda2bcc0c08572eeae7c194))
+    - workaround for Neoverse V1 erratum 1618634 ([ec4db9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ec4db9ec11b2b5abbead17982523ab8e44f45aaa))
+    - workaround for Neoverse V1 erratum 1618636 ([2f59dac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f59dacf41e68407af339256ba39850de6200839))
+    - workaround for Neoverse V1 erratum 1619807 ([691334a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/691334aaa919cbc9d03b3284ce9503b0d9f2f79e))
+    - workaround for Neoverse V1 erratum 1654562 ([a122603](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a122603d0f920b2f5fe51c76a252e709082cb576))
+    - workaround for Neoverse V1 erratum 1674403 ([9e62bd1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9e62bd11c806480e0c6a1b50524ef7352eab673a))
+    - workaround for Neoverse V1 erratum 3888016 ([204aebf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/204aebffa3814134be2ac7d4e8371e2cccc05954))
+    - workaround for Neoverse V3 erratum 3696307 ([8b1de68](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8b1de687e7fb639a199cf179acf07052bd5cb34f))
+    - workaround for Neoverse V3 erratum 3734562 ([3d01b70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d01b70f56b888a726896936b3d4f5996eb83193))
+    - workaround for Neoverse V3 erratum 3782181 ([742be38](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/742be389381c9553451b031051e5d257b0ebccbf))
+    - workaround for Neoverse V3 erratum 3864536 ([323f9ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/323f9ee4ebaa1af23daafc4fad0b04498862a0e1))
+    - workaround for Neoverse V3 erratum 3878291 ([281548c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/281548c3c43ed8bd7d6b319699c16fbf3895dd1c))
+    - workaround for Neoverse-N1 erratum 3324349 ([8fc57d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8fc57d3ddbf1f069322bcb87194c8efa1f061ccc))
+    - workaround for Neoverse-N2 erratum 2138953 ([925661a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/925661ad87d677f505a5f1b3742e47d9515d2585))
+    - workaround for Neoverse-N2 erratum 3324339 ([a6b7ed5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6b7ed509bebd02ab0785ec08fc049d0c5a66b91))
+    - workaround for Neoverse-N2 erratum 3888123 ([35f0012](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/35f001256250782a9ef6af0c7218053bd485995a))
+    - workaround for Neoverse-N2 erratum 4302970 ([420a059](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/420a05916d163999ef5271243535dd1e497850ad))
+    - workaround for Neoverse-N3 erratum 3456111 ([930a464](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/930a464a1a847b0e117ee3d2d7f46c712b216420))
+    - workaround for Neoverse-V2 erratum 3442699 ([a0723de](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a0723de7b4e65169a81e7a7a856cd1c74b917782))
+    - workaround for Neoverse-V2 erratum 3888126 ([155e87f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/155e87f5e2779ce5639ccedb4ece33d6a1d25457))
+    - workaround for Neoverse-V2 erratum 4302968 ([af82ff2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af82ff2a9addcf8ed36c40642981035044e7fc8b))
+    - workaround for Neoverse-V3 erratum 3312417 ([f4f1db3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f4f1db335822f8c464121fa8824ffad1158985d5))
+
+  - **Debug FS**
+
+    - allocate enough space to fit all names ([58a648e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/58a648e93ac1b2a6c99b08a85e15053c45823680))
+
+  - **EL3 Runtime**
+
+    - actually check for the EA bit on exception entry ([cf14b88](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cf14b88725c775fd087248b0aa77959e3192b903))
+    - do not assert the stack's location ([0e96552](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e96552483edec341dbd2dab10165b22b3b13914))
+    - handle SVE/SMC traps instead of panicing ([59cc811](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/59cc811b442900756c7bcc94dd58c5217eda1002))
+    - remove lower_el_panic() ([574db8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/574db8ec86c88af5e0d132ae171cf9e0599f990b))
+    - resolve essential-type mismatch ([6de7520](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6de7520a3b997a246d341b7df465844d5574a08d))
+
+    - **Context Management**
+
+      - do not check for AArch32 support to enable features ([886f95d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/886f95d2a7ae23449999c5422712372ec341fa2d))
+      - don't context switch GICv3 registers on NS<->RL transitions ([68eacbb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/68eacbbf852603a61a6add94f91db093cf30e86f))
+      - don't context switch GICv3 registers on NS<->RL transitions ([c84cf19](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c84cf19308299de9ad68c340a4c4744a0fe2f18a))
+      - initialise TCR2_EL2 and HAFGRTR_EL2 for compatibility ([fb345d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb345d8e43788eabdaa3d7704ca4773e5d4db336))
+      - remove set_aapcs_args functions ([252b2ff](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/252b2ff822891641d590fce7bf756f963d7c452f))
+
+  - **PSCI**
+
+    - add parentheses to clarify precedence ([b1359b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1359b0ae724f23257a39acf88a9970c48a7203a))
+    - adding missing curly braces ([0dce7ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0dce7ad101236e25934bb62a13e8bd5f9d28559c))
+    - check PSCI_SET_SUSPEND_MODE's arguments ([ee11b40](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee11b40cf408af66d400168df0debf7f3e863797))
+    - do not pass unused parameters ([03d0ef1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/03d0ef1ef1f56ce22dfb6f1b47a713b33b5c54b3))
+    - fix operand type inconsistency ([8a8d8e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a8d8e0b1e8df982d7366f1701f85113e33a2f94))
+    - gate suspend end_pwrlvl override in OS_INIT mode at runtime ([5e4cc6d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e4cc6d5fcf585956785362a28ac0b78f049e716))
+    - get the cpu_ops before exiting coherency ([0ee188d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0ee188d055fa4bcfb5464091f3fb600be16a1d04))
+    - have generic code call psci_pwrdown_cpu_start() on system off/reset ([a21d2ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a21d2edc787799c45aa8c7154edb321811dd9ba0))
+    - make sure CMOs on `struct psci_cpu_data` do not affect other data ([ad6e3f8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad6e3f8aeaf98d6544686acbb97b77c00354f856))
+    - pass correct arguments to psci_suspend_to_pwrdown_start() ([3ea7588](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ea758882e3814eb58ac88c07bfd7ebfbd7322bf))
+    - set requested local power states in failure path ([5e7b6c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e7b6c795d89da1d77da5f6e2a5940398e6e9341))
+
+  - **ROMlib**
+
+    - gate RSA jump table entries ([9b4abb0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9b4abb05f84aacbff94e0f64f12372cc722c0b1a))
+
+  - **Granule Protection Tables**
+
+    - remove unused `gpt_disable` function ([764e2bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/764e2bd9db5faabf4495470b3f48843ab39f716f))
+
+  - **Translation Tables**
+
+    - exclude security state attributes ([53f44c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/53f44c43bcf7aa1dde703d0352772892d121c749))
+
+  - **C Standard Library**
+
+    - fix coverity deadcode issue ([c2316a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2316a997d09e414b24c16be6ec985bdf27f0bc0))
+    - use const void * for memcpy_s source pointer ([ded96ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ded96ecbfc6d390a812c66c47f3131c0aeade7d8))
+
+  - **Locks**
+
+    - restore spin_trylock's ability to acquire a lock ([9c4a03f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c4a03ff7f89156194fc3755178716bb81db7a42))
+
+  - **Context Management**
+
+    - actually clear MDCR_EL3 bits ([e63e579](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e63e5794361b62a8c83514217da5b04f06990a7c))
+
+- **Drivers**
+
+  - **Authentication**
+
+    - make key measurement failure fatal ([6e221b4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6e221b4a3488545eb12a9d07dee5e9b2e9f83c30))
+    - validate decrypt parameters and IV/tag lengths ([9504113](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95041132305116617464bd69bd691557dd8a61a7))
+
+  - **Console**
+
+    - adding missing curly braces ([d2b32ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d2b32eac74b874c2f9a9573689f1c25cab03d830))
+
+  - **I/O**
+
+    - add NULL check for spec io_open FIP ([3405337](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3405337354fdac357965c658c245736a310f22ab))
+    - validate FIP ToC bounds and catch short reads ([38110f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38110f9606ad42d8b7d4dfd4df2aa25001b985ba))
+
+  - **MMC**
+
+    - align sd_switch_func_status struct ([f7889b3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7889b336552b1fcfba7978edf1d32e7a753b5a4))
+
+  - **MTD**
+
+    - **NAND**
+
+      - add read parameter page retry ([bc308f8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc308f8d1d90b4d0750fe53a8af3b6d33a10537b))
+
+  - **Arm**
+
+    - **GIC**
+
+      - init the GIC before the platform with a hook ([9523049](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95230492bae3eee8d8b88ca469710fec2b25bdb3))
+
+      - **GICv5**
+
+        - align IWB_WDOMAINR to the EAC spec ([a6d2996](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6d2996911a8eabdf324d9f7357cb4f2baefc8fa))
+
+      - **GICv3**
+
+        - add an isb between the ICC_SRE_EL2 and ICC_SRE_EL1 writes ([d88390a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d88390a078525f5f43e2881c9c71f54e61c05eb7))
+        - allow GIC-700 ESPI ranges in CHIPR setup ([0a7ecee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0a7ecee3bb01d251ccf7fe55625476a59350711d))
+
+    - **MHU**
+
+      - relax 4-byte align in buffer size ([3c2ce65](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c2ce65dc13fab7def21798380baaad2113c6e86))
+
+    - **RSE**
+
+      - remove host ROTPK support and test ([bd14181](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bd141810f456f9852cfaac00c538259f3274bab0))
+
+  - **NXP**
+
+    - **DDR**
+
+      - fix improper disable of first DDRC ([3c7ec07](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c7ec07a00424779a55064fe27d50ed270f6442b))
+
+  - **Renesas**
+
+    - **R-Car3**
+
+      - load B-copy SA6 certificate from correct offset ([e255f2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e255f2b2012fb2835818b93e4798c1929b47dd75))
+
+  - **ST**
+
+    - **Clock**
+
+      - check fdt_subnode_offset return ([009ea37](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/009ea37f802630bd9f428d5018c18d1954f084a3))
+      - do not include platform_def.h ([295f132](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/295f1321a13f5cf85d62534a1d585d23fdd0b625))
+      - do not return NULL in _clk_get ([db91ca2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/db91ca21c34d220cbda8cf38647e5e101d32b3ef))
+      - increase startup timeout for oscillators for STM32MP1 ([5eb683f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5eb683f20eaedb93ecb6e8f28d83559830c6ced8))
+      - increase startup timeout for oscillators for STM32MP2 ([a239c63](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a239c6369fb353e348844a393148321c5668688b))
+      - remove CLK_CFG/CMD_CLK support for st,kerclk ([e311675](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e3116755268fbb7f5d05efa3daa4b5086fc87cca))
+      - remove some variables default assignment ([74d6c46](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74d6c46796b79b3e9e6fcf5b743a970f1920abf9))
+
+    - **DDR**
+
+      - add missing newline ([2166f9f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2166f9f3bb50008fb9ca2f69b7302e3840ac41a6))
+      - change retention disable management ([057f4f6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/057f4f63e00867e4a8f3371cde2403d1b6b89315))
+      - fix coverity static analysis issues ([f7d29e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7d29e16efe35316fc9f06781131c0ed9f0b908a))
+      - improve error management during PHY init on STM32MP1 ([524e694](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/524e694b2b3120f25b72dd9c3780a99601d2206e))
+      - manage CID filtering when accessing PWR_CR11 ([74887d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/74887d72e89fd78a672bd32adfd8f50a8b219dfe))
+      - manage semaphore with CID filtering ([d578883](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d5788839d72da9f2a20ec55f6e3e53dfe5b1f4c8))
+
+    - **Resource Isolation Framework**
+
+      - do not assign an unused value for node when parsing config ([2da8621](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2da8621930734a5136a63aaed97063bd669ff4e0))
+
+    - **ST PMIC**
+
+      - check stpmic2_is_buck1_high_voltage return ([b28feb6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b28feb63c1266ba9944fc714e42b49e63eb7ed93))
+      - initialize some structs in dt_pmic2_i2c_config ([51b7907](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/51b7907cdf5a6827db6448d847c0ef5740e4f08d))
+
+- **Miscellaneous**
+
+  - **Debug**
+
+    - add debug log build option ([d065020](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d0650203103da8fe69f0900266d2b08f67b02594))
+
+  - **FDTs**
+
+    - **ST**
+
+      - **STM32MP2**
+
+        - fix LPDDR4 16bits swizzle ([fd296ed](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fd296ed8184ad54035ac1c1add5144e64ae60513))
+
+  - **Security**
+
+    - add CVE-2024-7881 mitigation to C1-Premium CPU ([83ad6ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/83ad6baebe522430911e0cdf8961fab105e97d45))
+    - add CVE-2024-7881 mitigation to C1-Pro CPU ([c09454d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c09454d0c86d347105708a361d2751e8f1a9514d))
+    - add CVE-2024-7881 mitigation to C1-Ultra CPU ([c130f92](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c130f923fff705535181a3b13cb4d71d75f6da6a))
+    - add CVE-2025-0647 for C1-Premium ([4245399](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/424539959690bdc8180469b4e67eeec00b617aec))
+    - add CVE-2025-0647 for C1-Ultra ([2bf674e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2bf674ef6ec6b9aa3852e4ccf7c458d6a31e385b))
+    - add CVE-2025-0647 for Cortex-A710 ([a52dcae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a52dcaee5ae926c4afa0dd01fd7b58e71fd3fb58))
+    - add CVE-2025-0647 for Cortex-X2 ([9c17b3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c17b3ef57d55788498038479e12859995e8a2d5))
+    - add CVE-2025-0647 for Cortex-X3 ([7fe900e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7fe900e3862ee09f66dff849addf384e7047f03e))
+    - add CVE-2025-0647 for Cortex-X4 ([680a74b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/680a74b115648cffae29d9ebe92837a7814fa173))
+    - add CVE-2025-0647 for Cortex-X925 ([f26fb93](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f26fb932474d93621711434faf9ff5f1057b4751))
+    - add CVE-2025-0647 for Neoverse-N2 ([a142b10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a142b1020d1f6345a982d49009ab727d6acb3ef2))
+    - add CVE-2025-0647 for Neoverse-V2 ([145603e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/145603e9739fcfd020aa16330d662a5765522b81))
+    - add CVE-2025-0647 for Neoverse-V3 ([efdd8ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/efdd8ce6c7a5a23c3cac5dc01cedbaefad4010fa))
+    - add workaround for CVE-2025-0647 ([416b861](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/416b8613bc65b277d40fa43c90f36f4b65f67b96))
+    - avoid CVE_2025_0647 for bl2 build ([ec4f10c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ec4f10c0c537a2d99818c2594c85df2e1125216d))
+    - update Cortex-X3 fix version for CVE-2024-7881 ([38db5f4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38db5f48628eb6e87cd72333fc0485d0e692b478))
+    - update Cortex-X4 fix version for CVE-2024-7881 ([13cd56d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/13cd56dd649a7a47fdbb1cb05a9764bca78be9ff))
+    - update Cortex-X925 fix version for CVE-2024-7881 ([80e56ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/80e56adbfb526bec014c5ab247da4087d76eadad))
+    - update Neoverse-V2 fix version for CVE-2024-7881 ([ef22181](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef221814853d7201c1e9d86af3cb4248fd8a38f0))
+    - update Neoverse-V3/V3AE fix version for CVE-2024-7881 ([a7f6d2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7f6d2cde7d96fe544f355c493174c00cfb8f0f3))
+    - workaround for C1-Pro/CME CVE-2026-0995 ([e9b6d2a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9b6d2ae27dd2af64ef96845a50e703b0fd3da09))
+
+- **Documentation**
+
+  - do not describe BL arguments in as much detail ([3919457](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3919457c21c53c2fae1de6fe0992bdf87270fcb7))
+  - fixing the name for C1 premium errata 3324333 ([8d6d9c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8d6d9c4b2c7a6b58ad57963dc81f43ddf482df3f))
+  - update PSCI instrumentation unit label ([80947b6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/80947b612f84a137a5ae57fd6984941a2d560be4))
+  - update sme disconnect on power down ([e3ace29](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e3ace29cff630534082c0d0f4c80c1c1a44fbb3f))
+  - use publicly accessible links for CVE-2017-15031 Advisory ([9cf95e3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9cf95e3fb8221fbd31864688d4ecf54949bcc5aa))
+  - use publicly accessible links for CVE-2022-47630 Advisory ([7311283](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7311283c959b032f7f068b65799849a55387a8ea))
+  - use publicly accessible links for CVE-2023-49100 Advisory ([d5ca2fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d5ca2fd8ac49ab6289429dc6a88abacf5e074b4e))
+
+- **Build System**
+
+  - assign the ldflags-common variable before appending to it ([c46f2d9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c46f2d9882b497d40a9808fc2854fa5e2bf86b76))
+  - fix BL2_CPPFLAGS when ENABLE_RME is set ([6c3cfbd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c3cfbd09c2ecd8efc98c9a29abe8c88b99411ee))
+  - pass -flto-partition to the linker and not the compiler ([ee0f273](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee0f27388fcad40e8ef3b094ef7c84215727d00b))
+  - set defaults to feature flags before platform.mk ([70a6541](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70a6541a7087181d32bea3fc4ba46e3f6987e160))
+  - use ARM_ARCH_FEATURE instead of -march directly ([fb0c409](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fb0c409889d0066a90247075f1abeb0b02c1c6fe))
+  - use assignment instead of memcpy to avoid a GCC 11 bug ([1e969d0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e969d01a6361def15df7af9520f9f6603c68c6f))
+  - use the correct value of host-poetry ([8cefbe0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8cefbe03421ed2c8a99d3e8512f4c451098e9c38))
+
+- **Dependencies**
+
+  - **Compiler runtime libraries**
+
+    - update compiler-rt to v22.1.5 ([8fe5d8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8fe5d8ecb5faee78ef94b7387d7bab6fd2b85fb5))
+
+  - **libfdt**
+
+    - adding missing curly braces ([66fa430](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/66fa4304a4fe8f74268cbb5fa7c7480538235846))
+    - fix coverity reported issue ([4fc7026](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4fc702624ccab73235e6bb45c78893d747d5659c))
+    - fix misra 14.4 and 15.6 violations ([f822b3d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f822b3d1c16580a62917fb76eb9bf068aeaec0d0))
+    - resolve misra 10.3 violations ([4b1d8a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4b1d8a4973eaab32e2c8c0612c3ed1db5944a22b))
+    - typecast operands to match data type ([11befc7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/11befc7853507e4c3b1b9b040924e65a86d69c1b))
+
+  - **zlib**
+
+    - fix overflow issue from coverity ([e03704b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e03704bf23ef372c46c58be4057f19adb3810794))
+    - update zlib to v1.3.2 ([21c3672](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/21c36726ddbd1d5fea7779bf05505e72ff7e67dc))
+
+## [2.14.0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/refs/tags/v2.13.0..refs/tags/v2.14.0) (2025-11-20)
+
+### ⚠ BREAKING CHANGES
+
+- **Services**
+
+  - **SPM**
+
+    - **EL3 SPMC**
+
+      - no longer accepts invalid fragment offsets
+
+        **See:** validate fragment offset ([c55b519](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c55b519ed87997f8136ebce6d39e08d08a6e9a2a))
+
+      - Zeroes or forwards a different set of registers,
+          depending on the FF-A version of the source and destination.
+          E.g. a call from a v1.1 caller to a v1.2 destination will zero
+          out the extended registers, which is different from the old behavior
+          of forwarding everything to EL2 SPMC, but only x0-x7 to the EL3 SPMC.
+
+        **See:** fixed x8-x17 register handling for FFA 1.2 ([bb9fc8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb9fc8c0bbf5f68f7461296ba36bf398091cb675))
+
+- **Libraries**
+
+  - **Firmware Handoff**
+
+    - Projects/scripts relying on the in-tree TLC tool will
+      need to use the new, externalized location or workflow.
+
+      **See:** remove in-tree TLC implementation ([3ff7523](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ff7523883adb4ddc9503324282ecde06c5e5f3c))
+
+    - LibTL is now included in TF-A as a submodule.
+        Please run `git submodule update --init --recursive` if you encounter
+        issues after migrating to the latest version of TF-A.
+
+      **See:** switch to LibTL submodule ([b5d0740](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b5d0740e14f428f2c5341d1222d0769bdde35ea3))
+
+- **Drivers**
+
+  - **Measured Boot**
+
+    - LibEventLog is now included in TF-A as a submodule.
+        Please run `git submodule update --init --recursive` if you encounter
+        issues after migrating to the latest version of TF-A.
+
+      **See:** move to ext event log lib ([b67e984](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b67e984664a8644d6cfd1812cabaa02cf24f09c9))
+
+- **Tools**
+
+  - **Memory Mapping Tool**
+
+    - The image memory map visualization tool now uses
+        commands, rather than arguments, to determine the behaviour of the
+        script. See the commit message for further details.
+
+      **See:** change behavioural flags to commands ([8daebef](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8daebefe59e51bbf562d0e9726a5183d5d265d26))
+
+### New Features
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - add ID register defines and read helpers ([8515b43](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8515b4395e62c771169909453ce2eaece6c1221e))
+    - add support for FEAT_FGWTE3 ([4274b52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4274b5265576c1c27680970978066d05b7b2b96b))
+    - add support for FEAT_IDTE3 ([f396aec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f396aec85ac52e1ee152082e635552b5c63b7583))
+    - add support for FEAT_RME_GPC2 ([09a4bcb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/09a4bcb81bc37def40ecb638b121e00e05bcbcbd))
+    - do feature detection on secondary cores too ([d335bbb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d335bbb1e20d4a8f0a6a26b97ba2a710015bf727))
+    - enable FEAT_AIE support ([cc2523b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cc2523bb21cc254642bd70a6812c5c0d69ed4225))
+    - enable FEAT_CPA2 for EL3 ([a1032be](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a1032beb656d78d1cffc97fa64c961d098b23b48))
+    - enable FEAT_MPAM_PE_BW_CTRL support ([c42aefd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c42aefd3eb1b5888ee6f3d1f8645b62ec850cdcc))
+    - enable FEAT_PFAR support ([b3bcfd1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b3bcfd12c8469df79b212647b9eb2743d7dbb070))
+    - fix build with ENABLE_FEAT_PAUTH_LR=1 ([3325415](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3325415bd1155854e1d2b4c3b8effd06f319014a))
+    - include enabled security state scope ([d508bab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d508bab30dfc96fc837ae82bfa0e52f33d617c79))
+    - introduce FEAT_RME_GDI support ([5e827bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e827bf0296efeea9c99dd93ff5d346a928452bd))
+
+  - **DynamIQ Shared Unit (DSU)**
+
+    - enable PMU registers access at EL1 ([1f866fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1f866fc9763370503a6596cafada9e5a4d6531f5))
+    - support power control and autonomous powerdown config ([d52ff2b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d52ff2b3a9da29ee498f2c287c172bbdbfcb461b))
+
+- **Platforms**
+
+  - **AMD**
+
+    - **Versal Gen 2**
+
+      - add hooks for mmap and early setup ([4efae6a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4efae6ab0d6a4de5aaadf927bb65da649e022597))
+      - add SPMD support for SPMC at S-EL1 ([c7ddb0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c7ddb0f3cde76d50cc6ad6dfb994ca08c95620d6))
+      - add support of MMI_GEM as wakeup source ([4589ce0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4589ce0a58c58785d33f32badcdc117be61e9883))
+      - parse reserve memory subnodes ([59eaed0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/59eaed03723208bb4cf1ead13012dff733261922))
+      - remove handoff entry from tl ([9029408](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/90294080aaae7e7ed1f70e47c4fdf78b06437d92))
+      - validate non-secure entry addr ([27e7222](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27e7222106021042451660104f58967a86387f6a))
+
+  - **Arm**
+
+    - add pseudo CRB area ([d771d57](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d771d57a45bd4832e043d34a19dd3a20e322213a))
+    - handle RMM ep_info during LFA ([4ea0ebc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ea0ebc29b6a7a17d87f451b8adf158b3a02db7c))
+    - implement arm platform GPT logging ([fe3299d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fe3299d1b2db7f2a17cb76203b70a142b78c0819))
+    - introduce ARM_SPM_NS_MEM_BASE and move NS buffer ([78a6c8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78a6c8fffcf73c0df027d4787376e0f62ce6994a))
+    - load config after GPT FIP offset ([6757473](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/67574733960b797dc56e24884e68ea3cc0f6739f))
+    - load tos_fw_cfg using xferlist in SPMC_AT_EL3 ([00c353c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/00c353c4678a14be74e2840f8c03184d57560a83))
+    - unify Linux kernel as BL33 handling ([2f5fd82](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f5fd8267a2159338924d6fcaa0b30de98b1aa0c))
+
+    - **Common**
+
+      - add support for kernel DT handoff convention ([291e493](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/291e493d15c9c0b3ddec705f866b716a0190bf5e))
+
+    - **FVP**
+
+      - add a GICv5 device tree ([d358eb2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d358eb214d7d12dae209938f44022da1ca5654a4))
+      - add extra DRAM configuration for TZC ([887cdf4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/887cdf484cacc87cc8f51a573db68b758df32f33))
+      - add firmware update agent uuid in StandaloneMm ([28d325c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28d325c33d11137b1f69e7a06adbd9df43bcd507))
+      - add FVP_HW_CONFIG_ADDR make variable ([93fc69d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93fc69deb40923a7cd9b4abd6baf5ebda4ddc2f9))
+      - add GICv5 support ([e2e90fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2e90fa1cd8ebe344b3552fa762d3fd3d63d5721))
+      - add pseudo CRB area ([235d975](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/235d9754c037f4e343364ef23f53de9a7d381f64))
+      - add SoC name support to FVP ([cd802c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd802c29aeeba30a8f54ef5c130d72d3acb53fb0))
+      - add StandaloneMm manifest for rust-spmc ([35721cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/35721cb6e2f8810d995671ea078ccdff467a0ca3))
+      - add stub implementation for plat_lfa_notify_activate() ([31e9fd9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/31e9fd9cc883a48c0849f233a94200c0ca5dd2dc))
+      - add the GICv5 config ([9a099b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9a099b510d6374747012e291aa6b2408dc84b76b))
+      - bump the SPMC version ([4d29a8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4d29a8fa9849add903cf8d10c4553edc83f3f96b))
+      - change PLAT_SP_IMAGE_NS_BUF_BASE ([b19b693](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b19b693421f37f0066047e8160d256a3f93f16ed))
+      - enable kernel dt convention ([8946bb0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8946bb03c6c473497a29eba1340e60ca10cb0c6c))
+      - give bootargs on all configs ([73c587e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/73c587ec986865741945b1a4f4ecaabf8f7ce641))
+      - implement LFA get components API ([3bb5266](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3bb52661c1f0d92ee4d8bd369b6bed0b98162d08))
+      - implement platform API for LFA activation pending check ([357079c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/357079c760dff2b1009f44177283e8c79451b971))
+      - implement platform API for LFA cancel operation ([b4cbf50](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b4cbf5088c2f32e01bcd6aabd1eb04bd2d8a95d2))
+      - implement platform API for load and auth image ([a7fbccc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7fbcccd43a42ad6e1a8069f16bc53bbde961096))
+      - increase bl2 mmap tables for handoff ([25688b8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25688b873f2e9173fa61a59ca4be361a1420f29b))
+      - increase PLAT_ARM_SPMC_SIZE for rust-spmc ([1cc0294](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1cc0294598f82b8e5bc474b13e2b99b274473665))
+      - increase secure partition's table mapping count ([b1f527a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1f527ab995be99eade39f3b4189de46b29e09c0))
+      - increase xtable for pseudo CRB for SPM_MM ([8569456](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/856945605ef7e4564a986efd8b49ef9d60772976))
+      - increase xtable for pseudo CRB for SPMC_AT_EL3 ([3d35b10](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d35b101d8612c3061e7c8db51908d95f0768d49))
+      - initialize LFA component activators in platform layer ([b100e91](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b100e91dc944c45279e6581ef2da2dfff41650e1))
+      - introduce fvp_stmm_bl2_sp_list.dts for StandaloneMm ([98ae901](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98ae901799d06b9381a5d988c83f608fc701e39f))
+      - move PLAT_ARM_SPMC_SP_MANIFEST_SIZE definition ([3c90095](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c90095d0d32092fd1d819dff9f6f1500364d0d9))
+      - organize fvp_stmm_manifest.dts ([8d66892](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8d66892ab883e902d4438cbfc6a128f13e29df93))
+      - tos_fw_config with transfer list ([bc3014a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bc3014a80c4efe55cf1d8a36558510f6b7c224d1))
+      - update evtlog info in the xferlist's DT_SPMC_MANIFEST entry ([10f6ccd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/10f6ccdc2893c3b4d39d2641bc47ca1c14e48d28))
+
+    - **Juno**
+
+      - add pseudo CRB area ([66579ca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/66579ca003a602bd8cf8cf6e9457b04ee0bf93a1))
+      - boot with TRANSFER_LIST ([fad8844](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fad88444e30621ec711dedf9ff5b4a3675b2b3a9))
+      - change PLAT_SP_IMAGE_NS_BUF_BASE ([b53b69c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b53b69ca80cc0581157ced2e815215fb62588d7a))
+      - change preprocessor condition for plat_get_mbedtls_heap() ([1776a1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1776a1ef3414f19922667621ed6296c20c750166))
+      - change the FW_NS_HANDOFF_BASE ([eee8963](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eee89638959c6fc04282269ba8b5e91e3b0019c4))
+      - increase MAX_XLAT_TABLES for SPMC_AT_EL3 ([c76e828](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c76e8284fa61cb8488d9191e769590856b1df1ce))
+      - increase xtable for pseudo CRB ([7d142cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d142cb5b9ed4d5fd6b87720f4015f59b52e7748))
+      - organize juno_stmm_manifest.dts ([8706efc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8706efcb365d3b57497f2a4a5d57fac657c38fbe))
+      - support image measured boot ([1c199c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1c199c54fc900e7e6dfc1155efb570b2ad21d938))
+      - support StandaloneMm ([e9a457f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e9a457f4abf5e3849c863c7395dc3d973c033926))
+
+    - **Neoverse-RD**
+
+      - change PLAT_SP_IMAGE_NS_BUF_BASE ([c4d39b7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c4d39b7214020819df63d23ed4e16399d49b8eb0))
+
+      - **RD-V3**
+
+        - enable numa aware per-cpu for RD-V3-Cfg2 ([8e85be4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e85be4474baa2a51542d396d430d0441db55296))
+
+    - **TC**
+
+      - add support for configuring DSU settings ([fd4e602](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fd4e60268e53c49b61fbe98e874a443afb9e384d))
+      - bump SPMC version to FF-A v1.3 TC platform ([838eb53](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/838eb53d9f1fc19d8428a64514595d8fd43e342e))
+      - change PLAT_SP_IMAGE_NS_BUF_BASE ([22e97b7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/22e97b78ec851b7f4d6c1c58fe0a504a9fbe2b55))
+
+    - **Automotive RD**
+
+      - **RD-Aspen**
+
+        - add BL31 for RD-Aspen platform ([c2cd362](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2cd362c423d4a60d8123ea1570e049c611eb124))
+        - add DSU support ([d69c3b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d69c3b1c204b0d9fe6bc9a8d51f48701a206d548))
+        - add DSU to the device tree ([b0a8c52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b0a8c52e362f4619498fe50e138520067854fac9))
+        - add support for configurable platform's CPU topology ([c16a3b7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c16a3b7c33f6b5e1ec379c129f1715339b561e24))
+        - enable tbb on rd-aspen platform ([287e24f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/287e24f510d445023e57a5bff090190e267245c8))
+        - introduce Arm RD-Aspen platform ([d1a1abe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d1a1abeca9bcd40d313ead4ae6ad0ee87d5e1f96))
+        - scmi gracefully shutdown system ([ba4814b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba4814b89de536ecc40a07c29bb3f1e31e31ba38))
+        - support BL32 (OP-TEE) ([33a10dc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/33a10dcade6dcec628523fd8638ef9714ddcb54a))
+        - support configurable CPU topology in device tree ([b666f0a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b666f0a1a9b554382ebd8190a365c5750d0d85e1))
+
+  - **Intel**
+
+    - migrate RSU client to SiPSVC V3 ([b85b49e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b85b49e40c0f62d6c68800a8bd9107fd7c8192c5))
+    - move common functions to common lib files ([6fcd047](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6fcd047bd32bd6146a6d1714396bb0406df093c1))
+    - support IO96B ECC Error Injection via SMC call ([bdcd41d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bdcd41dd1f5de3da0f8e774343ed0032770153de))
+    - update CPUECTLR_EL1 to boost ethernet performance ([bb9e34f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb9e34f99ca7138d4380694701d4625fb1ab8aab))
+
+  - **MediaTek**
+
+    - add APIs exposed to the static library ([97881aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/97881aacebc2bff6b1992b035d986ec2708fe7ec))
+
+    - **MT8189**
+
+      - add dfd driver ([aed177c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aed177ce0067b77ca39c85d0ae1d733c874d1541))
+      - add EC pin control in SPM ([ed11c2f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed11c2ff203c633bedee1af982092c458a941349))
+      - add hotplug driver ([b8d63a7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b8d63a7a48dd095c520cce5cfd6c310073f9fe67))
+      - add IOMMU enable control in SiP service ([4c449fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4c449fcad3c544d6d6847118a569e1be4eda71c2))
+      - add LPM v2 support ([d92ee8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d92ee8e9070975c61f2a73cc8c28c46d5aa6f2e7))
+      - add mcdi driver ([5f00709](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5f00709ebd56d63950dabd335784f4581262843c))
+      - add mt8189 mtcmos platform data ([d8c718c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d8c718c502549b0c411773ae8344acda5d657ba9))
+      - add mtcmos config ([7e864c7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e864c7f40a4c5a4d9b6fcf584ae5a70ae23abc5))
+      - add pmic driver ([868b2d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/868b2d60743bbb44ff247fde7b57e3983f0a71ac))
+      - add PWRAP driver ([9c9324c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c9324cc96ebbf7775b1424d2f466eba89b7f7d3))
+      - add reset and poweroff function for PSCI call ([148152f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/148152f3bbb4587258b362165f254cc4a58291f9))
+      - add SPM basic features support ([65db67b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/65db67b8ba5e8c7c649f5798c6cdb738447d2b4e))
+      - add SPM common driver support ([5f748b3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5f748b3cbb794e9de9c48d7b07a541f26317d46a))
+      - add SPM features support ([083cfad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/083cfadb6a246c89e306f5a83d05cad90e3bab1f))
+      - add SPM low power mode ([3289678](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/32896781b63e9258f160f3b9763890a8c6e48505))
+      - add SPMI driver ([257aa94](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/257aa94fa6e6db1da27b648092ac7ab03420ce73))
+      - add support display driver ([6997076](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/69970765fa9f9ec7a9de2408e50ea21d681df1c2))
+      - add support for PTP3 ([3f446df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f446df45f1af055718d61459ee98019907d09af))
+      - add thermal driver support ([3da2d29](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3da2d29cde87f8d571813982fd64d2c84483673a))
+      - add UFS driver support ([897c2d0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/897c2d07f9f6c22ea23e06e35ac8f1a52e8ca3c3))
+      - add UFS functions used by libbl31.a ([260e18b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/260e18b17c095521b8a989c184aa53415e63fe36))
+      - add VCORE DVFS drivers ([5e91cfd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5e91cfd69c49dbfac79b112be8c04aa9ed0046ca))
+      - enable DCM to support LP mode ([f018e05](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f018e05d23ec077b1c2e44fa583e5695770e8024))
+      - enable PMIC low power setting ([d701cf8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d701cf8152b94548fc75a529549e09a0127de829))
+      - fix the typo in the display driver ([0f462e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0f462e65142e1cdb53cb98f34f4130260a5b568d))
+      - link prebuilt library ([4dfb819](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4dfb8193787ca0c54b93a16f459c0a3cbfb605d8))
+
+    - **MT8196**
+
+      - add CPU QoS stub implementation ([4488b22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4488b229e57398bc71ec49507a30437e8294c3b0))
+      - add MMinfra support ([c33b98d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c33b98d7b84d58e9177da37614e22ff576496f08))
+      - add SLBC SiP handler ([e86fb81](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e86fb819834f52eb35b142456f3e6e4fec185e58))
+      - add SMMU SID stub implementation ([5be0e22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5be0e22591d764156ad5e6bc1c952f986c0595e1))
+      - add UFS functions used by the static library ([31a69d9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/31a69d9ae79c57d349bb04444a5bbd6267957c87))
+      - enable MTE2 ([e2ad194](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e2ad194d4573799204542a6866f110ce9250d245))
+      - extract common SPM code for reuse ([532ac05](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/532ac05729c4e0ae4c44f39ac34869e35b38a6ba))
+
+  - **NXP**
+
+    - **i.MX**
+
+      - **i.MX 9**
+
+        - add full system power control option ([0df6ba3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0df6ba31aa4a7761abb8bfda7151148439ec2b8b))
+        - add imx9 common code base ([4ddfb6f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4ddfb6f199ad93824611a9bcd4cb62ae13559760))
+        - add necessary ele api call support ([1168465](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/11684655ebed02e7dbbe4efd069f25c369150ee8))
+
+        - **i.MX94**
+
+          - add initial support for imx94 ([4249a4f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4249a4fba8f03af1c3cb651c70e3d21e6d0ecd3e))
+
+        - **i.MX95**
+
+          - add initial support for i.MX95 ([d70b09f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d70b09f8d755f2331d3baa63f0d2ab45831bb51b))
+          - add optee support ([7bde9a4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7bde9a4e60162739c3848c62ceb471f4695ab14b))
+          - implement a semaphore for GIC quiescing ([f7e7ea1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7e7ea1fa39f6fe9601c84c19f72029c4d2c257c))
+          - support trusty os ([b182f70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b182f709847ff793e0df35c6f58210451bc1e270))
+
+    - **S32G274A**
+
+      - move fip in a dedicated partition ([88b8aa9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88b8aa976247bbb35c4e2d4bfc9e775ab6d83da9))
+
+      - **S32G274ARDB**
+
+        - add custom DDR FW UUID entry ([4d9ac8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4d9ac8f0ae47fbc892b605d46d0f1f815e388a45))
+        - add DDR clock source support ([c0cbf5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c0cbf5ad6e5d6ef6ee43f6e926e1d9f7a488b451))
+        - add mc_rgm_release_periph func ([f2ab124](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f2ab12441fdcc8d98ee7da3f406d0f1045ca1b59))
+        - init the generic timer for BL2 ([e790512](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e7905128404a0edcc8eb9f7300daf253eddae607))
+        - initialize the IO buffer ([dbf400d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dbf400d09676c37d4e425b8844bf0633f001018f))
+        - initialize the uSDHC driver ([d82c211](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d82c211d684271d57fcefeb43c4afc72c06f1bfd))
+        - set the system counter rate ([3c60749](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c60749b0665202f628e9eb8a999ec363baa3bbd))
+
+  - **QEMU**
+
+    - add support for FEAT_GCS ([d9872d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9872d758faeab415fe845c689aa02232ed1396d))
+    - add support for FEAT_SxPxE ([139ddfb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/139ddfb50397064a65901c852f4924d217f7ece3))
+    - add support for FEAT_TCR2 and FEAT_SCTLR2 ([436cc70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/436cc702799adb6ac2ac5fb15d2c4e67bb8cdbd2))
+    - skip paged image info ([803560d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/803560ded6da67c6518ff24d9f4c91a3e8a86811))
+
+    - **SBSA**
+
+      - support s-el2 and s-el1 spmc ([cda0487](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cda0487a85a120f13b29dcde0f8a99792b7ad364))
+
+  - **QTI**
+
+    - add BL32 support ([48897ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/48897bad6e7d63d065d25e1dcb155946e0089d15))
+    - add TF-A BL2 common platform framework ([c48d0ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c48d0aef377385a3afd3fa41610c90dcc51d2d88))
+    - introduce basic XPU driver ([292ffc0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/292ffc06ef98aa89c570f8739a8d99d9a45c8fe2))
+
+    - **Kodiak**
+
+      - add support for RB3Gen2 platform ([ac44b9c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ac44b9c7726e12d798a4cc5310da3710099a19b1))
+
+  - **Renesas**
+
+    - **R-Car**
+
+      - add support for Renesas R-Car S4 / V4H / V4M ([b45b5ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b45b5bacb95d0e2d4539a7869c1ccf90da041498))
+      - deduplicate plat_crash_print_regs ([06f8eb5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/06f8eb57c0521ec933d8d434766b0db11351aa78))
+      - deduplicate PWRC SRAM trampoline ([57e22e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/57e22e078f8e4633c59c0e1d4d6cf227da7efa61))
+      - deduplicate PWRC timer ([92196d4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92196d4fdac7fc495a43162d3b634f0ad96af6f2))
+      - deduplicate SCIF console_rcar_register ([9979a20](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9979a20af60abed97bf1c004cfb1607b3dbda05d))
+      - deduplicate stack protector ([223d989](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/223d989ed990fedf58c8f605d5e4c924b022cd62))
+      - replace static rcar_putc pointer with static register offsets ([b21216f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b21216f716e0ad975ed65e70735f82e05d55b5ca))
+      - split common SCIF code ([3c6170b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c6170b649a23d60ca4dcb9d256cc3c53f90cc70))
+
+  - **Rockchip**
+
+    - **RK3568**
+
+      - support SCMI for clock/reset domain ([4e1ccc6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e1ccc60ea47b889e704c7d7f0301ad986e40893))
+
+  - **ST**
+
+    - adapt .stm32 file creation for clang ([fa4acc2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa4acc2a8435927d9da55f838820e21c81a136af))
+    - adapt stm32 linker scripts for clang ([43560d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/43560d8e65bead4c8a2e3a2e81447d6c30688925))
+    - add RNG minor version ([864466b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/864466beb0460537a648d11024e3db20c8901323))
+    - introduce SoC family compilation switch ([701178d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/701178dc69151a96e959a0c44d294e92d63cbdca))
+    - put stm32image tool in build directory ([0b4722c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0b4722cf261829596f82f92d62aced48c95ccd83))
+    - remove unsupported option for clang ([44bf952](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/44bf95231ecd576b37fcb2b3b6e4f34722eb3dee))
+    - update stm32 linker scripts ([6778835](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/67788359e5fddd99c8f40ce7bd8c75ed1ce6bac4))
+    - update stm32cubeprogrammer API ([ef39709](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef39709c04e74d4957ff3c3e6343210d1873ddc2))
+    - use and override default MBedTLS config ([1dd3b65](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1dd3b6565da16dda3d4aa33a41b552816b7539f2))
+
+    - **STM32MP1**
+
+      - add stm32_get_uid_otp ([08252f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08252f9d172b87d37a8afadadd8c181dc14ce191))
+      - enable MCE driver for STM32MP13 ([c7a457a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c7a457ab9cb09ab0d59d296851f88f57273d8217))
+      - prepare DDR secure area encryption for STM32MP13 ([d06b375](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d06b375326e5d5eb90cc913bc4c1db1350f5c275))
+
+    - **STM32MP2**
+
+      - add HASH and RNG compilation ([27b4244](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27b4244bbdb1c3c5c881b55c17057cd317dfc35a))
+      - add RIF dt-binding defines ([7b4b208](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b4b208ed84a150ba67f13b308c5981a3626b10d))
+      - add RIFSC/RISAB protection for USB3DR ([ecad2c9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ecad2c912ba51f8ab774a3027424962d2e504116))
+      - add some platform helpers ([2c831e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c831e4b116be6215290f678d35b1946160c099a))
+      - add STM32MP_USB_PROGRAMMER support ([6d1366e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d1366e5bf8cd4255f765737972f24b204691617))
+      - add support for minimal FIP with only DDR FW ([eb43024](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb43024c455123726c85e2be029ca0b448f11d81))
+      - generate FIP for DDR initialization ([aa63c23](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aa63c231da15d79420fc8d605bdadda5eed9d16f))
+      - prepare DDR secure area encryption ([f2b9807](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f2b9807d2c26e2fd453e77809ebc09232ed7fbbd))
+
+      - **STM32MP21**
+
+        - add clock and reset bindings ([dcb00b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dcb00b10ab70f08b3738d10f4691b1b3e98ab310))
+        - add PWR registers file ([2ec3cec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2ec3cec569d2420370d5f9a14b40b435c450b53e))
+        - add RCC registers file ([58cf812](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/58cf812a38e5cc5fce2d75ee48216d2e64cebf1e))
+
+      - **STM32MP25**
+
+        - add RCC register to display all IWDG flags ([e957c33](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e957c3374a7fd36664d40e79200150ca64f6fee9))
+
+  - **Texas Instruments**
+
+    - add mmu regions for am62l soc ([8853eba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8853eba6e1abbb7cd0d955adb37a0e5eefc0c73d))
+    - add support for boot notification msg ([7d3c700](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d3c700fedb953aa9ea4e166bae69ef01ea7abaf))
+    - am62lx init: boot notif and version msg ([987c9b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/987c9b042c2c3b6c92c4401a4cbeb423be7920d4))
+    - build generic timer ([a5cf0ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a5cf0ba437b91b22a63a60b9b5c6bdb067413b69))
+    - de-assert AINACTS at boot ([879fdd0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/879fdd07981cc8b529499cece1d672ab50274379))
+    - enable power state validation for K3 SoCs ([7f5ff95](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f5ff95b39cc64ea70206fa58fd3e5aae0c33e7d))
+
+  - **Xilinx**
+
+    - deprecate PM_REQ_SUSPEND EEMI API ([93434bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93434bdd785f31900aedcec85aaff5fabed4539f))
+    - use common SECURE/NON_SECURE macro ([4fd510e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4fd510e0b69530b0a66b91f9ba35b942fa60e75f))
+
+    - **Versal**
+
+      - add hooks for mmap and early setup ([72b9f52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/72b9f52d373b2dc79fe29f771e8c37aaee6d9d31))
+      - add support to clear PM specific data ([1d4372c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d4372c4e8ffbfceceb3629940e170e06bb5164c))
+
+    - **ZynqMP**
+
+      - mark IPI calls secure/non-secure ([8ce93ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ce93ec9531c4b7da2d25f2e3957ca13204a3ac1))
+
+- **Bootloader Images**
+
+  - **BL31**
+
+    - add placeholder activator implementation for LFA ([f647f56](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f647f56123002e14eaf3d2c1b127431ee376a141))
+
+- **Services**
+
+  - **FF-A**
+
+    - bump SPMD FF-A version ([dd87b73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dd87b735561d5d8070978c62984c38f531a6641d))
+
+  - **RME**
+
+    - **RMMD**
+
+      - add per-CPU activation token ([89d979c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/89d979ce9cddd4396a1da9c3ec0dee54bee52c30))
+      - add RMM_RESERVE_MEMORY SMC handler ([745c129](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/745c129a89da77cab5af28d633610a24fc466544))
+      - add warm reset helpers for primary and secondary CPUs ([22bbb59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/22bbb59f6cbf9bbf51ab778ce2a01cc419df5423))
+
+    - **RMM**
+
+      - add placeholder activator callbacks for LFA ([d837ccd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d837ccd8fd185196c9aa08d218339357522de89d))
+
+  - **SPM**
+
+    - update MM_SP_MEMORY_ATTRIBUTES_GET_AARCH64 interface ([127bd5b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/127bd5b1fe9a9611a6762b8a6ee64972de448c4e))
+
+    - **EL3 SPMC**
+
+      - allow physical partitions to have multiple UUIDs ([0322d7a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0322d7af50439fc7144676852aa3a70410c36fc3))
+      - deliver TPM event log via hob list ([4e5247c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e5247c1515f3f58269d7767f33113716221879e))
+      - enable FFA_MEM_RETRIEVE_MEM_REQ from the hypervisor ([7d34c9b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d34c9bb620344aebeb6d3cbc457ff3700af0ab5))
+      - get sp_manifest via xferlist ([aae2370](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aae2370cb387fcf4783d0170896d73a23a66a060))
+      - parse and report VM availability messages ([ce299f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce299f9594ea589f44fb8f3a81a611c263395d4f))
+      - update FF-A version checks ([3f1c63d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f1c63dd9ba821307fafccb95511b11f80971947))
+      - update FFA_MEM_PERM_GET interface ([9bfe78c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9bfe78c2ef792c666954c315e647737369636ab1))
+
+    - **SPMD**
+
+      - add FFA_NS_RES_INFO_GET ABI ([08f9ba5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08f9ba5b8e0d38a28154d9fef37a8749a523a528))
+      - get spmc manifest from xferlist ([55fd56d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/55fd56d7abece6c14607f03899fe94ac47b0fcae))
+      - support for FFA_ABORT invocation from SWd ([b3dcd50](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b3dcd505ae9e25ae5b5c2e435143915b4097f3e4))
+
+  - **DRTM**
+
+    - remove todo that is implemented ([9232d3f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9232d3f2c38a9bbedf72168d8a0d268d88f25bcb))
+
+  - **Live Firmware Activation**
+
+    - add activation handler interface for component activation ([9e03218](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9e032181ae28cd83b1aca1a802133706a930890b))
+    - add helper to check LFA prime completion status ([ce78f3c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce78f3cda801acae7877107da99facb94216fad8))
+    - add initial implementation for LFA_ACTIVATE ([07de22d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07de22d29e58edcaabfcfe313771ea1062a75bc6))
+    - add initial implementation for LFA_PRIME ([67fa182](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/67fa182fc4c460ebf6d7abe3366f9ecbbe393dc6))
+    - add LFA holding pen logic ([ff7daec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff7daec6f4bd151a1787c12db546509db49597df))
+    - add platform hook for activation notification ([5084b7f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5084b7f11d6bc4921dd106e3fae6930d252c6792))
+    - allow LFA_PRIME from one CPU at a time ([c8e0821](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c8e08212b85169a00b9b914b69d87529e14bdb6b))
+    - create LFA SMC handler template ([cf48f49](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cf48f49fd352b3c68635677c1564a449d3745930))
+    - enable LFA of RMM ([f024c57](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f024c573042f7ad29c41e68d261c859b91c6dcde))
+    - implement LFA_CANCEL SMC ([3f7b286](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3f7b28626636d45bb0e695db9a5d4bbe3af82329))
+    - implement LFA_GET_INFO SMC and integrate LFA build ([b9dee50](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b9dee50c5419d351effa60fb995a6dd1724a4031))
+    - implement LFA_GET_INVENTORY SMC ([06a6f29](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/06a6f2968df7ac5a1016afe60a22f2f7d03f6c9b))
+    - introduce support for call_again for LFA_PRIME ([59b826c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/59b826ce6a254cb24daa00e4bd3b1374b50945db))
+
+  - **Secure Payload Dispatcher**
+
+    - **OP-TEE**
+
+      - check paged image size ([c9e91b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c9e91b2430188a78bbb3bfe0f457a49425e38bdd))
+
+- **Libraries**
+
+  - add mmio read with timeout ([7a1970f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a1970f4ad497c9f83595fc321f58aa58549e369))
+
+  - **CPU Support**
+
+    - add pabandon support to Nevis ([6588ce0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6588ce0a03587fc35d3903cdff54922a82742231))
+    - add pabandon support to the Alto cpu ([2e764df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e764df05a8a0988f92d303f6bdabaf0ee68ce04))
+    - add support for caddo cpu ([656500f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/656500f9a48c7866ac3673faead75c7bdc441ab3))
+    - add support for Canyon CPU ([5fc2895](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5fc2895cd486b708a8dd131b77709aa90767e226))
+    - add support for Dionysus cpu library ([2cdc34c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2cdc34c5580e4b32bcc768302c2c4601aedca651))
+    - add support for Neoverse-N2 prefetcher ([7538438](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75384389b9539b5d66aadecb10dae1c70e97e383))
+    - add support for venom cpu ([d4c50e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d4c50e77bf9d1b28da5e513325b07d3fee78119f))
+    - add support for veymont cpu ([51247cc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/51247ccbaef059d0d5a6da1973c1b05873a83f1b))
+    - enable Maximum Power Mitigation Mechanism ([037c7a8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/037c7a810f30e4d306cd1dbe7006d83842c72e1f))
+    - fix external LLC presence bit in Neoverse N3 ([ff90ce4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff90ce4151bdaa9641a3136e0b83122788487f5d))
+    - update cpu_check_csv2 check ([2b43216](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2b43216593f10ca55ba64d4990d1079083448835))
+    - implement workaround for DSU-120 erratum 2900952 ([efc945f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/efc945f1a8c19a678737dd07734e57375f0f830c))
+
+  - **EL3 Runtime**
+
+    - add flags argument to handle_sysreg_trap ([88655be](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/88655be93c148f9849d8fd02d7edaf0cb7d04058))
+
+  - **Per-cpu**
+
+    - add documentation for per-cpu framework ([b92586a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b92586abe3ce3b442542a1cce0bfe2923a72a3cf))
+    - integrate per-cpu framework into BL31/BL32 ([98859b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98859b9911d6faa02907de476b9e7235e4602041))
+    - introduce framework accessors/definers ([962958d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/962958d309f6c0b7c1490ab1bec67804c58589f5))
+    - introduce linker changes for NUMA aware per-cpu framework ([7256cf0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7256cf0ab7d539b134798b699aff4e2753d3f0cf))
+    - migrate amu_ctx to per-cpu framework ([0f90f37](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0f90f374332a408671f4ffe6a5b3092d5edfffab))
+    - migrate psci_cpu_pd_nodes to per-cpu framework ([9f407e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9f407e448be8ca93d2e5ee47ccec99ef4ed64946))
+    - migrate psci_ns_context to per-cpu framework ([6d2d846](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d2d846f4c2cc65b80284858a24c0dbf2ba738d9))
+    - migrate rmm_context to per-cpu framework ([f708e9d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f708e9ddea03684fd127f1e398ab2b25e870b63f))
+    - migrate spm_core_context to per-cpu framework ([f5dca2a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f5dca2a95b09e9049ae95282681922c0705aac5f))
+
+  - **PSCI**
+
+    - add API to get number of CPUs currently in ON state ([a7be2a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a7be2a57b6999d2035655d75b9938770e8ecc5a8))
+    - check that CPUs handled a pabandon ([461b62b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/461b62b548cf57e97b22081d889ebec1b8c71a82))
+    - make pabandon support generic ([04c39e4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/04c39e46e0b237c7e1ccfdd5428d7ab675fd6a92))
+    - optimise clock init on a pabandon ([fd914fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fd914fc823573654017be5facb571eee0611a619))
+
+  - **SMCCC**
+
+    - add SoC name support to SMCCC_ARCH_SOC_ID ([cb4ee3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb4ee3e4c203cc8d5415bf1e3db529885ec900eb))
+    - clear scr_el3.nse in smccc_arch_feature_availability ([847c111](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/847c1115cfc78154c02b9452e775a0b277a09a00))
+    - enable support for FEAT_MEC ([a357d15](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a357d1577db20bec6113de34fc4d888b2c68b5a3))
+    - introduce TPM Start SMC ([96546b5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96546b5cc3562a455ca65f0d1d3640805eeb4a59))
+    - introduce a new vendor_el3 service for ACS SMC handler ([f69f551](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f69f551269f1d126877889a1cab27cc1692316ea))
+
+  - **C Standard Library**
+
+    - add __2snprintf alias for armclang-specific name mangling ([ab0255a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab0255a70fa451bd3fa1a68aaf459d020e01a18f))
+
+  - **Locks**
+
+    - add non-blocking spinlock_try() API ([86822f2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/86822f24857915bc8bc21ac0ffb86be69d5c966d))
+
+  - **Firmware Handoff**
+
+    - add firmware handoff threat model ([a5e9623](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a5e9623edf1a76bf4aabd8e21c9dde90d0b35c65))
+    - support libtl submodule builds ([06f3c70](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/06f3c7058c42a9f1a9f7df75ea2de71a000855e8))
+
+- **Drivers**
+
+  - **Authentication**
+
+    - **mbedTLS**
+
+      - update mbedtls to version 3.6.4 ([24d6ed9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/24d6ed9fb4d0cd54e80d310923d85d28a5342938))
+      - update mbedtls to version 3.6.5 ([5affb6a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5affb6a7761c298f221f260472f672c3b5bdd394))
+
+  - **FWU**
+
+    - add platform hook for shared NV ctr ([75b5be9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/75b5be98b516feade0dddac99946d40ff6e63ef0))
+    - create flag for BL2 separation ([5ce4ee1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5ce4ee1a3ec2c844b24cab4fb10e3b961d2d8964))
+    - documentation for BL2 separation ([cb0a4e9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb0a4e9d55d49e3679bc3e3db0105ba05bb1c5b7))
+    - separate bl2 image from rest of the FIP ([d57362b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d57362bd92c2e5c8a1222fd763e24163c1234938))
+
+  - **MMC**
+
+    - add define for no response ([46a1167](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/46a1167010fbccd0b9cdcdd1b8a7714509a5663b))
+
+  - **GUID Partition Tables Support**
+
+    - platform hook to log corrupted GPT ([3537dad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3537dad5ed65c4aad334a4a77c3f03b2e2a7f503))
+
+  - **SCMI**
+
+    - add base protocol agent API ([6445c83](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6445c834836c5a812fb106c25a4a532549b1cd4d))
+    - add i.MX9 SCMI vendor CPU protocol ([dbfe9df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dbfe9df89a21daa63e2d4cb3f7eb34e57b8ebbc0))
+    - add support for discovering and changing parent clocks ([684952d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/684952d17275d49ddb0fcb1e3d5df020fb5eae0f))
+    - support graceful system power set ([eb113bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eb113bcb5d67420d80aa2b403ee63c7480152bc4))
+    - update version to 3.0 ([e8a96bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e8a96bfab9f4a6611167a56cb81731360a1286df))
+
+  - **Arm**
+
+    - **GIC**
+
+      - change gic_cpuif_enable/disable to weak ([34a94fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34a94fa558af52bf4a829d6f1572b7058b785374))
+      - make IRQ groups optional ([5f65250](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5f652507e8037f9901c4f32d833f194aca6d9cfa))
+
+      - **GICv5**
+
+        - add a barebones GICv5 driver ([13b6281](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/13b62814abb822e1841fd9430fa96da91d63b776))
+        - add support for building with gicv5 ([8cef63d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8cef63d6c7184fe1eebc354716e4b3910d385f9b))
+        - assign interrupt sources to appropriate security states ([82b228b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82b228ba638cb027cbedfbd4835587b6c465fedc))
+        - initialise the IRS ([dfb37a2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dfb37a2df579ccf0e92c97515452b13ce2c9fba8))
+        - initialise the IWB ([7179920](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/71799209def08f4afdc49555246268cf1300a2d7))
+        - probe components ([4db6bf9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4db6bf9faa5f09747c157abee09a6946cc328d3a))
+
+      - **GICv3**
+
+        - add GIC-720AE model id ([0d65d5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d65d5a4d1b3ac0d05288c2822f2482e8b49e20c))
+
+  - **NXP**
+
+    - **FLEXSPI**
+
+      - add 128Mbytes flash info ([7b370c1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7b370c1969531d707f5a1760fc688c335f6fa1c8))
+
+    - **uSDHC**
+
+      - add data buffer ([b61379f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b61379fb692205f5066e5d3b7fbbb3bdc438cae8))
+      - add dynamic mapping ([cdf002d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cdf002debe0c0885baf691be928aa2c464fb7141))
+      - add timeout to blocking loops ([01d24d6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/01d24d69efe61b80c4cb32e0c37ade858f654530))
+      - flush and invalidate buffers ([7e2a434](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e2a434765543b10e322cbd096d1719788fa4569))
+
+  - **ST**
+
+    - add Memory Cipher Engine driver ([6d79740](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d79740261e136c5ba8fae65d09ab2d0806a2c4c))
+    - add RIFSC driver ([8934c7b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8934c7b0d195137cb11f3f4afe1bbe5bfd48c03d))
+    - add RISAF driver ([399cfdd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/399cfdd45cb3ba129dee042721be9326ccb7c5dc))
+
+    - **Clock**
+
+      - add STM32MP21 and STM32MP23 RCC variants ([088238a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/088238ad79868b7ab42c69a53f1a4e09772fc004))
+      - rename RCC_USBTCCFGR register into RCC_UCPDCFGR ([d3e47fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d3e47fb7fcfc4c0082e95d6f908787d025a97c9d))
+
+    - **Crypto**
+
+      - add multi instance and error management in RNG driver ([02b770a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02b770ae7de0a99795cade9204125d3b1cc638a1))
+
+    - **USB**
+
+      - add USB DWC3 driver ([867cd15](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/867cd155f5bc062a480a7dbcadcf8adc9ca1d66a))
+
+- **Miscellaneous**
+
+  - **DT Bindings**
+
+    - add MCE DT bindings for STM32MP13 ([5f90891](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5f908916ec5f0ccc98828c3c5e2ddb1d84e6e4ed))
+
+  - **FDTs**
+
+    - **ST**
+
+      - **STM32MP1**
+
+        - add MCE support for STM32MP13 DK board ([0bea409](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0bea409a76ffe95ef0ae1a92ef792dbd753adb67))
+
+      - **STM32MP2**
+
+        - add firewall nodes in fw-config ([86d91be](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/86d91bed9d68cc067ed8d58a77ce705d8a15fb59))
+        - add memory firewall node ([bb3c45d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb3c45db3c70d01e7fffd4bccceb00c778aa98c9))
+
+        - **STM32MP25**
+
+          - add RNG node ([c434b76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c434b76510118b179ab11189ff938632160e3ea4))
+          - enable rng nodes for ST boards ([9598477](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95984773f4b5657f5f89332613d84b6d00bd6c3d))
+	  - add RISAF nodes for STM32MP25 ([8f783a5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f783a5eedd7e51ea7a1469d9d5d312a8825ad66))
+
+- **Documentation**
+
+  - platform hook for whether NV ctr is shared ([95ed23a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/95ed23a1c289de98aeebee702ab593137663f53c))
+  - platform hook to log GPT corruption ([2605cde](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2605cde2e64b03a6644d11556c92e47f5a067724))
+  - update context management's threat model ([e77cd73](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e77cd73f944acb67f66c3d30a508a4adf35cbb79))
+  - add Architectural Feature Support reference ([5548ab9b3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5548ab9b3f824918f2823cba1eab5cbb7448d6d3))
+
+- **Build System**
+
+  - add helpers for managing compiler launchers ([5c24052](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c24052a35d5fdff341f3ea46f49facd0ac5bf11))
+  - add shell fragment joining utility (`shell-join`) ([a75ab9a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a75ab9a7e8a3deafa47284784e403eaed6dd7fc3))
+  - add shell fragment length utility (`shell-words`) ([8165d82](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8165d82605460484b8b29f7bfbc0f22db16c610b))
+  - add shell fragment slicing utility (`shell-slice`) ([9a782d4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9a782d40161414b7566a2dc6c374b5ce2442c597))
+  - add shell program reference utility (`shell-program`) ([a72154c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a72154ce368823f2a49a314e11c678d501bde275))
+  - add shell quoting utility (`shell-quote`) ([10cb835](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/10cb835fcab2cf4a909cf829de6671e51bc1bab7))
+  - add shell word extraction utility (`shell-word`) ([5980fa7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5980fa7c27122a690df02ae821407ef084f32110))
+  - add shell word map utility (`shell-map`) ([37cd618](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/37cd6184eda771edd40ee4aeda2385fdcb1d2358))
+  - add temporary variable binding utility (`with`) ([6eb35c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6eb35c602d8fd0d841d202a682eddce5926911f9))
+  - add utilities for modifying includes ([0fcee05](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0fcee05f13a7fe235b4c07efa96ce4841627d522))
+  - allow full LTO builds with clang ([ddc918b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ddc918b1f30926e8a41856ec2cfc22733c4e850d))
+  - create define macro to be used by BL ([116d2c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/116d2c09446c8630d152bd3bbd70032d9d79a0fb))
+  - pass cflags to the linker when LTO is enabled ([885ed9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/885ed9e05eace7f128629380bd0b1a72bb6f6b2c))
+  - put crttool in the build directory ([f4595e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f4595e6e4f3659ee6deec9490a243a1b84333f85))
+  - put enctool in the build directory ([96fbe88](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/96fbe884492aa68a9500a6f5f9ac0600414260bc))
+  - put fiptool in the build directory ([cbd6cec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbd6cec3c35f22733034fbdd4801efe20d26ba9a))
+  - set CRYPTO_SUPPORT macro per BL ([6e2fe62](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6e2fe623fbbf299b4584bc202520f60955633077))
+  - setting CRYPTO_LIB via CRYPTO_SUPPORT ([cd92fb2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd92fb243c95de0b7faf0ee3afd3a1bd7952c524))
+  - update `shell-map` to also pass indices ([1d5ae1e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d5ae1e5e86722709ed6dcf0bba5f17df3348719))
+  - use clang as a linker ([6c2e5bf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6c2e5bf68955cdcce18fbd32697692e352e3c34c))
+  - use LDLIBS instead of LDFLAGS for library search paths ([d833129](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d833129ad19eb9cfeaf3049aee39b0b3b7fb9bf0))
+
+- **Tools**
+
+  - **Memory Mapping Tool**
+
+    - add summary command to memory map script ([a98d466](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a98d4661539eed5098acd28f827960195de64140))
+
+### Resolved Issues
+
+- **Architecture**
+
+  - **CPU feature like FEAT_XXXX / ID register handling in general**
+
+    - add ras files to the build from a common location ([25fe31b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25fe31b2e7aa141e21b9906259bc4bcfaf77ae52))
+    - configure CPTR_EL2.ZEN and CPTR_EL2.TZ to match Linux ([7f471c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f471c593d33a0c88e3db1e8852ec71d0a8d1d1b))
+    - do feature detection before feature enablement ([0f57a38](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0f57a3889c423d02c0e0645701f0e1856ead0f20))
+    - don't overwrite PAuth keys with an erroneous cache clean ([072e8ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/072e8aeb2b37970f90f682cbbfc44b62c0a04557))
+    - extend FEAT_EBEP handling to delegate PMU control to EL2 ([714a1a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/714a1a93d10637ed00e087585c6aa625b6c254f8))
+    - remove unused FEAT_NV feature functions ([3c0ebab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c0ebab538e22b565fdccb718f8b9b5a753b6718))
+    - update FEAT_PAUTH's feat detect line to tri-state ([e293fca](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e293fcadee24a1228ab9dbf6f29a57c29304272c))
+    - use of additional breakpoints ([482fbf8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/482fbf81bdfbccb62757737cadf7a4dc182b41c4))
+
+  - **DynamIQ Shared Unit (DSU)**
+
+    - dsu config for all cores in hot reset ([98863b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98863b1ed0ebd667c8e352b847224e1128f47027))
+    - fix illegal address Coverity finding ([70516ab](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/70516ab6f84a51cb153416565f3d4f2e583760db))
+
+- **Platforms**
+
+  - add essential bool type ([d83e1f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d83e1f051fceabad2710a400124ba889ecea1784))
+  - declare unused parameters as void ([ee14e1a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee14e1aec25b271a6a778979f18e5ef841b34019))
+  - declare unused parameters as void ([877279d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/877279dea678cfc92b04547350c80e988cb60c4b))
+  - fix misra violation 10.1 ([5d09adb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d09adbe0e882d40bf58c53749f60db45e273ce2))
+  - typedef operands to match data type ([0523d3d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0523d3dc42584b7f7e413529f315367d90327cfa))
+  - replace stray BL2_AT_EL3 with RESET_TO_BL2 ([f856626](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f856626bf6d52ec4275dffe7ed1650047a2dc214))
+
+  - **Allwinner**
+
+    - avoid crash when running without DTB ([69b4a59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/69b4a591142331d56704d1799700154cceca60a1))
+    - fix variable may be used uninitialized error ([ce750f1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce750f168fa4108634e7c4de99face2a2717d3db))
+
+  - **AMD**
+
+    - **Versal Gen 2**
+
+      - align comment about invalid console selection ([bf51768](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bf517685dd380b6a1e9b8aebeb584f970caff9b7))
+      - align IOU_SCNTR base address macro name with other platforms ([18a77ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/18a77ba73be466df7a53e648aeb8277649cbd4e2))
+      - enable graceful system shutdown ([08ae97c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/08ae97c19de536c1cca136aac9bf9d6d1e1d3e57))
+      - fix offsets for apu pcil ([02210f6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02210f637d6233a74834a6cfc4076b583eb8ab53))
+      - handle debugfs specific APIs before EEMI handler ([633cf6b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/633cf6b7aae59729187d5a35ff851e04c26e1aff))
+      - initialize counter-timer frequency register ([f08dcf5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f08dcf5ebf2fccee954de193633c5f99bf65b912))
+      - move plat_core_pos_by_mpidr to asm ([d2244f3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d2244f32f7773d7a7c8031fd4a95fbd3fbad7917))
+      - remove extraneous parentheses ([bb2b022](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb2b0227c6b9996d9bc5a91cec5cc0a4a40c3e2c))
+      - remove PM_ABORT_SUSPEND API implementation ([7739450](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7739450fba7ff1e1ed2c5f830b1779e15021374d))
+      - runtime console in debug mode ([b3555f1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b3555f12c4457fb7933f3a9bfcfc4987be3aa55f))
+      - use common function to get system counter frequency ([f2ae203](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f2ae203a230e618acf2123e77d96474b8f51deee))
+      - use PM_STATE_CPU_OFF for core power down in SELF_SUSPEND ([9cfc723](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9cfc7235a5e1a21cd0e36ea5d430c24898b8bdda))
+      - validate Node ID in PM callback events ([244f9fb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/244f9fb94fb5bfb1bc1bf08ff894c06ad9f567ff))
+
+  - **Arm**
+
+    - derive RMM bank size from payload ([dbda614](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/dbda614c934614dac5ec7e43be3a0450eed7a129))
+    - don't override the gic redistributor frames ([1d59d68](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d59d686bf8f99bd3d94f6aebc0867449c24c289))
+    - increase reserved DRAM1 mem for NS images ([7a171ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7a171adea59c631040d5b0bc203cec1ef37be063))
+    - move lfa componet header to common and fix the helper ([716deb8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/716deb86fd28d452b64df3c49be694ac832c8526))
+    - re-enable console by default in BL31 ([de46405](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/de4640579c5318ba08ec57531ef87d63f5574557))
+    - typecast operands to match data type ([8a13157](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8a13157151a61c5015ccfc990bf660629748b16e))
+    - typecast operands to match data type ([3d7caf4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d7caf476b851b3e9d9ee546626a80597c2b3495))
+
+    - **Common**
+
+      - add missing curly braces ([618e37c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/618e37c3decc9ef6d2b57bc850aa43b0ccf3641f))
+      - add missing curly braces ([3ba36ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ba36ea07ca22c748b5adcf5d9bff00e752681d7))
+      - error out if image load size is zero ([854b4dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/854b4dd92ce0546bb97562c613679d27844bdb60))
+      - initialize the variables ([929a290](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/929a290e26c3c0600eef80dad43ead370a5bd9d7))
+      - rename exit label ([1db51f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1db51f0ae32bd65dc39e001a7228abe5d64b69e2))
+      - typecast operands to match data type ([f3ecd83](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3ecd836afa13c560d63b49c0f05e913011a20b2))
+
+    - **CSS**
+
+      - don't require the GICC frame to be defined on GICv3 ([0204bc8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0204bc8c9e9af563011beaa645faf595f260e1e8))
+
+    - **FVP**
+
+      - avoid stack usage in check_cpupwrctrl_el1_is_available() ([36ceead](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/36ceead86b06a776fb13ca1f0f4d26979f658662))
+      - do not unregister the console on system suspend ([f185a54](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f185a542db1b58924db40de430d94f80e2a21c1c))
+      - fix coverity issue unsigned_compare ([4824e25](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4824e250595881be7a59f8080818c59d30c3b10a))
+      - give fvp_ras.c better dependencies ([7e87f49](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e87f4940529fe98711f104811c80f18bf079c6d))
+      - initialise the event log's size to avoid using gibberish values ([b199ca1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b199ca1a9b1f12505c48d3e3bd35c418fdbb507e))
+      - pass an `interrupt-names` property for the timer when using GICv5 ([8c37540](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8c37540524a16dc564b6758c6c62d51d3a9487f3))
+      - skip SP discovery through FFA_PARTITION_INFO_GET_REGS ([0fbcef0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0fbcef00857765a9aac3ee47c1d1243b5dbd218b))
+      - use global option for setting PLAT_ARM_MAX_BL2_SIZE ([27bff0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/27bff0b955a73ced26b12fa200c5dbbee30b8e84))
+      - workaround when PCIe 2 region is not present in DTB ([2cbea16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2cbea163eb42f9c6d5754c3a10ede4e37c921a47))
+
+    - **Morello**
+
+      - fix the incorrect order of gpu interrupts in dt ([45a567a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/45a567ac331b55291930dfdfd3b86822f56da493))
+
+    - **Neoverse-RD**
+
+      - add console initialisation to BL31 ([47fca89](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/47fca89ddda843c97ac4f93babb44f2af9e111c1))
+
+    - **TC**
+
+      - fix c1_pro power down abandon ([2e1dff2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e1dff2da3aa88133992f6e0ccbf89ef88193693))
+      - force specifying TARGET_PLATFORM ([81fece2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/81fece2109470318000e538adcdc717e2aa84560))
+
+    - **Automotive RD**
+
+      - **RD-Aspen**
+
+        - enable CPU feature runtime checking ([3a324c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3a324c26e9f36ecc77ac816ea6b926c050549aab))
+        - fix timer bus cells & fix ranges ([6fb6bee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6fb6bee1dfd7fd896c44cc21b02b4ef3aad3bbd0))
+
+  - **Intel**
+
+    - add 5us delay before Linux reconfig to avoid HNOC hang ([afae10f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/afae10f87382779facc96995445dd8d49c15f3c0))
+    - add memory alignment at cadence SD/eMMC driver's descriptor ([2fcb37d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2fcb37db8384bfb7a08edcd024f5ca4e245dc2df))
+    - add missing cache flush operation for hmac ([1363096](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/13630966de0ac4cfdbec5fa6abe9033bcb2284be))
+    - configure SCR1 for 32/16 non-secure SMRs and context banks ([a042bb3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a042bb3df063a501c1be27afb57ef82cf7b4a0c2))
+    - configure usb3 system manager reg in TFA ([00c1b8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/00c1b8c721924540f33576c0c90278e9dd28d652))
+    - correct condition to process unused entries ([ef80b7a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ef80b7a294cdfd85052a644e8d3a34000de2674b))
+    - fix eMMC driver issues in boot flow on agilex5 ([38636fe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/38636fea416bf90b651a6623f94d2637282f9444))
+    - fix iossm driver timeout in agilex5 ([5b173df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b173df396306f4243ecd6a369bbe9849349b9b8))
+    - fix SDMMC driver when sdmclk running at 200MHz ([5482237](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/548223725c256139f9ce6b192b245c67972f8257))
+    - fix socfpga_psci for cpu on off function ([8f7575e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f7575efcb3df7eeb21e92677c3a7be3fe3c36df))
+    - fix variable may be used uninitialized error ([cfde117](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cfde117042d8c64263c2819e6e37adac2ebf2587))
+    - flush the mailbox response buffer in SiPSVC V3 ([cb3ceb5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb3ceb53fbeb63d3e4dc7a74fd737a9f35102493))
+    - iossm v2 enhancement refactor ([f1b1fae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f1b1fae99902e1f30d49d8c7390ed80f48e89e15))
+    - match declaration with definition ([c90c0be](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c90c0bedb3ebd960f06e50808ce17b1ac716db75))
+    - remove wfi polling when performing cpu on ([53791e8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/53791e82a9c98cea08b0e9239d0c12a380859133))
+    - select the DFI interface based on the hand-off data ([6993598](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6993598f0a52f21a945cf16ba7c8a1bf712379c3))
+    - set BIT2 of system manager MPFE Interface Select ([130e88a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/130e88aad973e579615ac79fe35441f4cee90697))
+    - solve agilex warm reset issue ([2c03c2c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c03c2c05febb27d8d3007c7636ab474ddf41e05))
+    - solve s10 warm reset issue ([7e94cc1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7e94cc10a9dce76deef258811b07a345c9087a61))
+    - support DDR In-line and Out-of-Band ECC handling ([92d2277](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92d22776fc15e8301e1c3f2689a1f04143e5db30))
+    - support generic mailbox command in SiPSVC V3 ([cbb62e0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbb62e011beb86b59a90b5d4f27d5b1878a6e5a1))
+    - support SMC 64bit return args in SiPSVC V3 ([cdab401](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cdab401839b0af9a8cdd265ed22c1145a0d37e0b))
+    - undo setting USB 3.1 reset pulse bit in BL2 ([e655389](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e655389fdc9583944d907240830de3734fe9bcd5))
+    - unexpected DDR reset type value observed on Agilex5 ([8bdfbaf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8bdfbaf49803e973a55788ef2e03f8847d7eaff1))
+    - update FCS AES method for GCM block modes ([1e1dbad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1e1dbad08c7644c91db2a235a1969b2f1c96be4f))
+    - update generic mailbox command filter method ([0934946](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0934946ec05aee43e851d5ba59f5aebd77daf401))
+    - update initialization to prevent warnings message ([da1e000](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da1e00085282823ca5e645e815e27ee4bbe29924))
+    - update nand driver to enable Linux OS boot ([6f7f8b1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6f7f8b18e9641d34c5b02b5f5e050d6e0fae12fc))
+    - update TFA to patch for Linux 6.12 rebase warning message ([6e6efe8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6e6efe8c89e86a2c01604b89c146fe822b7e192c))
+    - update the AES GCM/GCM_GHASH modes return data size ([8e47685](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8e476852f1ac5eaaed09141409197f6f65f4c1c8))
+    - update the RSU version logic read ([d7286ad](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7286ade76a9a5f81b4242f6400b75e5f11fb9b1))
+    - verify data size in AES GCM and GCM-GHASH modes ([34f092a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/34f092a1a680a2cbd92e696d560cc4b1bb28f0e1))
+
+  - **MediaTek**
+
+    - fix mtcmos build failure ([68514bd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/68514bd98c903752e58a3028cf97c044c2c4e814))
+
+    - **MT8188**
+
+      - fix variable may be used uninitialized error ([3599f40](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3599f40a26bf8013009e6db09411d325cec24469))
+
+    - **MT8189**
+
+      - fix mt_spm_pmic coverity ([7c3bcb6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c3bcb60b530f7238762478c8e24814dd6b8958b))
+      - remove unused SPM definitions and files ([9fc5866](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9fc5866a7c7c6996e2215090a4e98307bb5c3797))
+
+    - **MT8195**
+
+      - fix variable may be used uninitialized error ([8914774](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8914774ee700e9b958c55f943a4d0e2cf755fb4b))
+
+    - **MT8196**
+
+      - duplicated ETIMEDOUT definition ([0e039ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0e039eaf53868e38531394871e25d00f14440ce8))
+
+  - **NXP**
+
+    - driver crypto caam ([cacde83](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cacde83bed99c3c18be7bfc4a392b324e5c949f8))
+    - tbbr: adds snvs_init ([ce9b87e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce9b87e74ded8f48caf2591b866c25cd371fd62c))
+
+    - **i.MX**
+
+      - add static attribute for platform specific gic struct ([c7294df](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c7294df95d6796295bb433f9b1ace603d12f3c4a))
+      - check if the cluster id is valid ([cbe42e1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbe42e115a7f393748fc0d1c9b6c9d2c2a5aeb77))
+      - match function parameters to declaration ([82987cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/82987cbd62b45c6be6934e606f93eddc4be850ab))
+
+      - **i.MX 8M**
+
+        - add RDC entries for all missing UARTs ([a2c6e11](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a2c6e11dbc8e9991e0cf44be713140fec915f470))
+        - don't reconfigure default region0 ([9bf1480](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9bf148071aad597e7fe7d1080c00aeb35b67a3dd))
+
+        - **i.MX 8M Plus**
+
+          - assign wdog1 to domain0 only ([8845f8b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8845f8b2886391fcb7662f013fd8161f72f396b8))
+          - remove ERR050463 VPUMIX workaround ([b1ed68d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1ed68d9ad2d9878c03fc2f3c06c97d2b0bc6f5b))
+
+      - **i.MX 8ULP**
+
+        - fix variable may be used uninitialized error ([e551dbd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e551dbd2430d8060a90995b682b3d5c7c18f0524))
+
+    - **Layerscape**
+
+      - **LX2**
+
+        - **LX216**
+
+          - **LX2160**
+
+            - add DDRC missing DIMMs ([25b410b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/25b410bbe7c873673bed072d2b1fceb8d27cf429))
+            - set snoop-delayed exclusive handling on A72 cores ([5acf82b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5acf82b2ea7b47b38571d559117c42ea6ea8e0db))
+	    - put cert_create_tbbr.mk in the standard location ([7c3e9a0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7c3e9a0ca470eb53b9fab66ba103b3fa5a93ba07))
+
+  - **QEMU**
+
+    - add reason parameter to MEC update ([9c6e060](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9c6e060e512d5a2f4d5e9de1e2dc94df587c77fc))
+    - fix variable may be used uninitialized error ([db0d535](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/db0d5350af0354c5b63ba2f06236df4b7c27fa65))
+
+  - **QTI**
+
+    - allow secure r/w to the EUD enable register ([bdd1932](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bdd1932c463f57fb066325b7b8392b97c06b69a1))
+    - fix build without coreboot ([e76c1b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e76c1b902a3dbdbcdd252214436bf94115089096))
+    - fix config PLAT_XLAT_TABLES_DYNAMIC ([7f86b63](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7f86b6350b843a375f4eda1c777fc9e56cdaef87))
+    - uart platform base address for SC7180 ([5a12275](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a1227592dd2d50884f815a664ea5e384e7a1ea5))
+
+  - **Renesas**
+
+    - **R-Car**
+
+      - **R-Car 3**
+
+        - add missing image_base/size assignment to BL33 image loading path ([e6b05fc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e6b05fcb13252aaa46f64fb18221ddb4cca59c40))
+        - clear TCR_EL1 at the BL2 entry point ([fe87637](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fe87637a25168ea25b9ff869882a66c54287de5f))
+
+      - **R-Car 4**
+
+        - assure SCIF and HSCIF clock are always enabled ([13e1e76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/13e1e761bc84bf42287aab0c8c2e8423ce4a38a5))
+        - drop unused plat_pm_scmi ([3c57f96](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3c57f96aa1adb070e3ed25c230482c4e03fae345))
+
+  - **ST**
+
+    - add build directory for stm32image ([0d35f9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0d35f9e54939b500ea90d27444ec7e3146b57d94))
+    - allow several call of stm32cubeprog_uart_load ([ed88979](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ed8897918cc0ece8ee856baa56ef0a8d3a5cb974))
+    - mark INCBIN-generated sections as SHF_ALLOC ([454441e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/454441e723c58621ec5506c2fa091208e3450a15))
+    - replace down counter by a timeout upon dfu detach ([f79ca8d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f79ca8d8e8200688da749b37d1bc5dbf2ff06fb2))
+
+    - **STM32MP2**
+
+      - correct typo in definition header ([f53f260](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f53f260f7b789d53ce5941581e85f0a74faa4855))
+
+  - **Texas Instruments**
+
+    - remove validate_power_state definition ([80cfd5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/80cfd5a6c767507b759bf453bf5660c2f8f8de54))
+    - specify allowable rcv_addr in mailbox ([64e58ce](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/64e58ce3ee5a8fe273a4bfb2fd6c3b66bbc5a088))
+
+  - **Xilinx**
+
+    - add API to get powerdown request status ([c0719d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c0719d210ca971f09ef5a77a4bb9a5b918313cf3))
+    - add macro to extract node class from node ID ([2f8856f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2f8856faf89491d7371abbf91e517e98cabcb98f))
+    - fix missing security flag in suspend path ([5cac1d8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5cac1d853df2bd15e04c2198b80c2eb2a4182243))
+    - incorrect usage of SECURE_FLAG for psci ([3e3cdf2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3e3cdf26f2c211e9e0dce2c7da9357b108d9ae05))
+    - limit pm_feature_check deprecation warning to once per boot ([eaceb37](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eaceb3736ce18d8d91ad81f4cc4d3ea690057b50))
+    - match function type as its declared ([1d94b27](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1d94b27bcefb69542cf935fd948e524e1bcf1973))
+    - remove PM_ABORT_SUSPEND API implementation ([ecee071](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ecee07197570b52c0048b3fb00e43997fa08f588))
+    - resolve misra rule 10.1 violations ([c314a0b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c314a0b3fe24f4f17745ea90976662e9fe25ea7d))
+    - resolve misra rule 12.2 violations ([f78c597](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f78c597041fcb6ee7bf1affc270b3178a9e9dba0))
+    - resolve misra rule 16.3 violations ([a335cd9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a335cd91179a7733703482238e32f6db6c212186))
+    - resolve misra rule 16.4 violations ([ea3ec86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea3ec86552d3dcae2ef5b086d52d74164d02813d))
+    - resolve misra rule 2.5 violations ([93db9e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/93db9e6161d5de43927d0d117c247608c36211e8))
+    - resolve misra rule 4.5 violations ([2993166](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2993166d498ba8207d3935bfb1ae012b15125049))
+    - resolve misra rule 4.6 violations ([6df7184](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6df7184e5ae089f54d19d67e276cb09d2e1f99c0))
+    - resolve misra rule 8.13 violations ([cd60ab7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd60ab793e22897486dc0797eabcc10681892d4e))
+    - resolve violations generated with IPI_CRC_CHECK enabled ([7d0eb0e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d0eb0e1e54494aeadf9af80121e7c82103b441c))
+    - typecast operands to match data type ([87904ba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/87904ba8e60ff20b536c2dcf9b8f9cd2447d39d5))
+    - validate Node ID in PM callback events ([a6dd46a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6dd46ae06f12010347364def6f8d26e1b0442d9))
+
+    - **DCC (Debug Communication Channel)**
+
+      - typecast operands to match data type ([abfcd67](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/abfcd67ddfaddb3ac04a6afc15b445267e8608ce))
+
+    - **Versal**
+
+      - add external declaration ([33a264c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/33a264cb5ad0b45149b87ac457caf1f9ba497439))
+      - match function declaration with its definition ([5b51d4d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b51d4dedd23ff09cea9a03e61c6f4035ef5b20b))
+      - match function type as its declared ([4e89096](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e89096a5592ffed4d877b173ceab75b882dba49))
+      - modify IPI4 and IPI5 trigger bit definitions ([c96f838](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c96f838acb4825c71e534af4f327dec61a7bfd79))
+      - remove client-side implementation of PM_ABORT_SUSPEND ([86d9b35](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/86d9b35ff3499262af179c0d4bca7764628ceda5))
+      - replace ull with ULL to fix misra violation ([f709265](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7092652061b18b1597997a79c434e05094e8d40))
+      - runtime console in debug mode ([0701792](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0701792f8a932f69e939b467a900d2cb640f5faf))
+      - switch case has only one confirming clause ([325949f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/325949f19ec921d5a34d32f0b5109f01c2869f85))
+      - typecast operands to match data type ([5d8831c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5d8831c23b4daf9ef4ac67ba35d06889bd5f4dae))
+      - typecast operands to match data type ([c1b0a52](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c1b0a52bcde47408274e7e560039801b2839ac93))
+      - update integer const with suffix U ([1cbf6c4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1cbf6c4ad57913752b13d605b1ec6d9384ba99de))
+
+    - **Versal NET**
+
+      - add fallback on handoff failure ([05d0cb4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/05d0cb4ff24570d727f8ab887ac4a81c32a87a2c))
+      - fix coverity violation prevent buffer overrun ([3ef5820](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3ef5820c43e9feeff00b0e5722959b89b141610f))
+      - move plat_core_pos_by_mpidr to asm ([9127041](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9127041a4ce1db729e6024f82229be1ee0520164))
+      - remove client-side code of PM_ABORT_SUSPEND ([eeef4ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eeef4ac0d47a7569b19b848349ce941f57d349b9))
+      - runtime console in debug mode ([18283e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/18283e6d45d78acd49c162666eb6100bc52dedad))
+
+    - **ZynqMP**
+
+      - remove PM_ABORT_SUSPEND API implementation ([c069c8e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c069c8ef7173e43915e69d02cdddc7f11c36cabc))
+      - runtime console in debug mode ([2546350](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/254635034a00cf6635177132d93941991f2287a4))
+      - workaround issue around cntpct_el0 ([97ec082](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/97ec082a20bfdb81b93dc9b528f4d52ed27611cd))
+
+- **Bootloader Images**
+
+  - **BL1**
+
+    - use per-world context correctly ([a873d26](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a873d26f2b226f00b81babbb452652bf08b2e5ee))
+
+  - **BL2**
+
+    - unify the BL2 EL3 and RME entrypoints ([04cf04c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/04cf04c72d403e0c057505882fac9002d39d4102))
+
+  - **BL31**
+
+    - add missing curly braces ([ec93223](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ec932236c55b3d90cb250d8a4c53d1dee8e57d54))
+    - declare function as static ([d9712f9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9712f9cae10fdeb8696ffcd3ca35d58666ea9dd))
+    - remove incorrect asserts ([3e1d33d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3e1d33d6ab738fe624e856ddb083573833b0c411))
+    - typecast operands to match data type ([2fa4dee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2fa4dee6e857f67350199da61dac61a5171f5862))
+
+  - **BL32**
+
+    - **TSP**
+
+      - add missing include ([13c9952](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/13c99526aedd4e4aa1343ca89038403eee80a993))
+      - keep the tsp D128 unaware, not the dispatcher ([b77c6aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b77c6aaca110e7c9b84df4570125ab280de58210))
+
+- **Services**
+
+  - declare unused parameters as void ([8cee7b2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8cee7b244b4826ab5facca38edb2467aed67b6e3))
+  - typecast operands to match data type ([d16ad81](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d16ad813760ef62b5c887b2ce7b810710a4d1fc8))
+
+  - **RME**
+
+    - enable support for FEAT_D128 on Realm world ([a3effe0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a3effe0a35dee28be72d8914d2024804e4421ca6))
+    - fix incorrect shift operation in rmmd ([c08285c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c08285cf771717860988e9fc98fa758b49620a83))
+
+    - **TRP**
+
+      - report argument errors before bailing out ([ab5db33](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ab5db3344a20e7ddde51edf8436a2cc6e737feb9))
+
+    - **RMMD**
+
+      - avoid race conditions in CPU finish ([5782406](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/57824063713bf6478382d445a8fa1361352b4b7c))
+      - correct activation condition check ([5ba2ad3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5ba2ad35781762661cc3702773ee43a65bd756a0))
+
+    - **RMM**
+
+      - enable SMCCC_ARCH_FEATURE_AVAILABILITY for RMM ([cbba59c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cbba59c41a992c9134e668c3e5890747a1fe2114))
+
+  - **SPM**
+
+    - change the SMMUv3TestEngine being used ([015c76d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/015c76d8b442efcce109d573ab0021c392baf01b))
+
+    - **EL3 SPMC**
+
+      - do not check NS bit for fragments ([153eb4c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/153eb4c8eb914d6e3ecfe11d0d4d94c53bca68c9))
+      - fixed x8-x17 register handling for FFA 1.2 ([bb9fc8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bb9fc8c0bbf5f68f7461296ba36bf398091cb675))
+      - set NS bit by default and clear it as needed ([cb2e574](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb2e5746e4ed15e7a216fef3b739248ddd063a5f))
+      - update event log related include ([982e702](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/982e702e4aff961d848f0cfc64c5069b57defa5a))
+      - validate fragment offset ([c55b519](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c55b519ed87997f8136ebce6d39e08d08a6e9a2a))
+
+    - **SPMD**
+
+      - skip spurious id while group0 interrupt handling ([5b10f25](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5b10f25a1ff3fcbbe431eebb36722ec1c5d04797))
+
+  - **DRTM**
+
+    - add event name data for separator event entries ([94aa3d2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/94aa3d276cbb891ecdcb8b17163cda4063794c00))
+    - correct PROTECT_MEM_REGION value as per DRTM specification ([65f6936](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/65f6936ef5ff145f599a5d0f29f2fd67b8a0833d))
+    - measure and record the DLME EP offset instead of absolute address ([f3fec61](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3fec61fbd9d0e718be0f3fd9a42cc965b08b11a))
+    - remove plat_system_reset() ([30bbc4f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/30bbc4fa591c68264cf09baaef383711985299a4))
+    - set correct max region mask for DMA protection to 0xFFFF ([3b6e594](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3b6e5947d9c1cfadafcc076049b869efb1739840))
+
+  - **TRNG**
+
+    - avoid undefined behaviour in pack_entropy ([f2db4eb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f2db4ebc0c8c4a752f81599a259a09bc8b8392d0))
+
+  - **Live Firmware Activation**
+
+    - check error code from plat_lfa_load_auth_image ([10f81c8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/10f81c86181bc122c8432c5c4907a1a0ea3ec452))
+    - include string.h in lfa_main.c ([c0d32ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c0d32ee6ca286828ed6ea351c1646597c8357183))
+
+  - **Secure Payload Dispatcher**
+
+    - **OP-TEE**
+
+      - allow opteed_handle_smc_load to handle 64-bit data_pa ([0c1ca2e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0c1ca2ee20268e26b2d184e3025ce99a9e6e6b79))
+
+- **Libraries**
+
+  - align round_up with MISRA 10.1 and 10.8 ([fa8b749](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa8b74958e57abb7866cd4611fb62afea795aa68))
+  - declare unused parameters as void ([ccec2b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccec2b98f2dce6c0c3f84eb3298be0f2d050305c))
+  - modify function to have single return ([fecf325](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fecf325b8c59772a02563697d33d77b3ba97f282))
+  - use 64-bit constants in MDCR_EL2 bit macros ([a9e3195](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9e3195c286f52f9d84bd782a397e19d85424427))
+
+  - **CPU Support**
+
+    - check minor revision before applying runtime errata ([645917a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/645917ab32a25457824d0c7039e80b1cc228925b))
+    - correct alto library ([4348393](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/434839325adfcfc6ff017aed66c766f1cc30a375))
+    - inform the compiler that struct cpu_ops is aligned ([759ed94](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/759ed9461296ffa74473ea31a8e5f1f03d8b9af3))
+    - organize Cortex-X2 errata entries ([f753b4a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f753b4a99651bfb662137c98f2e0aaa43c577a2c))
+    - put back the global declaration for erratum [#3701747](https://review.trustedfirmware.org:29418/TF-A/trusted-firmware-a/issues/3701747) ([28a0b5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28a0b5a16ac19abe4545b400c2124d5f846bacf6))
+    - use correct Makefile indentation for CVE-2018-3639 check ([360460a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/360460a1b0ebf338224e9b6b8abb032177acd6c0))
+    - workaround for Cortex-A510 erratum 2008766 ([d64d421](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d64d4215744bb34bba96ab088fb05ab6cffda846))
+    - workaround for Cortex-A510 erratum 2169012 ([124ff99](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/124ff99fab733926afab60781c175261813f0834))
+    - workaround for Cortex-A510 erratum 2218134 ([4592f4e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4592f4eaea7c40b4a7d59cad381611f07a91f406))
+    - workaround for Cortex-A510 erratum 2420992 ([4fb7090](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4fb7090e72617f87ceb118a61bff8f393cdb31c1))
+    - workaround for Cortex-A510 erratum 3672349 ([af1fa79](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/af1fa79631262d2b1454dec37cb52f64705b016e))
+    - workaround for Cortex-A510 erratum 3704847 ([ea88493](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea88493655a82b9f363951cf6b604ff21cd711f0))
+    - workaround for Cortex-A710 erratum 1901946 ([4467348](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4467348b63e02fde9a823bd476e50bc281ed63f7))
+    - workaround for Cortex-A710 erratum 1916945 ([df067c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/df067c0a60b0c05554ebac51a37fb7d9ba866130))
+    - workaround for Cortex-A710 erratum 1917258 ([d91c417](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d91c417716f260081e6a78f561224117088fc2e0))
+    - workaround for Cortex-A710 erratum 1927200 ([cb2702c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cb2702c4b72746b6ef4e2da8d04d3f4b56d85398))
+    - workaround for Cortex-A715 erratum 2376701 ([4fca3ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4fca3ee496ff218e2b6efdcc979602dadc96bc27))
+    - workaround for Cortex-A715 erratum 2409570 ([d6e941e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d6e941e2325627379cd16f8399378bdcc1aecf81))
+    - workaround for Cortex-A715 erratum 3711916 ([5c5b9e3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5c5b9e3e05d2d9dfcf594754e82889fe710beef4))
+    - workaround for Cortex-A720 erratum 2729604 ([217a79c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/217a79c4c3cfe714cb1ce4d083bd8f174d1be93c))
+    - workaround for Cortex-A720 erratum 3711910 ([87e69a8](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/87e69a8ff3820350adf64b910bddffcb5b1d8eca))
+    - workaround for Cortex-X2 erratum 1901946 ([ce64ea6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ce64ea6ecb2b03eaf23fd4ec1460072ed472a92b))
+    - workaround for Cortex-X2 erratum 1916945 ([ff879c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ff879c528056dd49b9fa18c544e832d6dc0dd75c))
+    - workaround for Cortex-X2 erratum 1917258 ([ccee7fa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccee7fa879a4252b3e665b07c302a5fc47fd129d))
+    - workaround for Cortex-X2 erratum 1927200 ([e236548](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e236548455cc3f8e28cdd2daa3cffc6fae6ea73c))
+    - workaround for Cortex-X2 erratum 1934260 ([2c0467a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c0467af6a62263401181cdf3e88cf0016457b02))
+    - workaround for Cortex-X2 erratum 2136059 ([a8e4d5a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a8e4d5a5549d47ebc41fbfbc5e22b4e4c66ae918))
+    - workaround for Cortex-X2 erratum 2267065 ([41b9697](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/41b969764a866587c1403db0971877aa267fd783))
+    - workaround for Cortex-X2 erratum 2291219 ([989c798](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/989c798d5ad7a3965747c54695f5f307bd44f37c))
+    - workaround for Cortex-X3 erratum 3213672 ([42920aa](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/42920aa743901395431f8c0ad0b79d0d79ef4ade))
+    - workaround for Cortex-X3 erratum 3692984 ([f828efe](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f828efe258e148b2707249a65b2e31ab9718c4a6))
+    - workaround for Cortex-X3 erratum 3827463 ([6a464ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6a464ee7754d9b24a9a35668bc5019164267dac7))
+    - workaround for Cortex-X4 erratum 3133195 ([58148b9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/58148b92bed490cd050df4c6faad080b1f3f2571))
+    - workaround for Cortex-X4 erratum 3887999 ([5a45f0f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5a45f0fca7002c2b5d4138d51d9ea5788440c229))
+    - workaround for Neoverse-V2 erratum 3701771 ([98ea732](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98ea7329c52b864473e5280bba3806dd04b30dc7))
+    - workaround for Neoverse-V2 erratum 3841324 ([7d94765](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/7d947650dc41712cfc8830068a7ce06d56c6c205))
+    - keep leading zeros in CVE ID prints ([d1ed0c3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d1ed0c3db3b0bb76d49c66a1c1259ae8607094e4))
+
+  - **Debug FS**
+
+    - guard against negative ch offsets ([c56a85d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c56a85d09bd7788cdb77329723c8459e5d834a53))
+    - return negative value on error ([b1f5309](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b1f53092326b3fdadb0af444ecdcb3c4e1e8b84a))
+    - set debugfs smc start to vendor EL3 ([4db17f4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4db17f4e57632b5f273114e141a00385ac5ee72e))
+
+  - **EL3 Runtime**
+
+    - allow RNDR access at EL3 even when RNG_TRAP is enabled ([45218c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/45218c6466d6ddc55c4eea198a4245cd591bbeb1))
+    - typecast operands to match data type ([f05b489](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f05b4894acfb681017bfda71fb16e6079a4f6a43))
+    - remove unused cpu_data related macros ([2c730ee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2c730eeab4567df5ddcccb377d06e3bd754ef998))
+
+    - **Context Management**
+
+      - correctly restore BL2's context ([780c9f0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/780c9f09241fb8c91f898f9a26c742757dd92af7))
+      - deprecate use of NS_TIMER_SWITCH ([ccf6796](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ccf67965e1cd17291c8ba5119014fb41ed9168c0))
+      - disable SPE/TRBE correctly ([985b6a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/985b6a6bc84745f1423f851c86037a15fe1ac39c))
+      - do not restore spsr and elr twice on external aborts ([f9f4944](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f9f4944d89939bb0e0d4ebf482969c37b602874b))
+      - do not save SCR_EL3 on external aborts ([a202529](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a202529e8ed33bacd10069f4f7df081970f0c752))
+      - remove unused macro ([c81b9cb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c81b9cb9da5ac487365783863d9c2155b7322c6b))
+      - use safe casting in memcpy ([ea5a4e9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ea5a4e9855b537a1b67231c5c017dc4e24c94ca2))
+
+    - **SIMD**
+
+      - enforce FP regs context mgmt when SVE regs are enabled ([da81d45](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/da81d45d752604fa0c31bb0327150bbd806ff680))
+
+  - **Per-cpu**
+
+    - remove redundant casts ([f7ccf12](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f7ccf1262ae80edcc0c325c5992f8cb991365666))
+
+  - **PSCI**
+
+    - add missing curly braces ([bac32cc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bac32cc44291b53bc4ccb957694dfbcef962f193))
+    - add missing curly braces ([f3d9e22](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f3d9e22ac1929ef5fad0743d24a81aee9f689b63))
+    - do not modify higher levels for standby in OSI mode ([b34be5d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b34be5df710fd65d609dc2aafcfbd1f3b9132888))
+    - fix coverity issue with out-of-bounds read ([654ab9e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/654ab9e05194145f0cec99ca026ce6a9345c47e7))
+    - initialise variable to default zero ([a9eb44d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a9eb44d48c9b99e0bbc4740265ea5e72e9675330))
+    - initialise variable to default zero ([e8c3fdd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e8c3fddb70ba8a268d1fe58002cc3354c500b597))
+    - initialize the variables ([df51e33](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/df51e33b804b5f98754d2925e7f6779f7a8b5466))
+    - typecast operands to match data type ([f6166f7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6166f7f9d773d3d428c6993f21dc7c211932fa3))
+
+  - **Granule Protection Tables**
+
+    - fix fill_l1_cont_desc() function ([9bc1e59](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9bc1e59968f610a81eac4e55045480cc13abf8f8))
+
+  - **SMCCC**
+
+    - cleanup unused declaration ([8397768](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8397768665785a9379475b9bf781ea2caaf22888))
+    - don't panic on a feature availability call with FEAT_RNG_TRAP ([f610c8c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f610c8c38b523dd8f314dd5c849c92a0be2e7ded))
+    - fixed define when ENABLE_FEAT_FPMR is disabled ([57b23ea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/57b23eaa6714b96c1319af9174caf9ad0b09e7c4))
+    - ignore SCR_EEL2_BIT ([ee75a71](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ee75a71e8de09d32b2c9b77fef0586cadcc842da))
+    - modify feat discovery to use aarch64 value ([a0fa44b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a0fa44b48501a3f9ed102d8220afeb67df8e001a))
+    - resolve caller world confusion ([4e4a8c5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4e4a8c585d880a11e66ad551da3d5203fff327d7))
+
+  - **Translation Tables**
+
+    - add missing curly braces ([98a2af6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/98a2af68489e2f40712beae8860d4fc471d85216))
+    - change MT_DEVICE to map to nGnRnE ([00669dc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/00669dcd96b9a51d6da01d68f45348950e6cf58f))
+    - typecast expressions to match data type ([b6c1cdf](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6c1cdf57f08da7bcf703535b4957ed94cea9eed))
+
+  - **C Standard Library**
+
+    - add missing curly braces ([60e5aee](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/60e5aee11890da7d561e11a6c8f251de5c068bb4))
+    - add the memcpy declaration back ([f23d26d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f23d26d7b6794d2469aa898a86f0236e0cb21357))
+    - fix coverity overflowed constant ([4d7238b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4d7238bb1226310812b248f5719dc3892b1f7f0f))
+    - fix coverity overflowed constant ([02dbb14](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/02dbb148837f7059e6806ec06dd097f44801d32f))
+    - replace true-false with explicit comparisons ([28ac195](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28ac195b593d59fb74307dbcc6760885859badb7))
+
+  - **Locks**
+
+    - mark spin_trylock as a public function ([d7e9372](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d7e9372f5776c6fe45cfe8a011ba193261cf5a06))
+
+  - **DICE Protection Environment**
+
+    - prevent compiler warnings ([0c3b84c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0c3b84c1e2b48a14bfc1946233a61d1425f20910))
+
+  - **Context Management**
+
+    - correct guards for PIE and POE registers ([f77d713](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f77d71325af9285c80b04a7aae76f70398f24137))
+
+- **Drivers**
+
+  - **Console**
+
+    - add missing curly braces ([efea4ae](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/efea4aec8779fae84c8d4bfdf8570ba15d065c1d))
+    - create unique variable name ([6d6aa1d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d6aa1da8bc20b3eb99d2e05cedfd6f1579f8d2b))
+    - ensured proper bitwise shift operation ([1ec2c39](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/1ec2c39bc9a414c2b29a9ac0c5efee9aa492b700))
+    - match function parameter is decleration ([acad3b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/acad3b0f2c820481af73a50f507e34775ec8d6de))
+    - typecast operands to match data type ([51df71c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/51df71c32681d38eb2f0bc89e63f6c1320e5fe27))
+    - typecast operands to match data type ([5bbe4fd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bbe4fdfb5696e62e4d0b06796036bf36e821b27))
+
+  - **FWU**
+
+    - fwu NV ctr upgraded on trial run ([526d956](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/526d956be980278453efc56c9e0357adaae2fc0a))
+
+  - **SCMI**
+
+    - change error code output for wrong ids ([48ec8d3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/48ec8d339e601ce303ddb18805168abf9b4a3ef8))
+    - fix coverity issue INTEGER_OVERFLOW ([6ec871d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6ec871d26977d559d1ca65f5b62ada5967bf293c))
+    - fix coverity issue INTEGER_OVERFLOW ([a443fbd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a443fbd0d34b4c1fbc8c648e07a9e1fe3d22dab9))
+
+  - **TPM**
+
+    - extend timeout before reading data ([6053ca4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6053ca4cfba9c4edc5548120af311be4f4e3ac6d))
+
+  - **Arm**
+
+    - add missing curly braces ([21b7d86](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/21b7d8608af98e3452b0e9b5f7577f73fe6d6748))
+    - declare unused parameters as void ([d17b69d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d17b69dbd121f18561af802902d57b90a4e93f2a))
+    - typecast operands to match data type ([0cd8e55](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/0cd8e55f7bd6f7e231fd2f90fd4364b95c98918e))
+
+    - **GIC**
+
+      - fix coverity issue INTEGER_OVERFLOW ([b6f3b4f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b6f3b4f17ce3e149c705c901ad3d69e55929ca33))
+
+      - **GICv3**
+
+        - add missing curly braces ([fcaa188](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fcaa1882bc9add7013f4c7c0d52b6fa21c0de82e))
+        - avoid incrementing global gicr_frames pointer ([6262a3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6262a3ecf48ecadb012340fe7d8cb2a7bc24ba6f))
+        - fix misra violation 12.1 ([4780c6f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/4780c6fd868b7f107f7fad4ba399f8edf294545b))
+        - match function definition and declaration ([d9df6b4](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d9df6b432149236be9c39663387cbc73209f6972))
+        - remove plat_gicv3_base.c ([07e18c2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07e18c238e8479b7fb4ea6cba777765e9b3fa5a0))
+        - typecast operands to match data type ([77189b0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/77189b037ed6249872d21a6b3548d06c6d6b5ca1))
+        - typecast operands to match data type ([eaa454a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/eaa454ac5146f96fca0dc62f12ef67d7bc5e91d7))
+
+    - **MHU**
+
+      - shift by minor revision offset ([9fad664](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9fad664ef2f934890690465db15a782045c274ef))
+
+  - **MediaTek**
+
+    - fix incorrect source assignment ([f6d7b01](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f6d7b010d187acd6ec8980a36028a64a92df5b67))
+
+  - **NXP**
+
+    - **NXP Crypto**
+
+      - restricts generating nxp_mkvb via ns-world ([76a9560](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76a95609a05674635e867949f84a3fd499c01313))
+
+    - **DDR**
+
+      - add missing macro define for Errata A009663 ([f1f04d7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f1f04d786795a02f81abeef7d1513e93098591ed))
+
+    - **uSDHC**
+
+      - correct the usage of BIT and GENMASK ([26fd068](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/26fd06888aed38f2d098b7a1339eda1adca54117))
+      - fix clk_rate and bus_width type ([3d16507](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3d165079ddd74f596c46c9f66528702226501a9f))
+      - fix the clock rate calculation ([2e90f3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2e90f3e68f9e3aec8666fd6d07ef9b4577e4f4fa))
+      - handle response for CMD0 ([92a7b54](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/92a7b540f0052cc6e914873b6751f24c5d75f719))
+      - remove unnecessary delay ([6347429](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6347429e9c8db63b1f2850725ed8c5253ecb8da0))
+      - wait SDSTB before changing the clock ([583a544](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/583a544c62c334feef700e5da77087603ddaa705))
+
+  - **ST**
+
+    - remove useless field in fixed regul ([adeee68](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/adeee68b8a08a158c7d37b00102b3b1be040ba79))
+
+    - **BSEC**
+
+      - remove useless defines in BSEC3 ([b43afb7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b43afb7fe16c2351ae34a56d1dddb15c60a105b3))
+      - rename OTPSR field ([6fede18](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6fede181224fd4f60ca5f835e764ea2f72cf4ab3))
+
+    - **Clock**
+
+      - add ck_bus_risaf4 clock for STM32MP2 ([2a20f3e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/2a20f3e62a6aa35f68847bf99592afa030fd6cc1))
+      - force ARM_DIVSEL for flexgen63 config at 400MHz ([40d0ceb](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/40d0cebe1022da24ebbd9ee67b5cdc7049aeaf5e))
+      - prevent panic when external oscillator is absent ([6fb522d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6fb522dec0c0eae6f3be80b85714629989883ade))
+
+    - **Crypto**
+
+      - do not set IPRST if BUSY flag is present ([6bc7c5b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6bc7c5b70eba5032ee8b45419c8946ebdc7c0b48))
+      - improve RNG health test configuration ([382dff5](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/382dff55ba5a3d691f022fb02243aa6809252993))
+      - resolve MISRA warning in HASH ([84ebe2a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/84ebe2a532380fbb10a13c880c84368f98af2c8e))
+
+    - **DDR**
+
+      - bad refresh update level toggle sequence ([6851fd9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6851fd9ecccd27c5131408c2e532a9bf624831be))
+      - remove TODO in STM32MP2 driver ([fd5e5e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fd5e5e7b71845a67bfd0c684bfb884a6971a23e2))
+
+    - **UART**
+
+      - aarch32: remove unnecessary timeout waiting in putc ([5bebf8f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5bebf8fe5a217a75eea7b81c80afefa2b7cf1ae5))
+      - aarch32: wait for UART ISR register TC bit for console flush ([35988c6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/35988c64162732939a6dacb0bd3bebf517c60517))
+      - aarch64: unwait for UART ISR register TC bit in putc function ([8ad5ea0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ad5ea03b5aebbfb275e347857e93f0bd6035eb2))
+      - aarch64: wait for UART ISR register TC bit for console flush ([65a96c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/65a96c048a7b61efc4275a33f734ca529981cbf7))
+
+    - **USB**
+
+      - correct phy_epnum type for error trace ([8defd6f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8defd6fe25d1faf12b36cca0af919f5e3fe1aa4d))
+      - init endpoint with fixed value if only one is used ([fce3675](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fce367557fd1ca5e94afaf3309d283270a992a9c))
+      - stub dead code ([e5bafa2](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e5bafa29de77de3f6c5898e5e95c244d123ab498))
+
+    - **Watchdog**
+
+      - remove num_irq ([9adc427](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9adc42705a63af79a9dae6b65b3032361742e719))
+
+- **Miscellaneous**
+
+  - **AArch64**
+
+    - do not print EL1 registers on EL3 panic ([8f15231](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8f15231912392342e7e11a244dee5b55bf7eb698))
+
+  - **AArch32**
+
+    - make get_cpu_ops_ptr() PCS compliant ([71f7a36](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/71f7a363fe9d5aa6466ffd4b663cf52d9033deaa))
+
+  - **DT Bindings**
+
+    - bad FLEXGEN configuration of pred-division for STM32MP25 ([a8d4cc7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a8d4cc71f077643d512fab9d7ede38ae6dab9da4))
+
+  - **FDTs**
+
+    - remove extra members in PCI interrupt-map ([cd170ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cd170ec8744832785f03fbafe5f4dfe5c3a75302))
+
+    - **ST**
+
+      - **STM32MP2**
+
+        - set SDMMC max frequency to 166 MHz on stm32mp25 ([a6665c0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a6665c0891a6c6606cee7e1eba1d8b367d6aa85e))
+
+        - **STM32MP25**
+
+          - new swizzle configuration for STM32MP257F-EV1 board ([f42f2e7](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f42f2e734287aca9a5b27c6f50c7e80fd88da110))
+
+  - **Security**
+
+    - add clrbhb support ([d6affea](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d6affea1608080fa3a10dedc7b6abd3010d5eaf1))
+    - fix Cortex-A715 CVE-2022-23960 ([ad0e848](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ad0e8487fc640882c55dfced5e8c2d9412160094))
+    - fix Cortex-X3 CVE-2022-23960 ([07df6c1](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07df6c1cd678facb00e9810453260afec3d32528))
+    - fix Neoverse V2 CVE-2022-23960 ([3084363](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3084363cd2333263e91ac79b365424f7c756c47b))
+    - fix spectre bhb loop count for Cortex-A720 ([9fd05e6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9fd05e648bc4cbe50a5794ae25e9a24b1c8d6eb3))
+    - remove CVE_2022_23960 Cortex-A720 ([e22ccf0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/e22ccf01a9e03fc08f6bfd07ca0032aaa16b579d))
+    - remove CVE_2022_23960 Cortex-X4 ([a055fdd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a055fdddf01635c1ee2549319aeaa1830569c7c1))
+    - remove CVE_2022_23960 Neoverse V3 ([a2e22ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a2e22acfdb9d32d115798eddceec9fff53a4867b))
+
+  - **SDEI**
+
+    - fix coverity finding  array index read ([6d11328](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6d1132857efe58779da2028bad542cd797e9eb22))
+    - resolve coverity error for SDEI GIC ([9dde2cc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/9dde2cc1b8838807c1b4a7fa1ec62e883249d50d))
+
+- **Documentation**
+
+  - ensure all submodules are cloned ([efb21dd](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/efb21ddae3bf1a12321057c96b9632876632a3a8))
+  - fix some broken links ([854d199](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/854d199b56bc159aa137e499b23e1de75925ef17))
+  - obey the build directory ([725a80d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/725a80d77cfd899c1d276d79f3a2c9c95d9bc55c))
+
+  - **Changelog**
+
+    - fix platform order and add smcc to deprecated ([07dc387](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/07dc387db30ae623724e3ca85fe90ab30d7d960d))
+
+- **Build System**
+
+  - add DTB dependency for certificate generation ([f02135a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f02135a36970670baf3a7b42afdf184616673f01))
+  - add include directory dependencies ([19f4e19](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/19f4e19921ca8d3ea94edccd30af222123f3f301))
+  - align the cpu-ops flags with all others ([2897374](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/28973741944acf2081463fd933e358e108ce2ab1))
+  - correctly detect that an option is missing with ld_option ([b45fc16](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b45fc164162d53ee5f658b896951dae75af4ca54))
+  - correctly forward C compiler to CMake ([fcada3d](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fcada3d5edf9383102562c9df3f0ba95c445576f))
+  - don't rely on Event Log build tree ([76d5d32](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/76d5d32fcf7e8859721e0d63a1ecc6b674a4ae0e))
+  - fix compiler wrapper detection ([3dc69bc](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3dc69bcb88b69f516eb42cea5d6e8acf5b1c6084))
+  - fix incorrect expansions in `shell-map` ([46a898f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/46a898f9456a8e498b037623d31fc4b57879a63b))
+  - fix incorrect parentheses expansion in `shell-map` ([cfc2d76](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/cfc2d7668b18dded0055bed5619710e630ff8a8a))
+  - fix lib cflags use in build macros ([d8a23ec](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d8a23ecd7f3c361667d25a99c502b144913e3be6))
+  - fix Makefile syntax in constraints helpers ([d42144a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/d42144a2adaf3dc53311540e7c88ef2cc00315c7))
+  - force CMake to cross-compile ([3dc41a6](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/3dc41a619603fcc6582646e4fbfee2b356a2b47b))
+  - forward compiler launcher to CMake ([f162e3a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/f162e3ab58b5e60102b45006ca7b6cf19e1d3a70))
+  - link Event Log library directly ([03032a9](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/03032a95ae953145ee9bd3b2361b6f621a32666a))
+  - prevent races on the build directory ([774fb37](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/774fb3798e43f03afbc8d7de8e62716cafd6914c))
+  - put the -target definitions in toolchain.mk ([aa6edba](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/aa6edba3954811559a5cc5bb3cd7968d45f3e1d2))
+  - remove redundant variables ([500927e](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/500927ef6db936850c5102884cdd96a525b214f9))
+  - remove SUPPORT_STACK_MEMTAG ([6bf7c6a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/6bf7c6addda1dac8c8583cde14b94f7032c31c03))
+  - scan symbols until all are resolved ([bba54a3](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/bba54a3fdf7949b7b5f8e0ed7c8719507d3aef90))
+  - set ERRATA_SPECULATIVE_AT after platform.mk ([c2dc512](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/c2dc512993686a9667d05e4b9f94297992c96f3c))
+  - set linker to lld before evaluating ld_option ([5ecae95](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5ecae95170dc730e187bcc34130b2c26e18fb915))
+  - shell-escape toolchain wrapper commands ([78cb57c](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/78cb57ccbc0e9aa3b27f0aeac2fcaf8890d29c79))
+  - simplify the -target options ([b926017](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/b92601738ca0c3b79faab60d3988a50e80bbb4a8))
+
+- **Tools**
+
+  - renesas: rzg: Fix tool build ([fa0df1b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/fa0df1bd76b176f7832031c1fa3a0044aacf4e37))
+
+  - **Firmware Image Package Tool**
+
+    - skip Layerscape makefile for S32 build ([ba3668f](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/ba3668f1865b44635e8c7aa3a38d0d315850cec3))
+
+  - **Secure Partition Tool**
+
+    - handle load-address-relative-offset property ([5f7116a](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/5f7116a8fbe5e7992e4ab09969b53d58e56ddbc4))
+
+  - **Memory Mapping Tool**
+
+    - ensure terminal width is respected ([8ab677b](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/8ab677b900d34ea5c2234767551437e88b3cb9a3))
+
+- **Dependencies**
+
+  - **libfdt**
+
+    - add suffix 'U' to unsigned integers ([a1321ac](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/a1321ac00aaee56e589b81bc898c75189e859fea))
+
 ## [2.13.0](https://review.trustedfirmware.org/plugins/gitiles/TF-A/trusted-firmware-a/+/refs/tags/v2.12.0..refs/tags/v2.13.0) (2025-05-14)
 
 The threat model for context management support is not available in the release.
@@ -11082,7 +15704,7 @@ feature is not available in the release.
   The PSCI library has been refactored to allow integration with **EL3 Runtime
   Software**. This is software that is executing at the highest secure privilege
   which is EL3 in AArch64 or Secure SVC/Monitor mode in AArch32. See
-  \{ref}`PSCI Library Integration guide for Armv8-A AArch32 systems`.
+  \{ref}`Porting Guide`.
 
   Included is a minimal AArch32 Secure Payload, **SP-MIN**, that illustrates the
   usage and integration of the PSCI library with EL3 Runtime Software running in
@@ -11989,7 +16611,7 @@ releases of TF-A.
 
 ______________________________________________________________________
 
-*Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.*
+*Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.*
 
 [mbed tls releases]: https://tls.mbed.org/tech-updates/releases
 [pr#1002]: https://github.com/ARM-software/arm-trusted-firmware/pull/1002#issuecomment-312650193

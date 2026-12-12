@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2023-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2023-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/101604/latest
+ * SDEN: https://support.arm.com/documentation/SDEN1873351/latest
+ * MinRevision: r0p2
  */
 
 #include <arch.h>
@@ -24,13 +28,106 @@
 
 cpu_reset_prologue cortex_a510
 
-workaround_reset_start cortex_a510, ERRATUM(1922240), ERRATA_A510_1922240
-	/* Apply the workaround by setting IMP_CMPXACTLR_EL1[11:10] = 0b11. */
-	sysreg_bitfield_insert CORTEX_A510_CMPXACTLR_EL1, CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_DISABLE, \
-	CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_SHIFT, CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_WIDTH
-workaround_reset_end cortex_a510, ERRATUM(1922240)
+workaround_reset_start cortex_a510, ERRATUM(1910738), ERRATA_A510_1910738
+	is_feat_mte_present_asm x1
+	cmp x1, #1	/* if the value is 0b01, BROADCASTMTE is low */
+	beq 1f
+	sysreg_bit_set CORTEX_A510_CPUECTLR_EL1, BIT(19)
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(4)
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(26)
+1:
+workaround_reset_end cortex_a510, ERRATUM(1910738)
 
-check_erratum_ls cortex_a510, ERRATUM(1922240), CPU_REV(0, 0)
+check_erratum_ls cortex_a510, ERRATUM(1910738), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1937669), ERRATA_A510_1937669
+	is_feat_mte_present_asm x1
+	cmp x1, #1	/* if the value is 0b01, BROADCASTMTE is low */
+	beq 1f
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(10)
+1:
+workaround_reset_end cortex_a510, ERRATUM(1937669)
+
+check_erratum_ls cortex_a510, ERRATUM(1937669), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1942494), ERRATA_A510_1942494
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(15)
+workaround_reset_end cortex_a510, ERRATUM(1942494)
+
+check_erratum_ls cortex_a510, ERRATUM(1942494), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1952872), ERRATA_A510_1952872
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(18)
+workaround_reset_end cortex_a510, ERRATUM(1952872)
+
+check_erratum_ls cortex_a510, ERRATUM(1952872), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1966377), ERRATA_A510_1966377
+	sysreg_bit_set CORTEX_A510_CPUACTLR2_EL1, BIT(29)
+workaround_reset_end cortex_a510, ERRATUM(1966377)
+
+check_erratum_ls cortex_a510, ERRATUM(1966377), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1975068), ERRATA_A510_1975068
+	sysreg_bitfield_insert CORTEX_A510_CMPXECTLR_EL1, \
+		CORTEX_A510_CMPXECTLR_EL1_FPDFTH_BIT, \
+		CORTEX_A510_CMPXECTLR_EL1_FPDFTH_SHIFT, \
+		CORTEX_A510_CMPXECTLR_EL1_FPDFTH_WIDTH
+workaround_reset_end cortex_a510, ERRATUM(1975068)
+
+check_erratum_ls cortex_a510, ERRATUM(1975068), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(1976290), ERRATA_A510_1976290
+	is_feat_mte_present_asm x1
+	cmp x1, #1	/* if the value is 0b01, BROADCASTMTE is low */
+	beq 1f
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(4)
+1:
+workaround_reset_end cortex_a510, ERRATUM(1976290)
+
+check_erratum_ls cortex_a510, ERRATUM(1976290), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(2002389), ERRATA_A510_2002389
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(3)
+workaround_reset_end cortex_a510, ERRATUM(2002389)
+
+check_erratum_ls cortex_a510, ERRATUM(2002389), CPU_REV(0, 1)
+
+workaround_runtime_start cortex_a510, ERRATUM(2008766), ERRATA_A510_2008766
+	/* Stash ERRSELR_EL1 in x2 */
+	mrs	x2, ERRSELR_EL1
+
+	/* Select error record 0 and clear ED bit */
+	msr	ERRSELR_EL1, xzr
+	sysreg_bit_clear ERXCTLR_EL1, ERXCTLR_ED_BIT
+
+	/* Select error record 1 and clear ED bit */
+	mov	x0, #1
+	msr	ERRSELR_EL1, x0
+	sysreg_bit_clear ERXCTLR_EL1, ERXCTLR_ED_BIT
+
+	/* Select error record 2 and clear ED bit */
+	mov	x0, #2
+	msr	ERRSELR_EL1, x0
+	sysreg_bit_clear ERXCTLR_EL1, ERXCTLR_ED_BIT
+
+	/* Restore ERRSELR_EL1 from x2 */
+	msr	ERRSELR_EL1, x2
+workaround_runtime_end cortex_a510, ERRATUM(2008766), NO_ISB
+
+check_erratum_ls cortex_a510, ERRATUM(2008766), CPU_REV(1, 3)
+
+workaround_reset_start cortex_a510, ERRATUM(2027318), ERRATA_A510_2027318
+	sysreg_bit_set CORTEX_A510_CMPXACTLR_EL1, BIT(11)
+workaround_reset_end cortex_a510, ERRATUM(2027318)
+
+check_erratum_ls cortex_a510, ERRATUM(2027318), CPU_REV(0, 1)
+
+workaround_reset_start cortex_a510, ERRATUM(2028010), ERRATA_A510_2028010
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(38)
+workaround_reset_end cortex_a510, ERRATUM(2028010)
+
+check_erratum_ls cortex_a510, ERRATUM(2028010), CPU_REV(0, 1)
 
 workaround_reset_start cortex_a510, ERRATUM(2041909), ERRATA_A510_2041909
 	/* Apply workaround */
@@ -84,6 +181,13 @@ workaround_reset_end cortex_a510, ERRATUM(2080326)
 
 check_erratum_range cortex_a510, ERRATUM(2080326), CPU_REV(0, 2), CPU_REV(0, 2)
 
+workaround_reset_start cortex_a510, ERRATUM(2169012), ERRATA_A510_2169012
+	sysreg_bitfield_insert CORTEX_A510_CMPXACTLR_EL1, CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_DISABLE, \
+	CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_SHIFT, CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_WIDTH
+workaround_reset_end cortex_a510, ERRATUM(2169012)
+
+check_erratum_ls cortex_a510, ERRATUM(2169012), CPU_REV(1, 0)
+
 workaround_reset_start cortex_a510, ERRATUM(2172148), ERRATA_A510_2172148
 	/*
 	 * Force L2 allocation of transient lines by setting
@@ -97,6 +201,12 @@ workaround_reset_start cortex_a510, ERRATUM(2172148), ERRATA_A510_2172148
 workaround_reset_end cortex_a510, ERRATUM(2172148)
 
 check_erratum_ls cortex_a510, ERRATUM(2172148), CPU_REV(1, 0)
+
+workaround_reset_start cortex_a510, ERRATUM(2218134), ERRATA_A510_2218134
+	sysreg_bit_set CORTEX_A510_CPUACTLR2_EL1, BIT(43)
+workaround_reset_end cortex_a510, ERRATUM(2218134)
+
+check_erratum_range cortex_a510, ERRATUM(2218134), CPU_REV(1, 0), CPU_REV(1, 0)
 
 workaround_reset_start cortex_a510, ERRATUM(2218950), ERRATA_A510_2218950
 	/* Set bit 18 in CPUACTLR_EL1 */
@@ -161,6 +271,12 @@ workaround_reset_end cortex_a510, ERRATUM(2371937)
 
 check_erratum_ls cortex_a510, ERRATUM(2371937), CPU_REV(1, 1)
 
+workaround_reset_start cortex_a510, ERRATUM(2420992), ERRATA_A510_2420992
+	sysreg_bit_set CORTEX_A510_CPUACTLR3_EL1, BIT(3)
+workaround_reset_end cortex_a510, ERRATUM(2420992)
+
+check_erratum_range cortex_a510, ERRATUM(2420992), CPU_REV(1, 0), CPU_REV(1, 1)
+
 workaround_reset_start cortex_a510, ERRATUM(2666669), ERRATA_A510_2666669
 	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, CORTEX_A510_CPUACTLR_EL1_BIT_38
 workaround_reset_end cortex_a510, ERRATUM(2666669)
@@ -182,12 +298,52 @@ check_erratum_ls cortex_a510, ERRATUM(2684597), CPU_REV(1, 2)
 add_erratum_entry cortex_a510, ERRATUM(2971420), ERRATA_A510_2971420
 check_erratum_range cortex_a510, ERRATUM(2971420), CPU_REV(0, 1), CPU_REV(1, 3)
 
+workaround_reset_start cortex_a510, ERRATUM(3672349), ERRATA_A510_3672349
+	/*
+	 * Disable retention control for WFI and WFE by clearing both RET_CTRL
+	 * fields in CPUPWRCTLR_EL1.
+	 */
+	sysreg_bit_clear CORTEX_A510_CPUPWRCTLR_EL1, \
+			 (CORTEX_A510_CPUPWRCTLR_EL1_WFE_RET_CTRL_BITS | \
+			 CORTEX_A510_CPUPWRCTLR_EL1_WFI_RET_CTRL_BITS)
+workaround_reset_end cortex_a510, ERRATUM(3672349)
+
+check_erratum_ls cortex_a510, ERRATUM(3672349), CPU_REV(1, 3)
+
+workaround_reset_start cortex_a510, ERRATUM(3704847), ERRATA_A510_3704847
+	sysreg_bit_set CORTEX_A510_CPUACTLR_EL1, BIT(9)
+workaround_reset_end cortex_a510, ERRATUM(3704847)
+
+check_erratum_ls cortex_a510, ERRATUM(3704847), CPU_REV(1, 3)
+
+.global erratum_cortex_a510_4568615_wa
+workaround_runtime_start cortex_a510, ERRATUM(4568615), ERRATA_A510_4568615
+	/*
+	 * the workaround is expected to be called with sp_el3 which points to a
+	 * context structure. Switch to sp_el0 to use dynamically
+	 */
+	mrs	x0, spsel
+	msr	spsel, #MODE_SP_EL0
+
+	/* in order to not affect context, push two Q registers to the stack */
+	stp	q0, q1, [sp, #-32]
+	/* use the lower EL Q registers to perfom the workaround */
+	ldp	q0, q1, [sp, #-32]
+	ldp	q0, q1, [sp, #-32]
+	ldp	q0, q1, [sp, #-32]
+
+	msr	spsel, x0
+workaround_runtime_end cortex_a510, ERRATUM(4568615), NO_ISB
+
+check_erratum_chosen cortex_a510, ERRATUM(4568615), ERRATA_A510_4568615
+
 	/* ----------------------------------------------------
 	 * HW will do the cache maintenance while powering down
 	 * ----------------------------------------------------
 	 */
 func cortex_a510_core_pwr_dwn
-	apply_erratum cortex_a510, ERRATUM(2684597), ERRATA_A510_2684597
+	apply_erratum cortex_a510, ERRATUM(2008766), ERRATA_A510_2008766
+	apply_erratum cortex_a510, ERRATUM(2684597), ERRATA_A510_2684597, NO_GET_CPU_REV
 	/* ---------------------------------------------------
 	 * Enable CPU power down bit in power control register
 	 * ---------------------------------------------------
@@ -211,24 +367,6 @@ cpu_reset_func_start cortex_a510
 skip_mpmm:
 cpu_reset_func_end cortex_a510
 
-	/* ---------------------------------------------
-	 * This function provides Cortex-A510 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a510_regs, "aS"
-cortex_a510_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
-
-func cortex_a510_cpu_reg_dump
-	adr	x6, cortex_a510_regs
-	mrs	x8, CORTEX_A510_CPUECTLR_EL1
-	ret
-endfunc cortex_a510_cpu_reg_dump
 
 declare_cpu_ops cortex_a510, CORTEX_A510_MIDR, \
 	cortex_a510_reset_func, \

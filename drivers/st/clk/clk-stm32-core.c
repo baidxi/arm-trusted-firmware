@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2022-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (C) 2022-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: GPL-2.0+ OR BSD-3-Clause
  */
@@ -15,6 +15,10 @@
 #include <drivers/st/stm32mp_clkfunc.h>
 #include <lib/mmio.h>
 #include <lib/spinlock.h>
+
+#define TIMEOUT_US_200MS	U(200000)
+#define TIMEOUT_US_2S		U(2000000)
+#define CLKSRC_TIMEOUT		TIMEOUT_US_200MS
 
 static struct spinlock reg_lock;
 static struct spinlock refcount_lock;
@@ -53,9 +57,6 @@ void clk_stm32_rcc_regs_unlock(void)
 	_clk_unlock(&reg_lock);
 }
 
-#define TIMEOUT_US_1S	U(1000000)
-#define OSCRDY_TIMEOUT	TIMEOUT_US_1S
-
 struct clk_oscillator_data *clk_oscillator_get_data(struct stm32_clk_priv *priv, int id)
 {
 	const struct clk_stm32 *clk = _clk_get(priv, id);
@@ -65,103 +66,15 @@ struct clk_oscillator_data *clk_oscillator_get_data(struct stm32_clk_priv *priv,
 	return &priv->osci_data[osc_id];
 }
 
-void clk_oscillator_set_bypass(struct stm32_clk_priv *priv, int id, bool digbyp, bool bypass)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	struct stm32_clk_bypass *bypass_data = osc_data->bypass;
-	uintptr_t address;
-
-	if (bypass_data == NULL) {
-		return;
-	}
-
-	address = priv->base + bypass_data->offset;
-
-	if (digbyp) {
-		mmio_setbits_32(address, BIT(bypass_data->bit_digbyp));
-	}
-
-	if (bypass || digbyp) {
-		mmio_setbits_32(address, BIT(bypass_data->bit_byp));
-	}
-}
-
-void clk_oscillator_set_css(struct stm32_clk_priv *priv, int id, bool css)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	struct stm32_clk_css *css_data = osc_data->css;
-	uintptr_t address;
-
-	if (css_data == NULL) {
-		return;
-	}
-
-	address = priv->base + css_data->offset;
-
-	if (css) {
-		mmio_setbits_32(address, BIT(css_data->bit_css));
-	}
-}
-
-void clk_oscillator_set_drive(struct stm32_clk_priv *priv, int id, uint8_t lsedrv)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	struct stm32_clk_drive *drive_data = osc_data->drive;
-	uintptr_t address;
-	uint32_t mask;
-	uint32_t value;
-
-	if (drive_data == NULL) {
-		return;
-	}
-
-	address = priv->base + drive_data->offset;
-
-	mask = (BIT(drive_data->drv_width) - 1U) <<  drive_data->drv_shift;
-
-	/*
-	 * Warning: not recommended to switch directly from "high drive"
-	 * to "medium low drive", and vice-versa.
-	 */
-	value = (mmio_read_32(address) & mask) >> drive_data->drv_shift;
-
-	while (value != lsedrv) {
-		if (value > lsedrv) {
-			value--;
-		} else {
-			value++;
-		}
-
-		mmio_clrsetbits_32(address, mask, value << drive_data->drv_shift);
-	}
-}
-
-int clk_oscillator_wait_ready(struct stm32_clk_priv *priv, int id, bool ready_on)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	return _clk_stm32_gate_wait_ready(priv, osc_data->gate_rdy_id, ready_on);
-}
-
-int clk_oscillator_wait_ready_on(struct stm32_clk_priv *priv, int id)
-{
-	return clk_oscillator_wait_ready(priv, id, true);
-}
-
-int clk_oscillator_wait_ready_off(struct stm32_clk_priv *priv, int id)
-{
-	return clk_oscillator_wait_ready(priv, id, false);
-}
-
 static int clk_gate_enable(struct stm32_clk_priv *priv, int id)
 {
 	const struct clk_stm32 *clk = _clk_get(priv, id);
 	struct clk_gate_cfg *cfg = clk->clock_cfg;
 
-	mmio_setbits_32(priv->base + cfg->offset, BIT(cfg->bit_idx));
+	mmio_setbits_32(priv->base + cfg->offset, BIT_32(cfg->bit_idx));
+
+	/* Make sure the clock register has been written */
+	(void)mmio_read_32(priv->base + cfg->offset);
 
 	return 0;
 }
@@ -171,7 +84,12 @@ static void clk_gate_disable(struct stm32_clk_priv *priv, int id)
 	const struct clk_stm32 *clk = _clk_get(priv, id);
 	struct clk_gate_cfg *cfg = clk->clock_cfg;
 
-	mmio_clrbits_32(priv->base + cfg->offset, BIT(cfg->bit_idx));
+	dmbsy(); /* Ensure previous transactions are performed. */
+
+	mmio_clrbits_32(priv->base + cfg->offset, BIT_32(cfg->bit_idx));
+
+	/* Make sure the clock register has been written */
+	(void)mmio_read_32(priv->base + cfg->offset);
 }
 
 static bool clk_gate_is_enabled(struct stm32_clk_priv *priv, int id)
@@ -179,7 +97,7 @@ static bool clk_gate_is_enabled(struct stm32_clk_priv *priv, int id)
 	const struct clk_stm32 *clk = _clk_get(priv, id);
 	struct clk_gate_cfg *cfg = clk->clock_cfg;
 
-	return ((mmio_read_32(priv->base + cfg->offset) & BIT(cfg->bit_idx)) != 0U);
+	return ((mmio_read_32(priv->base + cfg->offset) & BIT_32(cfg->bit_idx)) != 0U);
 }
 
 const struct stm32_clk_ops clk_gate_ops = {
@@ -194,9 +112,9 @@ void _clk_stm32_gate_disable(struct stm32_clk_priv *priv, uint16_t gate_id)
 	uintptr_t addr = priv->base + gate->offset;
 
 	if (gate->set_clr != 0U) {
-		mmio_write_32(addr + RCC_MP_ENCLRR_OFFSET, BIT(gate->bit_idx));
+		mmio_write_32(addr + RCC_MP_ENCLRR_OFFSET, BIT_32(gate->bit_idx));
 	} else {
-		mmio_clrbits_32(addr, BIT(gate->bit_idx));
+		mmio_clrbits_32(addr, BIT_32(gate->bit_idx));
 	}
 }
 
@@ -206,10 +124,10 @@ int _clk_stm32_gate_enable(struct stm32_clk_priv *priv, uint16_t gate_id)
 	uintptr_t addr = priv->base + gate->offset;
 
 	if (gate->set_clr != 0U) {
-		mmio_write_32(addr, BIT(gate->bit_idx));
+		mmio_write_32(addr, BIT_32(gate->bit_idx));
 
 	} else {
-		mmio_setbits_32(addr, BIT(gate->bit_idx));
+		mmio_setbits_32(addr, BIT_32(gate->bit_idx));
 	}
 
 	return 0;
@@ -217,23 +135,23 @@ int _clk_stm32_gate_enable(struct stm32_clk_priv *priv, uint16_t gate_id)
 
 const struct clk_stm32 *_clk_get(struct stm32_clk_priv *priv, int id)
 {
-	if ((unsigned int)id < priv->num) {
-		return &priv->clks[id];
+	if ((unsigned int)id >= priv->num) {
+		panic();
 	}
 
-	return NULL;
+	return &priv->clks[id];
 }
 
 static const struct stm32_clk_ops *_clk_get_ops(struct stm32_clk_priv *priv, int id)
 {
 	const struct clk_stm32 *clk = _clk_get(priv, id);
 
-	assert(clk->ops != NO_OPS);
+	assert(clk->ops != (uint8_t)NO_OPS);
 
 	return priv->ops_array[clk->ops];
 }
 
-#define clk_div_mask(_width) GENMASK(((_width) - 1U), 0U)
+#define clk_div_mask(_width) GENMASK_32(((_width) - 1U), 0U)
 
 static unsigned int _get_table_div(const struct clk_div_table *table,
 				   unsigned int val)
@@ -258,11 +176,11 @@ static unsigned int _get_div(const struct clk_div_table *table,
 	}
 
 	if ((flags & CLK_DIVIDER_POWER_OF_TWO) != 0UL) {
-		return BIT(val);
+		return BIT_32(val);
 	}
 
 	if ((flags & CLK_DIVIDER_MAX_AT_ZERO) != 0UL) {
-		return (val != 0U) ? val : BIT(width);
+		return (val != 0U) ? val : BIT_32(width);
 	}
 
 	if (table != NULL) {
@@ -271,9 +189,6 @@ static unsigned int _get_div(const struct clk_div_table *table,
 
 	return val + 1U;
 }
-
-#define TIMEOUT_US_200MS	U(200000)
-#define CLKSRC_TIMEOUT		TIMEOUT_US_200MS
 
 int clk_mux_set_parent(struct stm32_clk_priv *priv, uint16_t pid, uint8_t sel)
 {
@@ -293,7 +208,7 @@ int clk_mux_set_parent(struct stm32_clk_priv *priv, uint16_t pid, uint8_t sel)
 
 	timeout = timeout_init_us(CLKSRC_TIMEOUT);
 
-	mask = BIT(mux->bitrdy);
+	mask = BIT_32(mux->bitrdy);
 
 	while ((mmio_read_32(address) & mask) == 0U) {
 		if (timeout_elapsed(timeout)) {
@@ -644,6 +559,7 @@ static int clk_stm32_enable(unsigned long binding_id)
 
 	id = clk_get_index(priv, binding_id);
 	if (id == -EINVAL) {
+		ERROR("%s: unsupported clock id %lu\n", __func__, binding_id);
 		return id;
 	}
 
@@ -658,6 +574,8 @@ static void clk_stm32_disable(unsigned long binding_id)
 	id = clk_get_index(priv, binding_id);
 	if (id != -EINVAL) {
 		_clk_stm32_disable(priv, id);
+	} else {
+		ERROR("%s: unsupported clock id %lu\n", __func__, binding_id);
 	}
 }
 
@@ -668,6 +586,7 @@ static bool clk_stm32_is_enabled(unsigned long binding_id)
 
 	id = clk_get_index(priv, binding_id);
 	if (id == -EINVAL) {
+		ERROR("%s: unsupported clock id %lu\n", __func__, binding_id);
 		return false;
 	}
 
@@ -681,6 +600,7 @@ static unsigned long clk_stm32_get_rate(unsigned long binding_id)
 
 	id = clk_get_index(priv, binding_id);
 	if (id == -EINVAL) {
+		ERROR("%s: unsupported clock id %lu\n", __func__, binding_id);
 		return 0UL;
 	}
 
@@ -694,6 +614,7 @@ static int clk_stm32_get_parent(unsigned long binding_id)
 
 	id = clk_get_index(priv, binding_id);
 	if (id == -EINVAL) {
+		ERROR("%s: unsupported clock id %lu\n", __func__, binding_id);
 		return id;
 	}
 
@@ -787,7 +708,7 @@ int clk_stm32_set_div(struct stm32_clk_priv *priv, uint32_t div_id, uint32_t val
 	}
 
 	timeout = timeout_init_us(CLKSRC_TIMEOUT);
-	mask = BIT(divider->bitrdy);
+	mask = BIT_32(divider->bitrdy);
 
 	while ((mmio_read_32(address) & mask) == 0U) {
 		if (timeout_elapsed(timeout)) {
@@ -803,17 +724,17 @@ int _clk_stm32_gate_wait_ready(struct stm32_clk_priv *priv, uint16_t gate_id,
 {
 	const struct gate_cfg *gate = &priv->gates[gate_id];
 	uintptr_t address = priv->base + gate->offset;
-	uint32_t mask_rdy = BIT(gate->bit_idx);
+	uint32_t mask_rdy = BIT_32(gate->bit_idx);
 	uint64_t timeout;
 	uint32_t mask_test;
 
 	if (ready_on) {
-		mask_test = BIT(gate->bit_idx);
+		mask_test = BIT_32(gate->bit_idx);
 	} else {
 		mask_test = 0U;
 	}
 
-	timeout = timeout_init_us(OSCRDY_TIMEOUT);
+	timeout = timeout_init_us(TIMEOUT_US_2S);
 
 	while ((mmio_read_32(address) & mask_rdy) != mask_test) {
 		if (timeout_elapsed(timeout)) {
@@ -836,10 +757,10 @@ int clk_stm32_gate_enable(struct stm32_clk_priv *priv, int id)
 	uintptr_t addr = priv->base + gate->offset;
 
 	if (gate->set_clr != 0U) {
-		mmio_write_32(addr, BIT(gate->bit_idx));
+		mmio_write_32(addr, BIT_32(gate->bit_idx));
 
 	} else {
-		mmio_setbits_32(addr, BIT(gate->bit_idx));
+		mmio_setbits_32(addr, BIT_32(gate->bit_idx));
 	}
 
 	return 0;
@@ -853,21 +774,21 @@ void clk_stm32_gate_disable(struct stm32_clk_priv *priv, int id)
 	uintptr_t addr = priv->base + gate->offset;
 
 	if (gate->set_clr != 0U) {
-		mmio_write_32(addr + RCC_MP_ENCLRR_OFFSET, BIT(gate->bit_idx));
+		mmio_write_32(addr + RCC_MP_ENCLRR_OFFSET, BIT_32(gate->bit_idx));
 	} else {
-		mmio_clrbits_32(addr, BIT(gate->bit_idx));
+		mmio_clrbits_32(addr, BIT_32(gate->bit_idx));
 	}
 }
 
 bool _clk_stm32_gate_is_enabled(struct stm32_clk_priv *priv, int gate_id)
 {
 	const struct gate_cfg *gate;
-	uint32_t addr;
+	uintptr_t addr;
 
 	gate = &priv->gates[gate_id];
 	addr = priv->base + gate->offset;
 
-	return ((mmio_read_32(addr) & BIT(gate->bit_idx)) != 0U);
+	return ((mmio_read_32(addr) & BIT_32(gate->bit_idx)) != 0U);
 }
 
 bool clk_stm32_gate_is_enabled(struct stm32_clk_priv *priv, int id)
@@ -905,8 +826,8 @@ unsigned long fixed_factor_recalc_rate(struct stm32_clk_priv *priv,
 	return (unsigned long)(rate / cfg->div);
 };
 
-#define APB_DIV_MASK	GENMASK(2, 0)
-#define TIM_PRE_MASK	BIT(0)
+#define APB_DIV_MASK	GENMASK_32(2, 0)
+#define TIM_PRE_MASK	BIT_32(0)
 
 static unsigned long timer_recalc_rate(struct stm32_clk_priv *priv,
 				       int id, unsigned long prate)
@@ -944,118 +865,6 @@ static unsigned long clk_fixed_rate_recalc(struct stm32_clk_priv *priv, int id,
 
 const struct stm32_clk_ops clk_stm32_fixed_rate_ops = {
 	.recalc_rate	= clk_fixed_rate_recalc,
-};
-
-static unsigned long clk_stm32_osc_recalc_rate(struct stm32_clk_priv *priv,
-					       int id, unsigned long prate)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	return osc_data->frequency;
-};
-
-bool clk_stm32_osc_gate_is_enabled(struct stm32_clk_priv *priv, int id)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	return _clk_stm32_gate_is_enabled(priv, osc_data->gate_id);
-
-}
-
-int clk_stm32_osc_gate_enable(struct stm32_clk_priv *priv, int id)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	if (osc_data->frequency == 0UL) {
-		return 0;
-	}
-
-	_clk_stm32_gate_enable(priv, osc_data->gate_id);
-
-	if (_clk_stm32_gate_wait_ready(priv, osc_data->gate_rdy_id, true) != 0U) {
-		ERROR("%s: %s (%d)\n", __func__, osc_data->name, __LINE__);
-		panic();
-	}
-
-	return 0;
-}
-
-void clk_stm32_osc_gate_disable(struct stm32_clk_priv *priv, int id)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-
-	if (osc_data->frequency == 0UL) {
-		return;
-	}
-
-	_clk_stm32_gate_disable(priv, osc_data->gate_id);
-
-	if (_clk_stm32_gate_wait_ready(priv, osc_data->gate_rdy_id, false) != 0U) {
-		ERROR("%s: %s (%d)\n", __func__, osc_data->name, __LINE__);
-		panic();
-	}
-}
-
-static unsigned long clk_stm32_get_dt_oscillator_frequency(const char *name)
-{
-	void *fdt = NULL;
-	int node = 0;
-	int subnode = 0;
-
-	if (fdt_get_address(&fdt) == 0) {
-		panic();
-	}
-
-	node = fdt_path_offset(fdt, "/clocks");
-	if (node < 0) {
-		return 0UL;
-	}
-
-	fdt_for_each_subnode(subnode, fdt, node) {
-		const char *cchar = NULL;
-		const fdt32_t *cuint = NULL;
-		int ret = 0;
-
-		cchar = fdt_get_name(fdt, subnode, &ret);
-		if (cchar == NULL) {
-			continue;
-		}
-
-		if (strncmp(cchar, name, (size_t)ret) ||
-		    fdt_get_status(subnode) == DT_DISABLED) {
-			continue;
-		}
-
-		cuint = fdt_getprop(fdt, subnode, "clock-frequency", &ret);
-		if (cuint == NULL) {
-			return 0UL;
-		}
-
-		return fdt32_to_cpu(*cuint);
-	}
-
-	return 0UL;
-}
-
-void clk_stm32_osc_init(struct stm32_clk_priv *priv, int id)
-{
-	struct clk_oscillator_data *osc_data = clk_oscillator_get_data(priv, id);
-	const char *name = osc_data->name;
-
-	osc_data->frequency = clk_stm32_get_dt_oscillator_frequency(name);
-}
-
-const struct stm32_clk_ops clk_stm32_osc_ops = {
-	.recalc_rate	= clk_stm32_osc_recalc_rate,
-	.is_enabled	= clk_stm32_osc_gate_is_enabled,
-	.enable		= clk_stm32_osc_gate_enable,
-	.disable	= clk_stm32_osc_gate_disable,
-	.init		= clk_stm32_osc_init,
-};
-
-const struct stm32_clk_ops clk_stm32_osc_nogate_ops = {
-	.recalc_rate	= clk_stm32_osc_recalc_rate,
-	.init		= clk_stm32_osc_init,
 };
 
 int stm32_clk_parse_fdt_by_name(void *fdt, int node, const char *name, uint32_t *tab, uint32_t *nb)

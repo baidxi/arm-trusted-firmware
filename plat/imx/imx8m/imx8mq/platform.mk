@@ -30,6 +30,7 @@ BL31_SOURCES		+=	plat/imx/common/imx8_helpers.S			\
 				plat/imx/imx8m/imx8mq/imx8mq_psci.c		\
 				plat/imx/imx8m/gpc_common.c			\
 				plat/imx/imx8m/imx_hab.c			\
+				plat/imx/imx8m/imx8m_smc_validation.c		\
 				plat/imx/imx8m/imx_aipstz.c			\
 				plat/imx/imx8m/imx8m_caam.c			\
 				plat/imx/imx8m/imx8m_ccm.c			\
@@ -57,7 +58,7 @@ ERRATA_A53_843419	:=	1
 ERRATA_A53_855873	:=	1
 
 IMX_DRAM_RETENTION	?=	0
-$(eval $(call assert_boolean,IMX_DRAM_RETENTION))
+$(call assert_boolean,IMX_DRAM_RETENTION)
 $(eval $(call add_define,IMX_DRAM_RETENTION))
 
 ifeq (${IMX_DRAM_RETENTION},1)

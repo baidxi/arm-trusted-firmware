@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2022-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -27,6 +27,8 @@
  ******************************************************************************/
 #define CORTEX_A510_CPUPWRCTLR_EL1				S3_0_C15_C2_7
 #define CORTEX_A510_CPUPWRCTLR_EL1_CORE_PWRDN_BIT		U(1)
+#define CORTEX_A510_CPUPWRCTLR_EL1_WFI_RET_CTRL_BITS		0x70
+#define CORTEX_A510_CPUPWRCTLR_EL1_WFE_RET_CTRL_BITS		0x380
 
 /*******************************************************************************
  * Complex auxiliary control register specific definitions
@@ -38,6 +40,10 @@
 #define CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_DISABLE	U(3)
 #define CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_SHIFT		U(10)
 #define CORTEX_A510_CMPXACTLR_EL1_SNPPREFERUNIQUE_WIDTH		U(2)
+#define CORTEX_A510_CMPXECTLR_EL1				S3_0_C15_C1_7
+#define CORTEX_A510_CMPXECTLR_EL1_FPDFTH_BIT		U(3)
+#define CORTEX_A510_CMPXECTLR_EL1_FPDFTH_SHIFT		U(8)
+#define CORTEX_A510_CMPXECTLR_EL1_FPDFTH_WIDTH		U(2)
 
 /*******************************************************************************
  * Auxiliary control register specific definitions
@@ -51,6 +57,16 @@
 #define CORTEX_A510_CPUACTLR_EL1_DATA_CORRUPT_DISABLE		U(1)
 #define CORTEX_A510_CPUACTLR_EL1_DATA_CORRUPT_SHIFT		U(18)
 #define CORTEX_A510_CPUACTLR_EL1_DATA_CORRUPT_WIDTH		U(1)
+
+/*******************************************************************************
+ * Auxiliary control register 2 specific definitions
+ ******************************************************************************/
+#define CORTEX_A510_CPUACTLR2_EL1				S3_0_C15_C1_1
+
+/*******************************************************************************
+ * Auxiliary control register 3 specific definitions
+ ******************************************************************************/
+#define CORTEX_A510_CPUACTLR3_EL1				S3_0_C15_C1_2
 
 #ifndef __ASSEMBLER__
 

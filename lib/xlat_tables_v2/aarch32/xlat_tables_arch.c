@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -43,11 +43,13 @@ size_t xlat_arch_get_max_supported_granule_size(void)
  * Determine the physical address space encoded in the 'attr' parameter.
  *
  * The physical address will fall into one of two spaces; secure or
- * nonsecure.
+ * nonsecure. The context 'ctx' is ignored for aarch32.
  */
-uint32_t xlat_arch_get_pas(uint32_t attr)
+uint32_t xlat_arch_get_pas(const xlat_ctx_t *ctx, uint32_t attr)
 {
 	uint32_t pas = MT_PAS(attr);
+
+	(void)ctx;
 
 	if (pas == MT_NS) {
 		return LOWER_ATTRS(NS);
@@ -248,7 +250,7 @@ void setup_mmu_cfg(uint64_t *params, unsigned int flags,
 	/* Set TTBR0 bits as well */
 	ttbr0 = (uint64_t)(uintptr_t) base_table;
 
-	if (is_feat_ttcnp_present()) {
+	if (is_feat_ttcnp_supported()) {
 		/* Enable CnP bit so as to share page tables with all PEs. */
 		ttbr0 |= TTBR_CNP_BIT;
 	}

@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2021-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2026, BayLibre SAS
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -112,12 +113,19 @@
 #define ARM_SHARED_RAM_SIZE	(SZ_8K)  /* 8 KB */
 #define ARM_SHARED_RAM_BASE	ARM_TRUSTED_SRAM_BASE
 
+#ifdef CORSTONE1000_CORTEX_A320
+#define TOTAL_SECURE_SRAM_SIZE		(SZ_4M)
+#define TOTAL_NONSECURE_SRAM_SIZE	(SZ_4M)
+#define PLAT_ARM_TRUSTED_SRAM_SIZE	(TOTAL_SECURE_SRAM_SIZE - \
+					 ARM_SHARED_RAM_SIZE)
+#else
 /* The remaining Trusted SRAM is used to load the BL images */
 #define TOTAL_SRAM_SIZE		(SZ_4M)  /* 4 MB */
 
 
 #define PLAT_ARM_TRUSTED_SRAM_SIZE	(TOTAL_SRAM_SIZE - \
 					 ARM_SHARED_RAM_SIZE)
+#endif
 
 #define PLAT_ARM_MAX_BL2_SIZE	(180 * SZ_1K)  /* 180 KB */
 
@@ -168,7 +176,6 @@
 #define PLAT_ARM_FIP_MAX_SIZE		UL(0x1ff000)  /* 1.996 MB */
 #define PLAT_ARM_FLASH_IMAGE_BASE	UL(0x08000000)
 #define PLAT_ARM_FLASH_IMAGE_MAX_SIZE	PLAT_ARM_FIP_MAX_SIZE
-#define PLAT_ARM_FIP_OFFSET_IN_GPT	(0x86000)
 
 /* FIP Information */
 #define FIP_SIGNATURE_AREA_SIZE         (0x1000)      /* 4 KB */
@@ -209,8 +216,13 @@
 #define MAX_IO_BLOCK_DEVICES	1
 
 /* GIC related constants */
+#ifdef CORSTONE1000_CORTEX_A320
+#define PLAT_ARM_GICD_BASE	0x1C000000
+#define PLAT_ARM_GICR_BASE	0x1C040000
+#else
 #define PLAT_ARM_GICD_BASE	0x1C010000
 #define PLAT_ARM_GICC_BASE	0x1C02F000
+#endif
 
 /* MHUv2 Secure Channel receiver and sender */
 #define PLAT_SDK700_MHU0_SEND	0x1B800000
@@ -255,16 +267,15 @@
 
 #define PLAT_ARM_TRUSTED_MAILBOX_BASE	ARM_TRUSTED_SRAM_BASE
 
-#if defined(CORSTONE1000_FVP_MULTICORE)
-/* The secondary core entrypoint address points to bl31_warm_entrypoint
- * and the address size is 8 bytes */
-#define CORSTONE1000_SECONDARY_CORE_ENTRYPOINT_ADDRESS_SIZE    UL(0x8)
-
-#define CORSTONE1000_SECONDARY_CORE_HOLD_BASE	(PLAT_ARM_TRUSTED_MAILBOX_BASE + \
-						CORSTONE1000_SECONDARY_CORE_ENTRYPOINT_ADDRESS_SIZE)
-#define CORSTONE1000_SECONDARY_CORE_STATE_WAIT	ULL(0)
-#define CORSTONE1000_SECONDARY_CORE_STATE_GO	ULL(1)
-#define CORSTONE1000_SECONDARY_CORE_HOLD_SHIFT	ULL(3)
+#if defined(CORSTONE1000_MULTICORE)
+/*
+ * Secondary core hold entries live in the unused FW_CONFIG area of
+ * shared SRAM (corstone1000 does not use a device tree at TF-A level).
+ * The base is offset by one slot so it doesn't overlap the trusted
+ * mailbox at offset 0.
+ */
+#define CORSTONE1000_HOLD_BASE	(PLAT_ARM_TRUSTED_MAILBOX_BASE + \
+				 HOLD_SLOT_SIZE)
 #endif
 
 #define PLAT_ARM_NSTIMER_FRAME_ID	U(1)
@@ -320,13 +331,15 @@
 #endif
 
 /*
- * Map the region for the optional device tree configuration with read and
- * write permissions
+ * Map the enclosing shared RAM page with read and write permissions to meet
+ * translation table alignment requirements. This does not change the load
+ * addresses: sizeof(meminfo_t) remains reserved at the start of the page for
+ * BL2 meminfo, and configuration data is loaded at ARM_FW_CONFIG_BASE.
  */
 #define ARM_MAP_BL_CONFIG_REGION	MAP_REGION_FLAT( \
-					ARM_FW_CONFIG_BASE, \
+					ARM_SHARED_RAM_BASE, \
 					(ARM_FW_CONFIG_LIMIT \
-					 - ARM_FW_CONFIG_BASE), \
+					 - ARM_SHARED_RAM_BASE), \
 					MT_MEMORY | MT_RW | MT_SECURE)
 
 #define CORSTONE1000_DEVICE_BASE	(0x1A000000)
@@ -335,6 +348,20 @@
 					CORSTONE1000_DEVICE_BASE, \
 					CORSTONE1000_DEVICE_SIZE, \
 					MT_DEVICE | MT_RW | MT_SECURE)
+#ifdef CORSTONE1000_CORTEX_A320
+#define ARM_ETHOS_U85_BASE		UL(0x1A050000)
+#define ARM_ETHOS_U85_SIZE		UL(0x4000)
+#define ARM_MAP_ETHOS_U85		MAP_REGION_FLAT( \
+					ARM_ETHOS_U85_BASE, \
+					ARM_ETHOS_U85_SIZE, \
+					MT_DEVICE | MT_RW | MT_NS)
+
+#define ARM_NONSECURE_SRAM_BASE		(ARM_TRUSTED_SRAM_BASE + TOTAL_SECURE_SRAM_SIZE)
+#define ARM_MAP_NONSECURE_SRAM		MAP_REGION_FLAT( \
+					ARM_NONSECURE_SRAM_BASE, \
+					TOTAL_NONSECURE_SRAM_SIZE, \
+					MT_MEMORY | MT_RW | MT_NS)
+#endif
 
 #define ARM_IRQ_SEC_PHY_TIMER	29
 

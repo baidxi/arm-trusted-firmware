@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -24,72 +24,35 @@ FVP_GICR_REGION_PROTECTION	:= 0
 
 # Size (in kilobytes) of the Trusted SRAM region to utilize when building for
 # the FVP platform.
-ifeq (${ENABLE_RME},1)
 FVP_TRUSTED_SRAM_SIZE		:= 384
-else
-FVP_TRUSTED_SRAM_SIZE		:= 256
-endif
 
 # Macro to enable helpers for running SPM tests. Disabled by default.
 PLAT_TEST_SPM	:= 0
 
-# By default dont build CPUs with no FVP model.
-BUILD_CPUS_WITH_NO_FVP_MODEL	?= 0
 
-ENABLE_FEAT_AMU			:= 2
-ENABLE_FEAT_AMUv1p1		:= 2
-ENABLE_FEAT_HCX			:= 2
-ENABLE_FEAT_RNG			:= 2
-ENABLE_FEAT_TWED		:= 2
-ENABLE_FEAT_GCS			:= 2
+# Enable passing the DT to BL33 in x0 by default.
+USE_KERNEL_DT_CONVENTION	:= 1
 
-ifeq (${ARCH}, aarch64)
-
-ifeq (${SPM_MM}, 0)
-ifeq (${CTX_INCLUDE_FPREGS}, 0)
-      ENABLE_SME_FOR_NS		:= 2
-      ENABLE_SME2_FOR_NS	:= 2
-else
-      ENABLE_SVE_FOR_NS		:= 0
-      ENABLE_SME_FOR_NS		:= 0
-      ENABLE_SME2_FOR_NS	:= 0
+# Enable CRC instructions via extension for ARMv8-A CPUs.
+# For ARMv8.1-A, and onwards CRC instructions are default enabled.
+ifeq (${ARM_ARCH_MAJOR},8)
+ifeq (${ARM_ARCH_MINOR},0)
+      ARM_ARCH_FEATURE		:= crc
 endif
 endif
 
-      ENABLE_BRBE_FOR_NS	:= 2
-      ENABLE_TRBE_FOR_NS	:= 2
-      ENABLE_FEAT_D128		:= 2
-      ENABLE_FEAT_FPMR		:= 2
-      ENABLE_FEAT_MOPS		:= 2
-      ENABLE_FEAT_FGWTE3	:= 2
-endif
+# Set all supported features with runtime detection
+include make_helpers/all_features.mk
 
-ENABLE_SYS_REG_TRACE_FOR_NS	:= 2
-ENABLE_FEAT_CSV2_2		:= 2
-ENABLE_FEAT_CSV2_3		:= 2
-ENABLE_FEAT_DEBUGV8P9		:= 2
-ENABLE_FEAT_DIT			:= 2
-ENABLE_FEAT_PAN			:= 2
-ENABLE_FEAT_VHE			:= 2
-CTX_INCLUDE_NEVE_REGS		:= 2
-ENABLE_FEAT_SEL2		:= 2
-ENABLE_TRF_FOR_NS		:= 2
-ENABLE_FEAT_ECV			:= 2
-ENABLE_FEAT_FGT			:= 2
-ENABLE_FEAT_FGT2		:= 2
-ENABLE_FEAT_THE			:= 2
-ENABLE_FEAT_TCR2		:= 2
-ENABLE_FEAT_S2PIE		:= 2
-ENABLE_FEAT_S1PIE		:= 2
-ENABLE_FEAT_S2POE		:= 2
-ENABLE_FEAT_S1POE		:= 2
-ENABLE_FEAT_SCTLR2		:= 2
-ENABLE_FEAT_MTE2		:= 2
-ENABLE_FEAT_LS64_ACCDATA	:= 2
-
-ifeq (${ENABLE_RME},1)
-    ENABLE_FEAT_MEC		:= 2
+ifeq (${ENABLE_RMM},1)
     RMMD_ENABLE_IDE_KEY_PROG	:= 1
+    FIRME_SUPPORT_IDE_KM	:= 1
+endif
+
+# ENABLE_RMM enables FIRME_SUPPORT after the platform Makefile is included.
+# Check both options here so that attestation is enabled in either case.
+ifneq ($(filter 1,${ENABLE_RMM} ${FIRME_SUPPORT}),)
+    FIRME_SUPPORT_ATTESTATION	:= 1
 endif
 
 # The FVP platform depends on this macro to build with correct GIC driver.
@@ -110,6 +73,10 @@ $(eval $(call add_define,FVP_GICR_REGION_PROTECTION))
 # Pass FVP_TRUSTED_SRAM_SIZE to the build system.
 $(eval $(call add_define,FVP_TRUSTED_SRAM_SIZE))
 
+ifeq (${DRTM_SUPPORT},1)
+MBOOT_EL_HASH_ALG	:=	sha256
+endif
+
 # Sanity check the cluster count and if FVP_CLUSTER_COUNT <= 2,
 # choose the CCI driver , else the CCN driver
 ifeq ($(FVP_CLUSTER_COUNT), 0)
@@ -122,6 +89,14 @@ endif
 
 $(eval $(call add_define,FVP_INTERCONNECT_DRIVER))
 
+ifeq ($(filter 1,${RESET_TO_BL2} ${RESET_TO_BL31}),)
+include_fconf_srcs = 1
+endif
+
+ifneq ($(filter 1,${ARM_FW_CONFIG_LOAD_ENABLE} ${TRANSFER_LIST} ${ENABLE_RMM}),)
+include_fconf_srcs = 1
+endif
+
 # Choose the GIC sources depending upon the how the FVP will be invoked
 ifeq (${FVP_USE_GIC_DRIVER}, FVP_GICV3)
 USE_GIC_DRIVER			:=	3
@@ -131,7 +106,8 @@ GICV3_SUPPORT_GIC600		:=	1
 GICV3_OVERRIDE_DISTIF_PWR_OPS	:=	1
 
 FVP_SECURITY_SOURCES += plat/arm/board/fvp/fvp_gicv3.c
-ifeq ($(filter 1,${RESET_TO_BL2} ${RESET_TO_BL31}),)
+
+ifdef include_fconf_srcs
 BL31_SOURCES		+=	plat/arm/board/fvp/fconf/fconf_gicv3_config_getter.c
 endif
 
@@ -144,12 +120,12 @@ else ifeq (${FVP_USE_GIC_DRIVER}, FVP_GICV5)
 USE_GIC_DRIVER		:=	5
 ENABLE_FEAT_GCIE	:=	1
 BL31_SOURCES		+=	plat/arm/board/fvp/fvp_gicv5.c
-FVP_DT_PREFIX		:=	"FVP does not provide a GICv5 dts yet"
+FVP_DT_PREFIX		:=	fvp-base-gicv5-psci
 ifneq ($(SPD),none)
-        $(error Error: GICv5 is not compatible with SPDs)
+        $(error Error: SPD support for GICv5 is not implemented)
 endif
-ifeq ($(ENABLE_RME),1)
-       $(error Error: GICv5 is not compatible with RME)
+ifeq ($(ENABLE_RMM),1)
+       $(error Error: RME support for GICv5 is not implemented)
 endif
 else ifeq (${FVP_USE_GIC_DRIVER}, FVP_GICV2)
 USE_GIC_DRIVER		:=	2
@@ -200,56 +176,57 @@ else
 # Cores used with DSU only
 	ifeq (${CTX_INCLUDE_AARCH32_REGS}, 0)
 	# AArch64-only cores
-	# TODO: add all cores to the appropriate lists
 		FVP_CPU_LIBS	+=	lib/cpus/aarch64/cortex_a65.S		\
-					lib/cpus/aarch64/cortex_a65ae.S		\
+					lib/cpus/aarch64/cortex_a65ae.S	\
 					lib/cpus/aarch64/cortex_a76.S		\
-					lib/cpus/aarch64/cortex_a76ae.S		\
+					lib/cpus/aarch64/cortex_a76ae.S	\
 					lib/cpus/aarch64/cortex_a77.S		\
 					lib/cpus/aarch64/cortex_a78.S		\
-					lib/cpus/aarch64/cortex_a78_ae.S	\
+					lib/cpus/aarch64/cortex_a78ae.S	\
 					lib/cpus/aarch64/cortex_a78c.S		\
 					lib/cpus/aarch64/cortex_a710.S		\
 					lib/cpus/aarch64/cortex_a715.S		\
 					lib/cpus/aarch64/cortex_a720.S		\
-					lib/cpus/aarch64/cortex_a720_ae.S	\
+					lib/cpus/aarch64/cortex_a720ae.S	\
 					lib/cpus/aarch64/neoverse_n1.S		\
 					lib/cpus/aarch64/neoverse_n2.S		\
 					lib/cpus/aarch64/neoverse_v1.S		\
 					lib/cpus/aarch64/neoverse_e1.S		\
 					lib/cpus/aarch64/cortex_x2.S		\
-					lib/cpus/aarch64/cortex_x4.S
-	endif
+					lib/cpus/aarch64/cortex_x4.S		\
+					lib/cpus/aarch64/cortex_a320.S		\
+					lib/cpus/aarch64/cortex_a510.S		\
+					lib/cpus/aarch64/cortex_a520.S		\
+					lib/cpus/aarch64/cortex_a520ae.S	\
+					lib/cpus/aarch64/cortex_a725.S		\
+					lib/cpus/aarch64/cortex_x1.S		\
+					lib/cpus/aarch64/cortex_x1c.S		\
+					lib/cpus/aarch64/cortex_x3.S		\
+					lib/cpus/aarch64/cortex_x925.S		\
+					lib/cpus/aarch64/neoverse_n3.S		\
+					lib/cpus/aarch64/neoverse_v2.S		\
+					lib/cpus/aarch64/neoverse_v3.S		\
+					lib/cpus/aarch64/neoverse_v3ae.S	\
+					lib/cpus/aarch64/c1_pro.S		\
+					lib/cpus/aarch64/c1_nano.S		\
+					lib/cpus/aarch64/c1_ultra.S		\
+					lib/cpus/aarch64/c1_premium.S		\
+					lib/cpus/aarch64/c2_ultra.S		\
+					lib/cpus/aarch64/caddo.S		\
+					lib/cpus/aarch64/rosillo.S		\
+					lib/cpus/aarch64/veymont.S		\
+					lib/cpus/aarch64/dionysus.S		\
+					lib/cpus/aarch64/venom.S		\
+					lib/cpus/aarch64/venomae.S		\
+					lib/cpus/aarch64/lsc25_p_core.S		\
+					lib/cpus/aarch64/lsc25_e_core.S
+		endif
 	# AArch64/AArch32 cores
 	FVP_CPU_LIBS	+=	lib/cpus/aarch64/cortex_a55.S		\
 				lib/cpus/aarch64/cortex_a75.S
 endif
 
 #Include all CPUs to build to support all-errata build.
-ifeq (${ENABLE_ERRATA_ALL},1)
-	BUILD_CPUS_WITH_NO_FVP_MODEL = 1
-	FVP_CPU_LIBS    +=    	lib/cpus/aarch64/cortex_a320.S          \
-				lib/cpus/aarch64/cortex_a510.S		\
-				lib/cpus/aarch64/cortex_a520.S		\
-				lib/cpus/aarch64/cortex_a725.S          \
-				lib/cpus/aarch64/cortex_x1.S            \
-				lib/cpus/aarch64/cortex_x3.S            \
-				lib/cpus/aarch64/cortex_x925.S          \
-				lib/cpus/aarch64/neoverse_n3.S          \
-				lib/cpus/aarch64/neoverse_v2.S          \
-				lib/cpus/aarch64/neoverse_v3.S
-endif
-
-#Build AArch64-only CPUs with no FVP model yet.
-ifeq (${BUILD_CPUS_WITH_NO_FVP_MODEL},1)
-	# travis/gelas need these
-	ERRATA_SME_POWER_DOWN := 1
-	FVP_CPU_LIBS    +=	lib/cpus/aarch64/cortex_gelas.S		\
-				lib/cpus/aarch64/nevis.S		\
-				lib/cpus/aarch64/travis.S		\
-				lib/cpus/aarch64/cortex_alto.S
-endif
-
 else
 FVP_CPU_LIBS		+=	lib/cpus/aarch32/cortex_a32.S			\
 				lib/cpus/aarch32/cortex_a57.S			\
@@ -294,15 +271,41 @@ ifeq (${COT_DESC_IN_DTB},1)
 BL2_SOURCES		+=	plat/arm/common/fconf/fconf_nv_cntr_getter.c
 endif
 
-ifeq (${ENABLE_RME},1)
+ifneq ($(filter 1,$(ENABLE_RMM) $(FIRME_SUPPORT)),)
+BL31_SOURCES		+=	plat/arm/board/fvp/fvp_plat_attest_token.c
+endif
+
+ifeq (${ENABLE_RMM},1)
 BL2_SOURCES		+=	plat/arm/board/fvp/aarch64/fvp_helpers.S	\
 				plat/arm/board/fvp/fvp_cpu_pwr.c
 
-BL31_SOURCES		+=	plat/arm/board/fvp/fvp_plat_attest_token.c	\
-				plat/arm/board/fvp/fvp_realm_attest_key.c	\
+BL31_SOURCES		+=	plat/arm/board/fvp/fvp_realm_attest_key.c	\
 				plat/arm/board/fvp/fvp_el3_token_sign.c		\
-				plat/arm/board/fvp/fvp_ide_keymgmt.c
+				plat/arm/common/plat_rmm_mem_carveout.c
+
+ifeq (${RMMD_ENABLE_IDE_KEY_PROG},1)
+BL31_SOURCES		+=	plat/arm/board/fvp/fvp_ide_keymgmt.c
+endif # (RMMD_ENABLE_IDE_KEY_PROG)
+
+endif # (ENABLE_RMM)
+
+ifeq (${FIRME_SUPPORT_IDE_KM},1)
+PLAT_PCIE_ROOT_COMPLEX_MAX := 2
+$(eval $(call add_define,PLAT_PCIE_ROOT_COMPLEX_MAX))
+
+PLAT_IDE_KM_PENDING_OPS_MAX := 0
+$(eval $(call add_define,PLAT_IDE_KM_PENDING_OPS_MAX))
+
+BL31_SOURCES		+=	plat/arm/board/fvp/fvp_firme_ide_km.c
+
+FVP_SIMULATE_IDE_KM_UNIT := 0
+
+ifeq (${FVP_SIMULATE_IDE_KM_UNIT},1)
+BL31_SOURCES		+=	plat/arm/board/fvp/fvp_simulate_ide_km_unit.c
+$(eval $(call add_define,FVP_SIMULATE_IDE_KM_UNIT))
 endif
+
+endif # (FIRME_SUPPORT_IDE_KM)
 
 ifneq (${ENABLE_FEAT_RNG_TRAP},0)
 BL31_SOURCES		+=	plat/arm/board/fvp/fvp_sync_traps.c
@@ -311,7 +314,6 @@ endif
 ifeq (${RESET_TO_BL2},1)
 BL2_SOURCES		+=	plat/arm/board/fvp/${ARCH}/fvp_helpers.S	\
 				plat/arm/board/fvp/fvp_cpu_pwr.c		\
-				plat/arm/board/fvp/fvp_bl2_el3_setup.c		\
 				${FVP_CPU_LIBS}					\
 				${FVP_INTERCONNECT_SOURCES}
 endif
@@ -345,7 +347,7 @@ BL31_SOURCES		+=	drivers/arm/fvp/fvp_pwrc.c			\
 
 # Support for fconf in BL31
 # Added separately from the above list for better readability
-ifeq ($(filter 1,${RESET_TO_BL2} ${RESET_TO_BL31}),)
+ifdef include_fconf_srcs
 BL31_SOURCES		+=	lib/fconf/fconf.c				\
 				lib/fconf/fconf_dyn_cfg_getter.c		\
 				plat/arm/board/fvp/fconf/fconf_hw_config_getter.c
@@ -371,9 +373,7 @@ FDT_SOURCES		+=	${FVP_HW_CONFIG_DTS}
 $(eval FVP_HW_CONFIG	:=	${BUILD_PLAT}/$(patsubst %.dts,%.dtb,$(FVP_HW_CONFIG_DTS)))
 HW_CONFIG		:=	${FVP_HW_CONFIG}
 
-# Allow hw_config's secondary-load-address in the DT to be changed
-FVP_HW_CONFIG_ADDR	?=	0x82000000
-DTC_CPPFLAGS		+=	-DFVP_HW_CONFIG_ADDR=$(FVP_HW_CONFIG_ADDR)
+HW_CONFIG_BASE		?=	0x82000000
 
 # Set default initrd base 128MiB offset of the default kernel address in FVP
 INITRD_BASE		?=	0x90000000
@@ -408,6 +408,12 @@ FVP_TOS_FW_CONFIG	:=	${BUILD_PLAT}/fdts/${PLAT}_tsp_fw_config.dtb
 $(eval $(call TOOL_ADD_PAYLOAD,${FVP_TOS_FW_CONFIG},--tos-fw-config,${FVP_TOS_FW_CONFIG}))
 endif
 
+# Add the SOC_FW_CONFIG to FIP and specify the same to certtool
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_SOC_FW_CONFIG},--soc-fw-config,${FVP_SOC_FW_CONFIG}))
+# Add the NT_FW_CONFIG to FIP and specify the same to certtool
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_NT_FW_CONFIG},--nt-fw-config,${FVP_NT_FW_CONFIG}))
+endif
+
 ifeq (${SPD},spmd)
 
 ifeq ($(ARM_SPMC_MANIFEST_DTS),)
@@ -421,16 +427,6 @@ FVP_TOS_FW_CONFIG	:=	${BUILD_PLAT}/fdts/$(notdir $(basename ${ARM_SPMC_MANIFEST_
 $(eval $(call TOOL_ADD_PAYLOAD,${FVP_TOS_FW_CONFIG},--tos-fw-config,${FVP_TOS_FW_CONFIG}))
 endif
 
-# Add the FW_CONFIG to FIP and specify the same to certtool
-$(eval $(call TOOL_ADD_PAYLOAD,${FVP_FW_CONFIG},--fw-config,${FVP_FW_CONFIG}))
-# Add the SOC_FW_CONFIG to FIP and specify the same to certtool
-$(eval $(call TOOL_ADD_PAYLOAD,${FVP_SOC_FW_CONFIG},--soc-fw-config,${FVP_SOC_FW_CONFIG}))
-# Add the NT_FW_CONFIG to FIP and specify the same to certtool
-$(eval $(call TOOL_ADD_PAYLOAD,${FVP_NT_FW_CONFIG},--nt-fw-config,${FVP_NT_FW_CONFIG}))
-# Add the TB_FW_CONFIG to FIP and specify the same to certtool
-$(eval $(call TOOL_ADD_PAYLOAD,${FVP_TB_FW_CONFIG},--tb-fw-config,${FVP_TB_FW_CONFIG}))
-endif
-
 # Add the HW_CONFIG to FIP and specify the same to certtool
 $(eval $(call TOOL_ADD_PAYLOAD,${FVP_HW_CONFIG},--hw-config,${FVP_HW_CONFIG}))
 
@@ -442,6 +438,21 @@ FW_HANDOFF_SIZE			:=	20000
 TRANSFER_LIST_DTB_OFFSET	:=	0x20
 $(eval $(call add_define,TRANSFER_LIST_DTB_OFFSET))
 endif
+
+#
+# To load SP_PKGs with TRANSFER_LIST, FVP_TB_FW_CONFIG is required.
+#
+ifeq (${BL2_ENABLE_SP_LOAD}, 1)
+    FDT_SOURCES		+=	$(addprefix plat/arm/board/fvp/fdts/,	\
+    					${PLAT}_tb_fw_config.dts	\
+    				)
+
+    FVP_TB_FW_CONFIG	:=	${BUILD_PLAT}/fdts/${PLAT}_tb_fw_config.dtb
+
+    # Add the TB_FW_CONFIG to FIP and specify the same to certtool
+    $(eval $(call TOOL_ADD_PAYLOAD,${FVP_TB_FW_CONFIG},--tb-fw-config,${FVP_TB_FW_CONFIG}))
+endif
+
 endif
 
 ifeq (${HOB_LIST}, 1)
@@ -452,25 +463,20 @@ endif
 DYNAMIC_WORKAROUND_CVE_2018_3639	:=	1
 
 ifneq (${ENABLE_FEAT_AMU},0)
-BL31_SOURCES		+=	lib/cpus/aarch64/cpuamu.c		\
-				lib/cpus/aarch64/cpuamu_helpers.S
+BL31_SOURCES		+=	lib/cpus/helpers/aarch64/cpuamu.c		\
+				lib/cpus/helpers/aarch64/cpuamu_helpers.S
 
 ifeq (${HW_ASSISTED_COHERENCY}, 1)
-BL31_SOURCES		+=	lib/cpus/aarch64/cortex_a75_pubsub.c	\
-				lib/cpus/aarch64/neoverse_n1_pubsub.c
+BL31_SOURCES		+=	lib/cpus/helpers/aarch64/cortex_a75_pubsub.c \
+				lib/cpus/helpers/aarch64/neoverse_n1_pubsub.c
 endif
 endif
 
 ifeq (${HANDLE_EA_EL3_FIRST_NS},1)
-    ifeq (${ENABLE_FEAT_RAS},1)
-    	ifeq (${PLATFORM_TEST_FFH_LSP_RAS_SP},1)
-            BL31_SOURCES		+=	plat/arm/board/fvp/aarch64/fvp_lsp_ras_sp.c
-	else
-            BL31_SOURCES		+=	plat/arm/board/fvp/aarch64/fvp_ras.c
-	endif
-    else
-        BL31_SOURCES		+= 	plat/arm/board/fvp/aarch64/fvp_ea.c
+    ifeq (${PLATFORM_TEST_FFH_LSP_RAS_SP},1)
+        BL31_SOURCES		+=	plat/arm/board/fvp/aarch64/fvp_lsp_ras_sp.c
     endif
+    BL31_SOURCES		+=	plat/arm/board/fvp/aarch64/fvp_ras.c
 endif
 
 ifneq (${ENABLE_STACK_PROTECTOR},0)
@@ -478,7 +484,7 @@ PLAT_BL_COMMON_SOURCES	+=	plat/arm/board/fvp/fvp_stack_protector.c
 endif
 
 # Enable the dynamic translation tables library.
-ifeq ($(filter 1,${RESET_TO_BL2} ${ARM_XLAT_TABLES_LIB_V1}),)
+ifneq (${ARM_XLAT_TABLES_LIB_V1},1)
     ifeq (${ARCH},aarch32)
         BL32_CPPFLAGS	+=	-DPLAT_XLAT_TABLES_DYNAMIC
     else # AArch64
@@ -502,7 +508,7 @@ ifeq (${USE_DEBUGFS},1)
 endif
 
 # Add support for platform supplied linker script for BL31 build
-$(eval $(call add_define,PLAT_EXTRA_LD_SCRIPT))
+PLAT_EXTRA_LD_SCRIPT	:=	1
 
 ifneq (${RESET_TO_BL2}, 0)
     override BL1_SOURCES =
@@ -514,11 +520,13 @@ include plat/arm/common/arm_common.mk
 ifeq (${MEASURED_BOOT},1)
 BL1_SOURCES		+=	plat/arm/board/fvp/fvp_common_measured_boot.c	\
 				plat/arm/board/fvp/fvp_bl1_measured_boot.c	\
-				lib/psa/measured_boot.c
+				lib/psa/measured_boot.c	\
+				common/measured_boot_helpers.c
 
 BL2_SOURCES		+=	plat/arm/board/fvp/fvp_common_measured_boot.c	\
 				plat/arm/board/fvp/fvp_bl2_measured_boot.c	\
-				lib/psa/measured_boot.c
+				lib/psa/measured_boot.c	\
+				common/measured_boot_helpers.c
 endif
 
 ifeq (${DRTM_SUPPORT}, 1)
@@ -551,18 +559,14 @@ BL31_SOURCES	+=	plat/arm/board/fvp/fvp_spmd.c
 endif
 
 # Test specific macros, keep them at bottom of this file
-$(eval $(call add_define,PLATFORM_TEST_EA_FFH))
-ifeq (${PLATFORM_TEST_EA_FFH}, 1)
-    ifeq (${FFH_SUPPORT}, 0)
-         $(error "PLATFORM_TEST_EA_FFH expects FFH_SUPPORT to be 1")
-    endif
-
-endif
-
+PLATFORM_TEST_RAS_FFH	?=	0
 $(eval $(call add_define,PLATFORM_TEST_RAS_FFH))
 ifeq (${PLATFORM_TEST_RAS_FFH}, 1)
     ifeq (${ENABLE_FEAT_RAS}, 0)
          $(error "PLATFORM_TEST_RAS_FFH expects ENABLE_FEAT_RAS to be 1")
+    endif
+    ifeq (${SDEI_SUPPORT}, 0)
+         $(error "PLATFORM_TEST_RAS_FFH expects SDEI_SUPPORT to be 1")
     endif
     ifeq (${HANDLE_EA_EL3_FIRST_NS}, 0)
          $(error "PLATFORM_TEST_RAS_FFH expects HANDLE_EA_EL3_FIRST_NS to be 1")
@@ -585,13 +589,26 @@ ifeq (${PLATFORM_TEST_FFH_LSP_RAS_SP}, 1)
     endif
 endif
 
-ifeq (${ERRATA_ABI_SUPPORT}, 1)
-include plat/arm/board/fvp/fvp_cpu_errata.mk
-endif
-
-# Build macro necessary for running SPM tests on FVP platform
-$(eval $(call add_define,PLAT_TEST_SPM))
-
 ifeq (${LFA_SUPPORT},1)
 BL31_SOURCES            +=      plat/arm/board/fvp/fvp_lfa.c
+endif
+
+# This is set to 1 by default when the firmware update
+# support is enabled. Since the BL2 image is not updatable
+ifeq ($(PSA_FWU_SUPPORT),1)
+    SEPARATE_BL2_FIP  :=	1
+endif
+
+ifeq (${TRANSFER_LIST}, 0)
+ifeq (${SEPARATE_BL2_FIP},1)
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_FW_CONFIG},--fw-config,${FVP_FW_CONFIG},BL2_))
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_TB_FW_CONFIG},--tb-fw-config,${FVP_TB_FW_CONFIG},BL2_))
+else
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_FW_CONFIG},--fw-config,${FVP_FW_CONFIG}))
+$(eval $(call TOOL_ADD_PAYLOAD,${FVP_TB_FW_CONFIG},--tb-fw-config,${FVP_TB_FW_CONFIG}))
+endif
+endif
+
+ifeq ($(ARM_FW_CONFIG_LOAD_ENABLE)-$(TRUSTED_BOARD_BOOT),1-1)
+$(eval $(call TOOL_ADD_PAYLOAD,${BUILD_PLAT}/tb_fw.crt,--tb-fw-cert))
 endif

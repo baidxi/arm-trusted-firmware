@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -15,6 +15,9 @@
 #define RMI_FNUM_MIN_VALUE	U(0x150)
 #define RMI_FNUM_MAX_VALUE	U(0x18F)
 
+#define RMI_FNUM1_MIN_VALUE	U(0x1D0)
+#define RMI_FNUM1_MAX_VALUE	U(0x2CF)
+
 /* Construct RMI fastcall std FID from offset */
 #define SMC64_RMI_FID(_offset)					  \
 	((SMC_TYPE_FAST << FUNCID_TYPE_SHIFT)			| \
@@ -25,12 +28,14 @@
 
 #define is_rmi_fid(fid) __extension__ ({		\
 	__typeof__(fid) _fid = (fid);			\
-	((GET_SMC_NUM(_fid) >= RMI_FNUM_MIN_VALUE) &&	\
-	 (GET_SMC_NUM(_fid) <= RMI_FNUM_MAX_VALUE) &&	\
-	 (GET_SMC_TYPE(_fid) == SMC_TYPE_FAST)	   &&	\
-	 (GET_SMC_CC(_fid) == SMC_64)              &&	\
-	 (GET_SMC_OEN(_fid) == OEN_STD_START)      &&	\
-	 ((_fid & 0x00FE0000) == 0U)); })
+	((((GET_SMC_NUM(_fid) >= RMI_FNUM_MIN_VALUE) &&	\
+	(GET_SMC_NUM(_fid) <= RMI_FNUM_MAX_VALUE)) ||	\
+	((GET_SMC_NUM(_fid) >= RMI_FNUM1_MIN_VALUE) &&	\
+	(GET_SMC_NUM(_fid) <= RMI_FNUM1_MAX_VALUE))) &&	\
+	(GET_SMC_TYPE(_fid) == SMC_TYPE_FAST) &&	\
+	(GET_SMC_CC(_fid) == SMC_64) &&			\
+	(GET_SMC_OEN(_fid) == OEN_STD_START) &&		\
+	((_fid & 0x00FE0000) == 0U)); })
 
 /*
  * RMI_FNUM_REQ_COMPLETE is the only function in the RMI range that originates
@@ -169,17 +174,21 @@
  * Function code to support update of MEC keys.
  * The arguments of this SMC are:
  * 	arg0 - Function ID.
- * 	arg1 - MECID
+ * 	arg1 - [63:48]: Res0, [47:32]: MECID, [31:1]: Res0, [0]: MEC refresh
+ * 	       reason
  * The return arguments are:
  * 	ret0 - Status/Error
  */
-#define RMM_MECID_KEY_UPDATE			SMC64_RMMD_EL3_FID(U(6))
+#define RMM_MEC_REFRESH				SMC64_RMMD_EL3_FID(U(6))
 
 /* ECC Curve types for attest key generation */
 #define ATTEST_KEY_CURVE_ECC_SECP384R1		U(0)
 
 /* Identifier for the hash algorithm used for attestation signing */
 #define EL3_TOKEN_SIGN_HASH_ALG_SHA384		U(1)
+
+/* Signature length for the ECDSA P384 algorithm */
+#define EL3_TOKEN_SIGN_ECDSA_P384_SIG_LEN 	U(96)
 
 /* Starting RMM-EL3 interface version 0.6 */
 /*
@@ -258,6 +267,31 @@ typedef struct rp_ide_key_info {
  */
 #define RMM_IDE_KM_PULL_RESPONSE		SMC64_RMMD_EL3_FID(U(10))
 
+/* Starting RMM-EL3 interface version 0.7 */
+/*
+ * Reserve memory for the RMM.
+ * The arguments to this SMC are:
+ *     arg0 - Function ID.
+ *     arg1 - Size of memory to be reserved (in bytes).
+ *     arg2 - Flags and alignment requirements.
+ * The return arguments are:
+ *     ret0 - Status/error.
+ *     ret1 - Physical address of the reserved memory area.
+ */
+#define RMM_RESERVE_MEMORY			SMC64_RMMD_EL3_FID(U(11))
+
+/* Starting RMM-EL3 interface version 2.1 */
+/*
+ * Receives notification from RMM which indicates whether LFA should be allowed
+ * or not and enables/disables LFA at EL3.
+ * The arguments to this SMC are:
+ *     arg0 - Function ID.
+ *     arg1 - Flag indicating whether LFA should be allowed (in bytes).
+ * The return arguments are:
+ *     ret0 - Status/error.
+ */
+#define RMM_LFA_ALLOW				SMC64_RMMD_EL3_FID(U(12))
+
 /*
  * RMM_BOOT_COMPLETE originates on RMM when the boot finishes (either cold
  * or warm boot). This is handled by the RMM-EL3 interface SMC handler.
@@ -272,6 +306,7 @@ typedef struct rp_ide_key_info {
  * Increase this whenever the semantics of the boot arguments change making it
  * backwards incompatible.
  */
+#if RMM_V1_COMPAT
 #define RMM_EL3_IFC_VERSION_MAJOR	(U(0))
 
 /*
@@ -279,10 +314,20 @@ typedef struct rp_ide_key_info {
  * Increase this when a bug is fixed, or a feature is added without
  * breaking compatibility.
  */
-#define RMM_EL3_IFC_VERSION_MINOR	(U(6))
+#define RMM_EL3_IFC_VERSION_MINOR	(U(8))
+#else
+#define RMM_EL3_IFC_VERSION_MAJOR	(U(2))
+
+/*
+ * The minor version number of the RMM Boot Interface implementation.
+ * Increase this when a bug is fixed, or a feature is added without
+ * breaking compatibility.
+ */
+#define RMM_EL3_IFC_VERSION_MINOR	(U(1))
+#endif /* RMM_V1_COMPAT */
 
 #define RMM_EL3_INTERFACE_VERSION				\
-	(((RMM_EL3_IFC_VERSION_MAJOR << 16) & 0x7FFFF) |	\
+	(((RMM_EL3_IFC_VERSION_MAJOR << U(16)) & U(0x7FFFF)) |	\
 		RMM_EL3_IFC_VERSION_MINOR)
 
 #define RMM_EL3_IFC_VERSION_GET_MAJOR(_version) (((_version) >> 16) \
@@ -293,6 +338,8 @@ typedef struct rp_ide_key_info {
 #include <stdint.h>
 
 int rmmd_setup(void);
+int rmmd_primary_activate(void);
+int rmmd_secondary_activate(void);
 uint64_t rmmd_rmi_handler(uint32_t smc_fid,
 		uint64_t x1,
 		uint64_t x2,

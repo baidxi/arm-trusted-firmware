@@ -2,7 +2,7 @@
  * Texas Instruments System Control Interface API
  *   Based on Linux and U-Boot implementation
  *
- * Copyright (C) 2018-2025 Texas Instruments Incorporated - https://www.ti.com/
+ * Copyright (C) 2018-2026 Texas Instruments Incorporated - https://www.ti.com/
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /**
  * User exported structures.
@@ -258,6 +259,10 @@ int ti_sci_proc_wait_boot_status_no_wait(uint8_t proc_id,
  *
  * Return: 0 if all goes well, else appropriate error message
  *
+ * - ti_sci_encrypt_tfa - Ask TIFS to encrypt TFA at a specific address
+ *		@src_tfa_addr: Address where the TFA lies unencrypted
+ *		@src_tfa_len: Size of the TFA unencrypted
+ *
  * NOTE: for all these functions, the following are generic in nature:
  * Returns 0 for successful request, else returns corresponding error message.
  */
@@ -265,5 +270,80 @@ int ti_sci_enter_sleep(uint8_t proc_id,
 		       uint8_t mode,
 		       uint64_t core_resume_addr);
 int ti_sci_lpm_get_next_sys_mode(uint8_t *next_mode);
+
+/*
+ * Low power mode identifiers as defined by the TISCI Firmware API Documentation
+ * Chapter 2: Power Management: TISCI PM Low Power Mode API Documentation
+ */
+
+#define TI_K3_SLEEP_MODE_RTC_ONLY 0x7U
+
+int ti_sci_encrypt_tfa(uint64_t src_tfa_addr, size_t src_tfa_len);
+
+/**
+ * Boot Notification
+ * - ti_sci_boot_notification - Wait for a boot notification msg from the
+ *   system-firmware which indicates that it is ready to begin receiving and
+ *   processing TISCI messages.
+ * Returns 0 for successful request, else returns corresponding error message.
+ */
+int ti_sci_boot_notification(void);
+
+/*
+ * ti_sci_prepare_sleep() - Initiate system transition into low power mode.
+ *
+ * mode:               Low power mode to enter.
+ * context_save_addr:  Physical address for TIFS to save its secure context.
+ * debug_flags:        Optional debug flags to pass to TIFS.
+ *
+ * Return 0 on success, negative error code otherwise.
+ */
+int ti_sci_prepare_sleep(uint8_t mode, uint64_t context_save_addr,
+			 uint32_t debug_flags);
+
+/**
+ * Firewall operations
+ *
+ * - ti_sci_set_fwl_region - Request for configuring a firewall region
+ *		@n_permission_regs: Number of permission registers to set
+ *		@control: Contents of the firewall CONTROL register to set
+ *		@permissions: Contents of the firewall PERMISSION register to set
+ *		@start_address: Contents of the firewall START_ADDRESS register to set
+ *		@end_address: Contents of the firewall END_ADDRESS register to set
+ * - ti_sci_get_fwl_region - Request for getting a firewall region configuration
+ *		@n_permission_regs: Number of permission registers retrieved
+ *		@control: Contents of the firewall CONTROL register
+ *		@permissions: Contents of the firewall PERMISSION register
+ *		@start_address: Contents of the firewall START_ADDRESS register
+ *		@end_address: Contents of the firewall END_ADDRESS register
+ * - ti_sci_change_fwl_owner - Request for changing a firewall owner
+ *		@owner_index: New owner index to transfer ownership to
+ *		@owner_privid: New owner priv-ID returned by DMSC/TIFS. This field is
+ *			       currently initialized to zero by DMSC/TIFS.
+ *		@owner_permission_bits: New owner permission bits returned by DMSC/TIFS. This
+ *				        field is currently initialized to zero by DMSC/TIFS.
+ *
+ * NOTE: for all these functions, the following are generic in nature:
+ * @fwl_id:	Firewall ID in question. fwl_id is defined in the TRM.
+ * @region:	Region or channel number to set config info. This field
+ *		is unused in case of a simple firewall and must be
+ *		initialized to zero. In case of a region based
+ *		firewall, this field indicates the region in question
+ *		(index starting from 0). In case of a channel based
+ *		firewall, this field indicates the channel in question
+ *		(index starting from 0).
+ * Returns 0 for successful request, else returns corresponding error message.
+ */
+int ti_sci_set_fwl_region(uint16_t fwl_id, uint16_t region,
+			  uint32_t n_permission_regs, uint32_t control,
+			  const uint32_t *permissions,
+			  uint64_t start_address, uint64_t end_address);
+int ti_sci_get_fwl_region(uint16_t fwl_id, uint16_t region,
+			  uint32_t n_permission_regs, uint32_t *control,
+			  uint32_t *permissions,
+			  uint64_t *start_address, uint64_t *end_address);
+int ti_sci_change_fwl_owner(uint16_t fwl_id, uint16_t region,
+			    uint8_t owner_index, uint8_t *owner_privid,
+			    uint16_t *owner_permission_bits);
 
 #endif /* TI_SCI_H */

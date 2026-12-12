@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2022-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -28,6 +28,9 @@
 #include <services/spmd_svc.h>
 #include "spmc.h"
 #include "spmc_shared_mem.h"
+#if TRANSFER_LIST
+#include <transfer_list.h>
+#endif
 
 #include <platform_def.h>
 
@@ -43,7 +46,9 @@
 #define FFA_MEM_PERM_INST_NON_EXEC      (U(1) << 2)
 
 /* Declare the maximum number of SPs and El3 LPs. */
-#define MAX_SP_LP_PARTITIONS SECURE_PARTITION_COUNT + MAX_EL3_LP_DESCS_COUNT
+#define MAX_SP_LP_PARTITIONS (SECURE_PARTITION_COUNT + MAX_EL3_LP_DESCS_COUNT)
+#define FFA_VERSION_SPMC_MAJOR U(1)
+#define FFA_VERSION_SPMC_MINOR U(2)
 
 /*
  * Allocate a secure partition descriptor to describe each SP in the system that
@@ -125,6 +130,76 @@ struct mailbox *spmc_get_mbox_desc(bool secure_origin)
 	} else {
 		return &(spmc_get_hyp_ctx()->mailbox);
 	}
+}
+
+static uint32_t spmc_get_sp_ffa_version(struct secure_partition_desc *sp)
+{
+	uint32_t version;
+
+	spin_lock(&sp->ffa_version_lock);
+	version = sp->ffa_version;
+	spin_unlock(&sp->ffa_version_lock);
+	return version;
+}
+
+static uint32_t spmc_get_ns_ep_ffa_version(struct ns_endpoint_desc *ns_ep)
+{
+	uint32_t version;
+
+	spin_lock(&ns_ep->ffa_version_lock);
+	version = ns_ep->ffa_version;
+	spin_unlock(&ns_ep->ffa_version_lock);
+	return version;
+}
+
+/*
+ * Per FF-A spec, version negotiation ends on the first non-FFA_VERSION call.
+ * So mark the ffa version as locked and return if a valid ffa version has been
+ * negotiated.
+ */
+static bool spmc_complete_ffa_version_negotiation(bool secure_origin)
+{
+	bool has_version = false;
+
+	if (secure_origin) {
+		struct secure_partition_desc *sp = spmc_get_current_sp_ctx();
+
+		spin_lock(&sp->ffa_version_lock);
+		has_version = (sp->ffa_version != FFA_VERSION_NULL);
+		sp->ffa_version_negotiated = true;
+		spin_unlock(&sp->ffa_version_lock);
+	} else {
+		struct ns_endpoint_desc *ns_ep = spmc_get_hyp_ctx();
+
+		spin_lock(&ns_ep->ffa_version_lock);
+		has_version = (ns_ep->ffa_version != FFA_VERSION_NULL);
+		ns_ep->ffa_version_negotiated = true;
+		spin_unlock(&ns_ep->ffa_version_lock);
+	}
+	return has_version;
+}
+
+static bool spmc_ffa_version_is_valid(uint32_t version)
+{
+	return (version & FFA_VERSION_BIT31_MASK) == 0U;
+}
+
+static uint16_t spmc_ffa_version_get_major(uint32_t version)
+{
+	return (version >> FFA_VERSION_MAJOR_SHIFT) & FFA_VERSION_MAJOR_MASK;
+}
+
+static uint16_t spmc_ffa_version_get_minor(uint32_t version)
+{
+	return (version >> FFA_VERSION_MINOR_SHIFT) & FFA_VERSION_MINOR_MASK;
+}
+
+static bool spmc_ffa_versions_are_compatible(uint32_t caller, uint32_t callee)
+{
+	return (spmc_ffa_version_get_major(caller) ==
+	       spmc_ffa_version_get_major(callee)) &&
+	       (spmc_ffa_version_get_minor(caller) <=
+	       spmc_ffa_version_get_minor(callee));
 }
 
 /******************************************************************************
@@ -354,10 +429,10 @@ static bool direct_msg_receivable(uint32_t properties, uint16_t dir_req_fnum)
 uint32_t get_partition_ffa_version(bool secure_origin)
 {
 	if (secure_origin) {
-		return spmc_get_current_sp_ctx()->ffa_version;
-	} else {
-		return spmc_get_hyp_ctx()->ffa_version;
+		return spmc_get_sp_ffa_version(spmc_get_current_sp_ctx());
 	}
+
+	return spmc_get_ns_ep_ffa_version(spmc_get_hyp_ctx());
 }
 
 /*******************************************************************************
@@ -488,7 +563,8 @@ static uint64_t direct_req_smc_handler(uint32_t smc_fid,
 	}
 
 	return spmc_smc_return(smc_fid, secure_origin, x1, x2, x3, x4,
-			       handle, cookie, flags, dst_id, sp->ffa_version);
+			       handle, cookie, flags, dst_id,
+			       spmc_get_sp_ffa_version(sp));
 }
 
 /*******************************************************************************
@@ -605,7 +681,8 @@ static uint64_t direct_resp_smc_handler(uint32_t smc_fid,
 	}
 
 	return spmc_smc_return(smc_fid, secure_origin, x1, x2, x3, x4,
-			       handle, cookie, flags, dst_id, sp->ffa_version);
+			       handle, cookie, flags, dst_id,
+			       spmc_get_sp_ffa_version(sp));
 }
 
 /*******************************************************************************
@@ -685,7 +762,8 @@ static uint64_t msg_wait_handler(uint32_t smc_fid,
 		return spmd_smc_switch_state(FFA_NORMAL_WORLD_RESUME, secure_origin,
 					     FFA_PARAM_MBZ, FFA_PARAM_MBZ,
 					     FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-					     handle, flags, sp->ffa_version);
+					     handle, flags,
+					     spmc_get_sp_ffa_version(sp));
 	}
 
 	/* Protect the runtime state of a S-EL0 SP with a lock. */
@@ -695,7 +773,8 @@ static uint64_t msg_wait_handler(uint32_t smc_fid,
 
 	/* Forward the response to the Normal world. */
 	return spmc_smc_return(smc_fid, secure_origin, x1, x2, x3, x4,
-			       handle, cookie, flags, FFA_NWD_ID, sp->ffa_version);
+			       handle, cookie, flags, FFA_NWD_ID,
+			       spmc_get_sp_ffa_version(sp));
 }
 
 static uint64_t ffa_error_handler(uint32_t smc_fid,
@@ -762,7 +841,8 @@ static uint64_t ffa_error_handler(uint32_t smc_fid,
 			panic();
 		} else
 			return spmc_smc_return(smc_fid, secure_origin, x1, x2, x3, x4,
-					       handle, cookie, flags, dst_id, sp->ffa_version);
+					       handle, cookie, flags, dst_id,
+					       spmc_get_sp_ffa_version(sp));
 	}
 
 	return spmc_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);
@@ -779,34 +859,83 @@ static uint64_t ffa_version_handler(uint32_t smc_fid,
 				    uint64_t flags)
 {
 	uint32_t requested_version = x1 & FFA_VERSION_MASK;
+	uint32_t spmc_version = MAKE_FFA_VERSION(FFA_VERSION_SPMC_MAJOR,
+						 FFA_VERSION_SPMC_MINOR);
+	bool compatible = spmc_ffa_versions_are_compatible(requested_version,
+							   spmc_version);
+	uint32_t return_val = spmc_version;
 
-	if (requested_version & FFA_VERSION_BIT31_MASK) {
+	/* Reject invalid FF-A version encodings. */
+	if (!spmc_ffa_version_is_valid(requested_version)) {
 		/* Invalid encoding, return an error. */
-		SMC_RET1(handle, FFA_ERROR_NOT_SUPPORTED);
-		/* Execution stops here. */
-	}
+		return_val = SMC_ARCH_CALL_NOT_SUPPORTED;
+	} else if (secure_origin) {
+		struct secure_partition_desc *sp = spmc_get_current_sp_ctx();
 
-	/* Determine the caller to store the requested version. */
-	if (secure_origin) {
-		/*
-		 * Ensure that the SP is reporting the same version as
-		 * specified in its manifest. If these do not match there is
-		 * something wrong with the SP.
-		 * TODO: Should we abort the SP? For now assert this is not
-		 *       case.
-		 */
-		assert(requested_version ==
-		       spmc_get_current_sp_ctx()->ffa_version);
+		spin_lock(&sp->ffa_version_lock);
+		if (sp->ffa_version_negotiated) {
+			/* If negotiation is locked return the negotiated version. */
+			return_val = sp->ffa_version;
+			WARN("Endpoint %x cannot renegotiate FF-A version.\n",
+			     sp->sp_id);
+			/*
+			 * After any FF-A call other than FFA_VERSION, version
+			 * negotiation is no longer allowed. Return
+			 * FFA_ERROR_NOT_SUPPORTED if no version was negotiated,
+			 * otherwise return the previously negotiated version.
+			 */
+			if (return_val == FFA_VERSION_NULL) {
+				return_val = FFA_ERROR_NOT_SUPPORTED;
+			}
+		} else if (compatible) {
+			/*
+			 * If negotiation is still open and the requested_version
+			 * is compatible set the endpoints new version.
+			 */
+			sp->ffa_version = requested_version;
+		} else {
+			WARN("FFA_VERSION: incompatible version v%u.%u (SPMC v%u.%u)\n",
+			     spmc_ffa_version_get_major(requested_version),
+			     spmc_ffa_version_get_minor(requested_version),
+			     spmc_ffa_version_get_major(spmc_version),
+			     spmc_ffa_version_get_minor(spmc_version));
+		}
+		spin_unlock(&sp->ffa_version_lock);
 	} else {
-		/*
-		 * If this is called by the normal world, record this
-		 * information in its descriptor.
-		 */
-		spmc_get_hyp_ctx()->ffa_version = requested_version;
+		struct ns_endpoint_desc *ns_ep = spmc_get_hyp_ctx();
+
+		spin_lock(&ns_ep->ffa_version_lock);
+		if (ns_ep->ffa_version_negotiated) {
+			/* If negotiation is locked return the negotiated version. */
+			return_val = ns_ep->ffa_version;
+			WARN("Endpoint %x cannot renegotiate FF-A version.\n",
+			     ns_ep->ns_ep_id);
+			/*
+			 * After any FF-A call other than FFA_VERSION, version
+			 * negotiation is no longer allowed. Return
+			 * FFA_ERROR_NOT_SUPPORTED if no version was negotiated,
+			 * otherwise return the previously negotiated version.
+			 */
+			if (return_val == FFA_VERSION_NULL) {
+				return_val = FFA_ERROR_NOT_SUPPORTED;
+			}
+		} else if (compatible) {
+			/*
+			 * If negotiation is still open and the requested_version
+			 * is compatible set the endpoints new version.
+			 */
+			ns_ep->ffa_version = requested_version;
+		} else {
+			WARN("FFA_VERSION: incompatible version v%u.%u (SPMC v%u.%u)\n",
+			     spmc_ffa_version_get_major(requested_version),
+			     spmc_ffa_version_get_minor(requested_version),
+			     spmc_ffa_version_get_major(spmc_version),
+			     spmc_ffa_version_get_minor(spmc_version));
+		}
+		spin_unlock(&ns_ep->ffa_version_lock);
 	}
 
-	SMC_RET1(handle, MAKE_FFA_VERSION(FFA_VERSION_MAJOR,
-					  FFA_VERSION_MINOR));
+	SMC_RET1(handle, return_val);
 }
 
 static uint64_t rxtx_map_handler(uint32_t smc_fid,
@@ -865,6 +994,13 @@ static uint64_t rxtx_map_handler(uint32_t smc_fid,
 
 	/* Obtain the RX/TX buffer pair descriptor. */
 	mbox = spmc_get_mbox_desc(secure_origin);
+
+	/* Validate the memory ranges provided. */
+	if (!plat_spmc_rxtx_validate(rx_address, tx_address, buf_size)) {
+		WARN("Invalid memory ranges provided for the RX/TX buffers.\n");
+		return spmc_ffa_error_return(handle,
+					     FFA_ERROR_INVALID_PARAMETER);
+	}
 
 	spin_lock(&mbox->lock);
 
@@ -1031,28 +1167,40 @@ static int partition_info_get_handler_v1_1(uint32_t *uuid,
 
 	/* Deal with physical SP's. */
 	for (index = 0U; index < SECURE_PARTITION_COUNT; index++) {
-		if (null_uuid || uuid_match(uuid, sp_desc[index].uuid)) {
-			/* Found a matching UUID, populate appropriately. */
-			if (*partition_count >= max_partitions) {
-				return FFA_ERROR_NO_MEMORY;
-			}
+		uint32_t uuid_index;
+		uint32_t *sp_uuid;
 
-			desc = &partitions[*partition_count];
-			desc->ep_id = sp_desc[index].sp_id;
-			/*
-			 * Execution context count must match No. cores for
-			 * S-EL1 SPs.
-			 */
-			desc->execution_ctx_count = PLATFORM_CORE_COUNT;
-			desc->properties =
-				partition_info_get_populate_properties(
-					sp_desc[index].properties,
-					sp_desc[index].execution_state);
+		for (uuid_index = 0U; uuid_index < sp_desc[index].num_uuids;
+		     uuid_index++) {
+			sp_uuid = sp_desc[index].uuid_array[uuid_index].uuid;
 
-			if (null_uuid) {
-				copy_uuid(desc->uuid, sp_desc[index].uuid);
+			if (null_uuid || uuid_match(uuid, sp_uuid)) {
+				/* Found a matching UUID, populate appropriately. */
+
+				if (*partition_count >= max_partitions) {
+					return FFA_ERROR_NO_MEMORY;
+				}
+
+				desc = &partitions[*partition_count];
+				desc->ep_id = sp_desc[index].sp_id;
+				/*
+				 * Execution context count must match No. cores for
+				 * S-EL1 SPs.
+				 */
+				desc->execution_ctx_count = PLATFORM_CORE_COUNT;
+				desc->properties =
+					partition_info_get_populate_properties(
+						sp_desc[index].properties,
+						sp_desc[index].execution_state);
+
+				(*partition_count)++;
+				if (null_uuid) {
+					copy_uuid(desc->uuid, sp_uuid);
+				} else {
+					/* Found UUID in this SP, go to next SP */
+					break;
+				}
 			}
-			(*partition_count)++;
 		}
 	}
 	return 0;
@@ -1080,8 +1228,20 @@ static uint32_t partition_info_get_handler_count_only(uint32_t *uuid)
 
 	/* Deal with physical SP's. */
 	for (index = 0U; index < SECURE_PARTITION_COUNT; index++) {
-		if (null_uuid || uuid_match(uuid, sp_desc[index].uuid)) {
-			(partition_count)++;
+		uint32_t uuid_index;
+
+		for (uuid_index = 0U; uuid_index < sp_desc[index].num_uuids;
+		     uuid_index++) {
+			uint32_t *sp_uuid =
+				sp_desc[index].uuid_array[uuid_index].uuid;
+
+			if (null_uuid) {
+				(partition_count)++;
+			} else if (uuid_match(uuid, sp_uuid)) {
+				(partition_count)++;
+				/* Found a match, go to next SP */
+				break;
+			}
 		}
 	}
 	return partition_count;
@@ -1162,8 +1322,9 @@ static uint64_t partition_info_get_handler(uint32_t smc_fid,
 						FFA_ERROR_INVALID_PARAMETER);
 		}
 	} else {
-		struct ffa_partition_info_v1_1 partitions[MAX_SP_LP_PARTITIONS];
-
+		struct ffa_partition_info_v1_1
+			partitions[MAX_SP_LP_PARTITIONS *
+				   SPMC_AT_EL3_PARTITION_MAX_UUIDS];
 		/*
 		 * Handle the case where the partition descriptors are required,
 		 * check we have the buffers available and populate the
@@ -1171,9 +1332,11 @@ static uint64_t partition_info_get_handler(uint32_t smc_fid,
 		 */
 
 		/* Obtain the v1.1 format of the descriptors. */
-		ret = partition_info_get_handler_v1_1(uuid, partitions,
-						      MAX_SP_LP_PARTITIONS,
-						      &partition_count);
+		ret = partition_info_get_handler_v1_1(
+			uuid, partitions,
+			(MAX_SP_LP_PARTITIONS *
+			 SPMC_AT_EL3_PARTITION_MAX_UUIDS),
+			&partition_count);
 
 		/* Check if an error occurred during discovery. */
 		if (ret != 0) {
@@ -1268,15 +1431,15 @@ static uint64_t ffa_features_retrieve_request(bool secure_origin,
 	} else {
 		struct secure_partition_desc *sp = spmc_get_current_sp_ctx();
 		/*
-		 * If v1.1 the NS bit must be set otherwise it is an invalid
-		 * call. If v1.0 check and store whether the SP has requested
-		 * the use of the NS bit.
+		 * If v1.1 or higher the NS bit must be set otherwise it is
+		 * an invalid call. If v1.0 check and store whether the SP
+		 * has requested the use of the NS bit.
 		 */
-		if (sp->ffa_version == MAKE_FFA_VERSION(1, 1)) {
+		if (spmc_compatible_version(spmc_get_sp_ffa_version(sp), 1, 1)) {
 			if ((input_properties &
 			     FFA_FEATURES_RET_REQ_NS_BIT) == 0U) {
 				return spmc_ffa_error_return(handle,
-						       FFA_ERROR_NOT_SUPPORTED);
+							       FFA_ERROR_NOT_SUPPORTED);
 			}
 			return ffa_feature_success(handle,
 						   FFA_FEATURES_RET_REQ_NS_BIT);
@@ -1541,7 +1704,8 @@ static uint64_t ffa_run_handler(uint32_t smc_fid,
 	}
 
 	return spmc_smc_return(smc_fid, secure_origin, x1, 0, 0, 0,
-			       handle, cookie, flags, target_id, sp->ffa_version);
+			       handle, cookie, flags, target_id,
+			       spmc_get_sp_ffa_version(sp));
 }
 
 static uint64_t rx_release_handler(uint32_t smc_fid,
@@ -1579,8 +1743,8 @@ static uint64_t spmc_ffa_console_log(uint32_t smc_fid,
 				     void *handle,
 				     uint64_t flags)
 {
-	/* Maximum number of characters is 48: 6 registers of 8 bytes each. */
-	char chars[48] = {0};
+	/* Maximum number of characters is 128: 16 registers of 8 bytes each. */
+	char chars[128] = {0};
 	size_t chars_max;
 	size_t chars_count = x1;
 
@@ -1607,7 +1771,17 @@ static uint64_t spmc_ffa_console_log(uint32_t smc_fid,
 		registers[3] = SMC_GET_GP(handle, CTX_GPREG_X5);
 		registers[4] = SMC_GET_GP(handle, CTX_GPREG_X6);
 		registers[5] = SMC_GET_GP(handle, CTX_GPREG_X7);
-		chars_max = 6 * sizeof(uint64_t);
+		registers[6] = SMC_GET_GP(handle, CTX_GPREG_X8);
+		registers[7] = SMC_GET_GP(handle, CTX_GPREG_X9);
+		registers[8] = SMC_GET_GP(handle, CTX_GPREG_X10);
+		registers[9] = SMC_GET_GP(handle, CTX_GPREG_X11);
+		registers[10] = SMC_GET_GP(handle, CTX_GPREG_X12);
+		registers[11] = SMC_GET_GP(handle, CTX_GPREG_X13);
+		registers[12] = SMC_GET_GP(handle, CTX_GPREG_X14);
+		registers[13] = SMC_GET_GP(handle, CTX_GPREG_X15);
+		registers[14] = SMC_GET_GP(handle, CTX_GPREG_X16);
+		registers[15] = SMC_GET_GP(handle, CTX_GPREG_X17);
+		chars_max = 16 * sizeof(uint64_t);
 	}
 
 	if ((chars_count == 0) || (chars_count > chars_max)) {
@@ -1984,6 +2158,9 @@ static int sp_manifest_parse(void *sp_manifest, int offset,
 {
 	int32_t ret, node;
 	uint32_t config_32;
+	uint32_t uuid_cells;
+	int uuid_size;
+	const fdt32_t *prop;
 
 	/*
 	 * Look for the mandatory fields that are expected to be present in
@@ -1995,11 +2172,47 @@ static int sp_manifest_parse(void *sp_manifest, int offset,
 		return node;
 	}
 
+	prop = fdt_getprop(sp_manifest, node, "uuid", &uuid_size);
+	if (prop == NULL) {
+		ERROR("Couldn't find property uuid in manifest\n");
+		return -FDT_ERR_NOTFOUND;
+	}
+
+	if ((uuid_size <= 0) ||
+	    ((uuid_size % sizeof(struct ffa_uuid)) != 0)) {
+		ERROR("Invalid UUID property length %d in manifest\n",
+		      uuid_size);
+		return -FDT_ERR_BADVALUE;
+	}
+
+	sp->num_uuids = (uint32_t)uuid_size / sizeof(struct ffa_uuid);
+	if (sp->num_uuids > ARRAY_SIZE(sp->uuid_array)) {
+		ERROR("Too many UUIDs (%d) in manifest, maximum is %zd\n",
+		      sp->num_uuids, ARRAY_SIZE(sp->uuid_array));
+		return -FDT_ERR_BADVALUE;
+	}
+
+	uuid_cells = sp->num_uuids * ARRAY_SIZE(sp->uuid_array[0].uuid);
 	ret = fdt_read_uint32_array(sp_manifest, node, "uuid",
-				    ARRAY_SIZE(sp->uuid), sp->uuid);
+				    uuid_cells,
+				    sp->uuid_array[0].uuid);
 	if (ret != 0) {
 		ERROR("Missing Secure Partition UUID.\n");
 		return ret;
+	}
+
+	for (uint32_t i = 0; i < sp->num_uuids; i++) {
+		for (uint32_t j = 0; j < i; j++) {
+			if (memcmp(&sp->uuid_array[i], &sp->uuid_array[j],
+				   sizeof(struct ffa_uuid)) == 0) {
+				ERROR("Duplicate UUIDs in manifest: 0x%x 0x%x 0x%x 0x%x\n",
+				      sp->uuid_array[i].uuid[0],
+				      sp->uuid_array[i].uuid[1],
+				      sp->uuid_array[i].uuid[2],
+				      sp->uuid_array[i].uuid[3]);
+				return -FDT_ERR_BADVALUE;
+			}
+		}
 	}
 
 	ret = fdt_read_uint32(sp_manifest, node, "exception-level", &config_32);
@@ -2014,6 +2227,22 @@ static int sp_manifest_parse(void *sp_manifest, int offset,
 	if (ret != 0) {
 		ERROR("Missing Secure Partition FF-A Version.\n");
 		return ret;
+	}
+
+	if (!spmc_ffa_version_is_valid(config_32)) {
+		ERROR("Invalid Secure Partition FF-A Version (0x%x).\n",
+		      config_32);
+		return -EINVAL;
+	}
+
+	if (!spmc_ffa_versions_are_compatible(config_32,
+			MAKE_FFA_VERSION(FFA_VERSION_SPMC_MAJOR,
+					 FFA_VERSION_SPMC_MINOR))) {
+		ERROR("Secure Partition FF-A Version v%u.%u is incompatible with SPMC v%u.%u.\n",
+		      spmc_ffa_version_get_major(config_32),
+		      spmc_ffa_version_get_minor(config_32),
+		      FFA_VERSION_SPMC_MAJOR, FFA_VERSION_SPMC_MINOR);
+		return -EINVAL;
 	}
 
 	sp->ffa_version = config_32;
@@ -2118,6 +2347,31 @@ static int sp_manifest_parse(void *sp_manifest, int offset,
 		}
 	}
 
+	ret = fdt_read_uint32(sp_manifest, node,
+			      "vm-availability-messages", &config_32);
+	if (ret != 0) {
+		WARN("Missing VM availability messaging.\n");
+	} else if ((sp->properties & FFA_PARTITION_DIRECT_REQ_RECV) == 0) {
+		ERROR("VM availability messaging requested without "
+		      "direct message receive support.\n");
+		return -EINVAL;
+	} else {
+		/* Validate this entry. */
+		if ((config_32 & ~(FFA_VM_AVAILABILITY_CREATED |
+				  FFA_VM_AVAILABILITY_DESTROYED)) != 0U) {
+			WARN("Invalid VM availability messaging (0x%x)\n",
+			     config_32);
+			return -EINVAL;
+		}
+
+		if ((config_32 & FFA_VM_AVAILABILITY_CREATED) != 0U) {
+			sp->properties |= FFA_PARTITION_VM_CREATED;
+		}
+		if ((config_32 & FFA_VM_AVAILABILITY_DESTROYED) != 0U) {
+			sp->properties |= FFA_PARTITION_VM_DESTROYED;
+		}
+	}
+
 	return 0;
 }
 
@@ -2131,10 +2385,12 @@ static int find_and_prepare_sp_context(void)
 {
 	void *sp_manifest;
 	uintptr_t manifest_base;
-	uintptr_t manifest_base_align;
+	uintptr_t manifest_base_align __maybe_unused;
 	entry_point_info_t *next_image_ep_info;
 	int32_t ret, boot_info_reg = -1;
 	struct secure_partition_desc *sp;
+	struct transfer_list_header *tl __maybe_unused;
+	struct transfer_list_entry *te __maybe_unused;
 
 	next_image_ep_info = bl31_plat_get_next_image_ep_info(SECURE);
 	if (next_image_ep_info == NULL) {
@@ -2142,6 +2398,18 @@ static int find_and_prepare_sp_context(void)
 		return -ENOENT;
 	}
 
+
+#if TRANSFER_LIST && !RESET_TO_BL31
+	tl = (struct transfer_list_header *)next_image_ep_info->args.arg3;
+	te = transfer_list_find(tl, TL_TAG_DT_FFA_MANIFEST);
+	if (te == NULL) {
+		WARN("Secure Partition manifest absent.\n");
+		return -ENOENT;
+	}
+
+	sp_manifest = (void *)transfer_list_entry_data(te);
+	manifest_base = (uintptr_t)sp_manifest;
+#else
 	sp_manifest = (void *)next_image_ep_info->args.arg0;
 	if (sp_manifest == NULL) {
 		WARN("Secure Partition manifest absent.\n");
@@ -2166,6 +2434,7 @@ static int find_and_prepare_sp_context(void)
 		ERROR("Error while mapping SP manifest (%d).\n", ret);
 		return ret;
 	}
+#endif
 
 	ret = fdt_node_offset_by_compatible(sp_manifest, -1,
 					    "arm,ffa-manifest-1.0");
@@ -2364,8 +2633,8 @@ static void initalize_ns_ep_descs(void)
  ******************************************************************************/
 void spmc_populate_attrs(spmc_manifest_attribute_t *spmc_attrs)
 {
-	spmc_attrs->major_version = FFA_VERSION_MAJOR;
-	spmc_attrs->minor_version = FFA_VERSION_MINOR;
+	spmc_attrs->major_version = FFA_VERSION_SPMC_MAJOR;
+	spmc_attrs->minor_version = FFA_VERSION_SPMC_MINOR;
 	spmc_attrs->exec_state = MODE_RW_64;
 	spmc_attrs->spmc_id = FFA_SPMC_ID;
 }
@@ -2454,6 +2723,15 @@ uint64_t spmc_smc_handler(uint32_t smc_fid,
 			  void *handle,
 			  uint64_t flags)
 {
+	/*
+	 * For any FF-A ABI other than FFA_VERSION, mark version negotiation as
+	 * complete and check a version has been successfully negotiated.
+	 */
+	if (smc_fid != FFA_VERSION &&
+	    !spmc_complete_ffa_version_negotiation(secure_origin)) {
+		return spmc_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);
+	}
+
 	switch (smc_fid) {
 
 	case FFA_VERSION:
@@ -2620,5 +2898,5 @@ static uint64_t spmc_sp_interrupt_handler(uint32_t id,
 	return spmd_smc_switch_state(FFA_INTERRUPT, false,
 				     FFA_PARAM_MBZ, FFA_PARAM_MBZ,
 				     FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-				     handle, 0ULL, sp->ffa_version);
+				     handle, 0ULL, spmc_get_sp_ffa_version(sp));
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -15,9 +15,9 @@
 #include <lib/spinlock.h>
 
 /* Supported SCMI Protocol Versions */
-#define SCMI_AP_CORE_PROTO_VER			MAKE_SCMI_VERSION(1, 0)
-#define SCMI_PWR_DMN_PROTO_VER			MAKE_SCMI_VERSION(2, 0)
-#define SCMI_SYS_PWR_PROTO_VER			MAKE_SCMI_VERSION(1, 0)
+#define SCMI_AP_CORE_PROTO_VER			MAKE_SCMI_VERSION(3, 0)
+#define SCMI_PWR_DMN_PROTO_VER			MAKE_SCMI_VERSION(3, 0)
+#define SCMI_SYS_PWR_PROTO_VER			MAKE_SCMI_VERSION(3, 0)
 
 #define GET_SCMI_MAJOR_VER(ver)			(((ver) >> 16) & 0xffff)
 #define GET_SCMI_MINOR_VER(ver)			((ver) & 0xffff)
@@ -37,6 +37,7 @@
 	(GET_SCMI_MINOR_VER(drv) <= GET_SCMI_MINOR_VER(scmi))))
 
 /* SCMI Protocol identifiers */
+#define SCMI_BASE_PROTO_ID			0x10
 #define SCMI_PWR_DMN_PROTO_ID			0x11
 #define SCMI_SYS_PWR_PROTO_ID			0x12
 /* The AP core protocol is a CSS platform-specific extension */
@@ -46,6 +47,18 @@
 #define SCMI_PROTO_VERSION_MSG			0x0
 #define SCMI_PROTO_ATTR_MSG			0x1
 #define SCMI_PROTO_MSG_ATTR_MSG			0x2
+
+#define SCMI_PROTO_ATTR_MSG_LEN			4
+#define SCMI_PROTO_ATTR_RESP_LEN		12
+
+/* SCMI base protocol message IDs */
+#define SCMI_BASE_DISCOVER_AGENT		0x7
+#define SCMI_BASE_DISCOVER_AGENT_MSG_LEN	8
+#define SCMI_BASE_DISCOVER_AGENT_RESP_LEN	28
+
+#define SCMI_BASE_RESET_AGENT_CONFIGURATION	0xB
+#define SCMI_BASE_RESET_AGENT_CONFIGURATION_MSG_LEN	12
+#define SCMI_BASE_RESET_AGENT_CONFIGURATION_RESP_LEN	8
 
 /* SCMI power domain management protocol message IDs */
 #define SCMI_PWR_STATE_SET_MSG			0x4
@@ -125,6 +138,8 @@ typedef struct scmi_channel_plat_info {
 	void *cookie;
 	/* Delay in micro-seconds while polling the channel status. */
 	uint32_t delay;
+	/* Timeout in micro-seconds for SCMI command completion. */
+	uint32_t timeout;
 } scmi_channel_plat_info_t;
 
 
@@ -145,16 +160,27 @@ typedef struct scmi_channel {
 	int is_initialized;
 } scmi_channel_t;
 
+typedef int (*scmi_protocol_init_fn_t)(scmi_channel_t *ch);
+
 /* External Common API */
-void *scmi_init(scmi_channel_t *ch);
+void *scmi_init(scmi_channel_t *ch, scmi_protocol_init_fn_t init_protocols);
 int scmi_proto_msg_attr(void *p, uint32_t proto_id, uint32_t command_id,
 						uint32_t *attr);
 int scmi_proto_version(void *p, uint32_t proto_id, uint32_t *version);
 
 /*
+ * Base protocol commands. Refer to the SCMI specification for more
+ * details on these commands.
+ */
+int scmi_base_protocol_attributes(void *p, uint32_t *num_protocols, uint32_t *num_agents);
+int scmi_base_discover_agent(void *p, uint32_t agent_id, uint32_t *agent_id_resp, char *name);
+int scmi_base_reset_agent_config(void *p, uint32_t agent_id, uint32_t flags);
+
+/*
  * Power domain protocol commands. Refer to the SCMI specification for more
  * details on these commands.
  */
+int scmi_pwr_init(scmi_channel_t *ch);
 int scmi_pwr_state_set(void *p, uint32_t domain_id, uint32_t scmi_pwr_state);
 int scmi_pwr_state_get(void *p, uint32_t domain_id, uint32_t *scmi_pwr_state);
 
@@ -162,10 +188,12 @@ int scmi_pwr_state_get(void *p, uint32_t domain_id, uint32_t *scmi_pwr_state);
  * System power management protocol commands. Refer SCMI specification for more
  * details on these commands.
  */
+int scmi_sys_pwr_init(scmi_channel_t *ch);
 int scmi_sys_pwr_state_set(void *p, uint32_t flags, uint32_t system_state);
 int scmi_sys_pwr_state_get(void *p, uint32_t *system_state);
 
 /* SCMI AP core configuration protocol commands. */
+int scmi_ap_core_init(scmi_channel_t *ch);
 int scmi_ap_core_set_reset_addr(void *p, uint64_t reset_addr, uint32_t attr);
 int scmi_ap_core_get_reset_addr(void *p, uint64_t *reset_addr, uint32_t *attr);
 

@@ -16,7 +16,10 @@ Platform Ports
    meson-g12a
    hikey
    hikey960
+   altera-agilex3
+   altera-agilex72
    intel-agilex
+   intel-agilex5
    intel-stratix10
    marvell/index
    mt8183
@@ -38,18 +41,19 @@ Platform Ports
    poplar
    qemu
    qemu-sbsa
-   qti
-   qti-msm8916
+   qti/index
    rpi3
    rpi4
    rpi5
    rcar-gen3
+   rz-a3
    rz-g2
    rockchip
    socionext-uniphier
    synquacer
    st/index
    ti-k3
+   ti-k3low-am62lx
    xilinx-versal-net
    xilinx-versal
    xilinx-zynqmp
@@ -72,25 +76,15 @@ Deprecated platforms
 +----------------+----------------+--------------------+--------------------+
 |    Platform    |     Vendor     | Deprecated version |  Deleted version   |
 +================+================+====================+====================+
-|      TC2       |      Arm       |        2.12        |         2.13       |
-|                |                |                    |                    |
+|    RD1AE       |      Arm       |        2.14        |         TBD        |
 +----------------+----------------+--------------------+--------------------+
-|     fvp_r      |      Arm       |        2.13        |         2.13       |
-|                |                |                    |                    |
+|     TC3        |      Arm       |        2.15        |         2.15       |
 +----------------+----------------+--------------------+--------------------+
-|    SGI-575     |      Arm       |        2.13        |         2.13       |
-|                |                |                    |                    |
+|     fvp_ve     |      Arm       |        2.15        |         2.17       |
 +----------------+----------------+--------------------+--------------------+
-|   RD-N1-Edge   |      Arm       |        2.13        |         2.13       |
-|                |                |                    |                    |
-+----------------+----------------+--------------------+--------------------+
-|     RD-V1      |      Arm       |        2.13        |         2.13       |
-|                |                |                    |                    |
-+----------------+----------------+--------------------+--------------------+
-|    RD-V1-MC    |      Arm       |        2.13        |         2.13       |
-|                |                |                    |                    |
+|    Stingray    |    Broadcom    |        2.15        |         2.17       |
 +----------------+----------------+--------------------+--------------------+
 
 --------------
 
-*Copyright (c) 2019-2025, Arm Limited. All rights reserved.*
+*Copyright (c) 2019-2026, Arm Limited. All rights reserved.*

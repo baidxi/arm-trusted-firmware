@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2019-2023, ARM Limited and Contributors. All rights reserved.
  * Copyright (c) 2019-2023, Intel Corporation. All rights reserved.
- * Copyright (c) 2024, Altera Corporation. All rights reserved.
+ * Copyright (c) 2024-2025, Altera Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -19,6 +19,7 @@
 #include <plat/common/platform.h>
 #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
 #include "agilex5_cache.h"
+#include "agilex5_power_manager.h"
 #endif
 #include "ccu/ncore_ccu.h"
 #include "socfpga_mailbox.h"
@@ -55,6 +56,7 @@ int socfpga_pwr_domain_on(u_register_t mpidr)
 {
 	unsigned int cpu_id = plat_core_pos_by_mpidr(mpidr);
 #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
+	unsigned int pch_cpu = 0x0;
 	/* TODO: Add in CPU FUSE from SDM */
 #else
 	uint32_t psci_boot = 0x00;
@@ -77,6 +79,13 @@ int socfpga_pwr_domain_on(u_register_t mpidr)
 
 	/* release core reset */
 #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
+	pch_cpu = mmio_read_32(AGX5_PWRMGR(MPU_PCHCTLR)) &
+		  AGX5_PWRMGR_CPU_POWER_STATE_MASK;
+
+	/* Check if the CPU ON Request is post POR */
+	if ((AGX5_PWRMGR_MPU_TRIGGER_PCH_CPU(1 << cpu_id) & (pch_cpu)) != 0)
+		bl31_plat_reset_secondary_cpu(cpu_id);
+
 	bl31_plat_set_secondary_cpu_entrypoint(cpu_id);
 #else
 	mmio_setbits_32(SOCFPGA_RSTMGR(MPUMODRST), 1 << cpu_id);
@@ -92,9 +101,28 @@ int socfpga_pwr_domain_on(u_register_t mpidr)
  ******************************************************************************/
 void socfpga_pwr_domain_off(const psci_power_state_t *target_state)
 {
-	for (size_t i = 0; i <= PLAT_MAX_PWR_LVL; i++)
+#if CACHE_FLUSH
+	/*
+	 * Cache flushing sequence for L1 L2 only:
+	 * i. Disable MMU + caches (prevent refilling)
+	 * ii. Flush and Invalidate D-cache (write back dirty lines to memory)
+	 * iii. Invalidate I-cache
+	 * iv. Invalidate TLBs
+	 */
+	/* Disable MMU (M-bit), D-cache(C-bit) and I-cache(I-bit) */
+	disable_mmu_icache_el3();
+	/* Flush and Invalidate L1/L2 D-cache only. */
+	dcsw_op_all(DCCISW);
+	/* Invalidate L1 I-cache after disabling */
+	invalidate_l1_i_cache();
+	/* Invalidate all TLBs from EL3 to EL1 */
+	invalidate_all_tlbs();
+#endif
+
+	for (size_t i = 0; i <= PLAT_MAX_PWR_LVL; i++) {
 		VERBOSE("%s: target_state->pwr_domain_state[%lu]=%x\n",
 			__func__, i, target_state->pwr_domain_state[i]);
+	}
 
 	/* Prevent interrupts from spuriously waking up this cpu */
 #ifdef GICV3_SUPPORT_GIC600
@@ -196,9 +224,14 @@ static void __dead2 socfpga_system_reset(void)
 		mailbox_rsu_update(addr_buf);
 	} else {
 #if CACHE_FLUSH
-		/* ATF Flush and Invalidate Cache */
+		/*
+		 * ATF Flush and Invalidate Caches.
+		 * This flushes all L1, L2 and L3 caches.
+		 */
 		dcsw_op_all(DCCISW);
-		invalidate_cache_low_el();
+		disable_mmu_icache_el3();
+		invalidate_l1_i_cache();
+		invalidate_all_tlbs();
 #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
 		flush_l3_dcache();
 #endif
@@ -213,14 +246,18 @@ static void __dead2 socfpga_system_reset(void)
 static int socfpga_system_reset2(int is_vendor, int reset_type,
 					u_register_t cookie)
 {
-
 #if CACHE_FLUSH
 	/*
-	 * ATF Flush and Invalidate Cache due to hardware limitation
-	 * of auto Flush and Invalidate Cache.
-	 */
+	* ATF Flush and Invalidate Caches.
+	* This flushes all L1, L2 and L3 caches.
+	*/
 	dcsw_op_all(DCCISW);
-	invalidate_cache_low_el();
+	disable_mmu_icache_el3();
+	invalidate_l1_i_cache();
+	invalidate_all_tlbs();
+#if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
+	flush_l3_dcache();
+#endif
 #endif
 
 	/* Set warm reset request bit before issuing the command to SDM. */
@@ -232,6 +269,9 @@ static int socfpga_system_reset2(int is_vendor, int reset_type,
 #else
 	if (cold_reset_for_ecc_dbe()) {
 		mailbox_reset_cold();
+	} else {
+		/* Store magic number */
+		mmio_write_32(L2_RESET_DONE_REG, L2_RESET_DONE_STATUS);
 	}
 #endif
 
@@ -253,11 +293,7 @@ static int socfpga_system_reset2(int is_vendor, int reset_type,
 	mmio_setbits_32(SOCFPGA_RSTMGR(COLDMODRST), 0x100);
 #endif
 
-	while (1)
-		wfi();
-
-	/* Should not reach here */
-	return 0;
+	return PSCI_E_SUCCESS;
 }
 
 int socfpga_validate_power_state(unsigned int power_state,

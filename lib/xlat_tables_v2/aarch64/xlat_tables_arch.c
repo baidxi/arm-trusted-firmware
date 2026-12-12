@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -12,6 +12,7 @@
 #include <arch_features.h>
 #include <arch_helpers.h>
 #include <lib/cassert.h>
+#include <lib/cpus/errata.h>
 #include <lib/utils_def.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 
@@ -24,12 +25,12 @@ bool xlat_arch_is_granule_size_supported(size_t size)
 {
 	if (size == PAGE_SIZE_4KB) {
 		/* MSB of TGRAN4 field will be '1' for unsupported feature */
-		return is_feat_tgran4K_present();
+		return is_feat_tgran4K_supported();
 	} else if (size == PAGE_SIZE_16KB) {
-		return is_feat_tgran16K_present();
+		return is_feat_tgran16K_supported();
 	} else if (size == PAGE_SIZE_64KB) {
 		/* MSB of TGRAN64 field will be '1' for unsupported feature */
-		return is_feat_tgran64K_present();
+		return is_feat_tgran64K_supported();
 	} else {
 		return false;
 	}
@@ -48,29 +49,80 @@ size_t xlat_arch_get_max_supported_granule_size(void)
 }
 
 /*
- * Determine the physical address space encoded in the 'attr' parameter.
+ * Determine the physical address space encoded in the 'attr' parameter for the
+ * context 'ctx'.
  *
  * The physical address will fall into one of four spaces; secure,
  * nonsecure, root, or realm if RME is enabled, or one of two spaces;
  * secure and nonsecure otherwise.
  */
-uint32_t xlat_arch_get_pas(uint32_t attr)
+uint32_t xlat_arch_get_pas(const xlat_ctx_t *ctx, uint32_t attr)
 {
 	uint32_t pas = MT_PAS(attr);
 
-	switch (pas) {
-#if ENABLE_RME
-	/* TTD.NSE = 1 and TTD.NS = 1 for Realm PAS */
-	case MT_REALM:
-		return LOWER_ATTRS(EL3_S1_NSE | NS);
-	/* TTD.NSE = 1 and TTD.NS = 0 for Root PAS */
-	case MT_ROOT:
-		return LOWER_ATTRS(EL3_S1_NSE);
+	(void)ctx;
+	assert(ctx != NULL);
+
+	if (is_feat_rme_supported()) {
+		/*
+		 * When RME is enabled xlat library do not support any
+		 * translation regimes other than EL3 stage 1.
+		 */
+		assert(ctx->xlat_regime == EL3_REGIME);
+		assert((pas == MT_NS) || (pas == MT_SECURE) || (pas == MT_ROOT)
+		       || (pas == MT_REALM));
+
+		switch (pas) {
+		case MT_REALM:
+#if ENABLE_RMM
+			/* TTD.NSE = 1 and TTD.NS = 1 for Realm PAS */
+			return LOWER_ATTRS(EL3_S1_NSE | NS);
+#else
+			/* Do not support MT_REALM mapping when ENABLE_RMM=0 */
+			panic();
 #endif
-	case MT_NS:
-		return LOWER_ATTRS(NS);
-	default: /* MT_SECURE */
-		return 0U;
+		case MT_ROOT:
+			/* TTD.NSE = 1 and TTD.NS = 0 for Root PAS */
+			return LOWER_ATTRS(EL3_S1_NSE);
+		case MT_NS:
+			/* Non-secure PAS */
+			return LOWER_ATTRS(NS);
+		default:
+			if (is_feat_sel2_supported()) {
+				/* Secure PAS  */
+				return LOWER_ATTRS(0U);
+			} else {
+				/*
+				 * Secure mappings are not supported when NSE
+				 * and NS=0 and SEL2 not implemented. Creating
+				 * such mapping will result output PA space as
+				 * non-secure.
+				 *
+				 * This case should not occur, as FEAT_SEL2 is a
+				 * mandatory architectural feature from Armv8.4
+				 * onward.
+				 */
+				assert(false);
+				return LOWER_ATTRS(NS);
+			}
+		}
+	} else {
+		/*
+		 * To support feature detection of RME, if pas is MT_ROOT then
+		 * convert to MT_SECURE when RME is not present
+		 */
+		if ((ctx->xlat_regime == EL3_REGIME) && (pas == MT_ROOT)) {
+			pas = MT_SECURE;
+		}
+
+		assert((pas == MT_NS) || (pas == MT_SECURE));
+
+		if (pas == MT_NS) {
+			return LOWER_ATTRS(NS);
+		} else {
+			/* Secure PAS  */
+			return LOWER_ATTRS(0U);
+		}
 	}
 }
 
@@ -114,8 +166,7 @@ static const unsigned int pa_range_bits_arr[] = {
 
 unsigned long long xlat_arch_get_max_supported_pa(void)
 {
-	u_register_t pa_range = read_id_aa64mmfr0_el1() &
-						ID_AA64MMFR0_EL1_PARANGE_MASK;
+	u_register_t pa_range = EXTRACT(ID_AA64MMFR0_EL1_PARANGE, read_id_aa64mmfr0_el1());
 
 	/* All other values are reserved */
 	assert(pa_range < ARRAY_SIZE(pa_range_bits_arr));
@@ -130,7 +181,7 @@ uintptr_t xlat_get_min_virt_addr_space_size(void)
 {
 	uintptr_t ret;
 
-	if (is_feat_ttst_present())
+	if (is_feat_ttst_supported())
 		ret = MIN_VIRT_ADDR_SPACE_SIZE_TTST;
 	else
 		ret = MIN_VIRT_ADDR_SPACE_SIZE;
@@ -220,6 +271,8 @@ void xlat_arch_tlbi_va_sync(void)
 	 */
 	dsbish();
 
+	apply_cve_2025_10263_wa();
+
 	/*
 	 * The effects of a completed TLB maintenance instruction are
 	 * only guaranteed to be visible on the PE that executed the
@@ -304,10 +357,21 @@ void setup_mmu_cfg(uint64_t *params, unsigned int flags,
 		tcr |= TCR_EL3_RES1 | (tcr_ps_bits << TCR_EL3_PS_SHIFT);
 	}
 
+	if (is_feat_morello_supported()) {
+		/* Enable capability loads and stores
+		 * TCR_HWU59_BIT -> CDBM
+		 * TCR_HWU60_BIT -> SC
+		 * TCR_HWU61_BIT -> LC[0]
+		 * TCR_HWU62_BIT -> LC[1]
+		 */
+		tcr |= (TCR_HPD_BIT | TCR_HWU59_BIT | TCR_HWU60_BIT |
+			TCR_HWU61_BIT | TCR_HWU62_BIT);
+	}
+
 	/* Set TTBR bits as well */
 	ttbr0 = (uint64_t) base_table;
 
-	if (is_feat_ttcnp_present()) {
+	if (is_feat_ttcnp_supported()) {
 		/* Enable CnP bit so as to share page tables with all PEs. */
 		ttbr0 |= TTBR_CNP_BIT;
 	}

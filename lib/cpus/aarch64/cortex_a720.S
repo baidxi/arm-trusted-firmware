@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/102530/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-2439421/latest
+ * MinRevision: r0p1
  */
 
 #include <arch.h>
@@ -27,9 +31,11 @@ cpu_reset_prologue cortex_a720
 
 .global check_erratum_cortex_a720_3699561
 
-#if WORKAROUND_CVE_2022_23960
-        wa_cve_2022_23960_bhb_vector_table CORTEX_A720_BHB_LOOP_COUNT, cortex_a720
-#endif /* WORKAROUND_CVE_2022_23960 */
+workaround_reset_start cortex_a720, ERRATUM(2729604), ERRATA_A720_2729604
+	sysreg_bit_set CORTEX_A720_CPUACTLR_EL1, (BIT(60) | BIT(61))
+workaround_reset_end cortex_a720, ERRATUM(2729604)
+
+check_erratum_ls cortex_a720, ERRATUM(2729604), CPU_REV(0, 1)
 
 workaround_reset_start cortex_a720, ERRATUM(2792132), ERRATA_A720_2792132
         sysreg_bit_set CORTEX_A720_CPUACTLR2_EL1, BIT(26)
@@ -60,8 +66,10 @@ workaround_reset_start cortex_a720, ERRATUM(2926083), ERRATA_A720_2926083
 	ubfx x0, x1, ID_AA64DFR0_PMS_SHIFT, #4
 	cbz x0, 1f
 	/* Apply the workaround by setting CPUACTLR_EL1[58:57] = 0b11. */
-	sysreg_bit_set CORTEX_A720_CPUACTLR_EL1, BIT(57)
-	sysreg_bit_set CORTEX_A720_CPUACTLR_EL1, BIT(58)
+	sysreg_lazy_start CORTEX_A720_CPUACTLR_EL1
+	sysreg_lazy_set BIT(57)
+	sysreg_lazy_set BIT(58)
+	sysreg_lazy_commit CORTEX_A720_CPUACTLR_EL1
 1:
 #endif
 workaround_reset_end cortex_a720, ERRATUM(2926083)
@@ -74,25 +82,34 @@ workaround_reset_end cortex_a720, ERRATUM(2940794)
 
 check_erratum_ls cortex_a720, ERRATUM(2940794), CPU_REV(0, 1)
 
-workaround_reset_start cortex_a720, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
-	/*
-	 * The Cortex A720 generic vectors are overridden to apply errata
-	 * mitigation on exception entry from lower ELs.
-	 */
-	override_vector_table wa_cve_vbar_cortex_a720
-#endif /* IMAGE_BL31 */
-workaround_reset_end cortex_a720, CVE(2022, 23960)
+workaround_runtime_start cortex_a720, ERRATUM(3456091), ERRATA_A720_3456091
+	speculation_barrier
+workaround_runtime_end cortex_a720, ERRATUM(3456091)
 
-check_erratum_chosen cortex_a720, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
+check_erratum_ls cortex_a720, ERRATUM(3456091), CPU_REV(0, 2)
 
 add_erratum_entry cortex_a720, ERRATUM(3699561), ERRATA_A720_3699561
 
 check_erratum_ls cortex_a720, ERRATUM(3699561), CPU_REV(0, 2)
 
+workaround_reset_start cortex_a720, ERRATUM(3711910), ERRATA_A720_3711910
+	mov	x0, #5
+	msr	CORTEX_A720_CPUPSELR_EL3, x0
+	ldr	x0, =0xD503329F
+	msr	CORTEX_A720_CPUPOR_EL3, x0
+	ldr	x0, =0xFFFFF3FF
+	msr	CORTEX_A720_CPUPMR_EL3, x0
+	ldr	x0, =0x1004003F1
+	msr	CORTEX_A720_CPUPCR_EL3, x0
+workaround_reset_end cortex_a720, ERRATUM(3711910)
+
+check_erratum_ls cortex_a720, ERRATUM(3711910), CPU_REV(0, 2)
+
 cpu_reset_func_start cortex_a720
 	/* Disable speculative loads */
 	msr	SSBS, xzr
+	apply_erratum cortex_a720, ERRATUM(3456091), ERRATA_A720_3456091
+
 	enable_mpmm
 cpu_reset_func_end cortex_a720
 
@@ -111,24 +128,6 @@ func cortex_a720_core_pwr_dwn
 	ret
 endfunc cortex_a720_core_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides Cortex A720-specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a720_regs, "aS"
-cortex_a720_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
-
-func cortex_a720_cpu_reg_dump
-	adr	x6, cortex_a720_regs
-	mrs	x8, CORTEX_A720_CPUECTLR_EL1
-	ret
-endfunc cortex_a720_cpu_reg_dump
 
 declare_cpu_ops cortex_a720, CORTEX_A720_MIDR, \
 	cortex_a720_reset_func, \

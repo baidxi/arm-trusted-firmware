@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -20,6 +20,7 @@
 #include <lib/el3_runtime/context_mgmt.h>
 #include <lib/fconf/fconf.h>
 #include <lib/fconf/fconf_dyn_cfg_getter.h>
+#include <lib/per_cpu/per_cpu.h>
 #include <lib/smccc.h>
 #include <lib/spinlock.h>
 #include <lib/utils.h>
@@ -33,11 +34,14 @@
 #include <services/spmd_svc.h>
 #include <smccc_helpers.h>
 #include "spmd_private.h"
+#if TRANSFER_LIST
+#include <transfer_list.h>
+#endif
 
 /*******************************************************************************
  * SPM Core context information.
  ******************************************************************************/
-static spmd_spm_core_context_t spm_core_context[PLATFORM_CORE_COUNT];
+static PER_CPU_DEFINE(spmd_spm_core_context_t, spm_core_context);
 
 /*******************************************************************************
  * SPM Core attribute information is read from its manifest if the SPMC is not
@@ -46,19 +50,111 @@ static spmd_spm_core_context_t spm_core_context[PLATFORM_CORE_COUNT];
 static spmc_manifest_attribute_t spmc_attrs;
 
 /*******************************************************************************
+ * Set by spmd_setup() when the SPM Core manifest address was extracted from a
+ * valid transfer list entry (whose memory is already mapped).
+ ******************************************************************************/
+bool spmc_manifest_from_tl;
+
+/*******************************************************************************
  * FFA version used by nonsecure endpoint.
  ******************************************************************************/
 static uint32_t nonsecure_ffa_version;
 
 /*******************************************************************************
- * Whether the normal world finished negotiating its version.
+ * Whether version negotiation with a pre-v1.3 SPMC is locked.
  ******************************************************************************/
-static bool nonsecure_version_negotiated;
+static bool nonsecure_ffa_version_locked;
 
 /*******************************************************************************
- * FFA version used by SPMC, as seen by the normal world.
+ * Spinlock serialising concurrent accesses to the version globals above.
  ******************************************************************************/
-static uint32_t spmc_nwd_ffa_version;
+static spinlock_t spmd_version_lock;
+
+static uint32_t spmd_get_nonsecure_ffa_version(void)
+{
+	uint32_t version;
+
+	spin_lock(&spmd_version_lock);
+	version = nonsecure_ffa_version;
+	spin_unlock(&spmd_version_lock);
+	return version;
+}
+
+static bool spmd_ffa_versions_are_compatible(uint32_t caller, uint32_t callee)
+{
+	/*
+	 * A caller version is compatible with a callee version when their major
+	 * versions match and the caller's minor version does not exceed the callee's.
+	 * For example, caller v1.1 is compatible with callee v1.3.
+	 */
+	return (((caller >> FFA_VERSION_MAJOR_SHIFT) &
+		 FFA_VERSION_MAJOR_MASK) ==
+		((callee >> FFA_VERSION_MAJOR_SHIFT) &
+		 FFA_VERSION_MAJOR_MASK)) &&
+	       ((caller & FFA_VERSION_MINOR_MASK) <=
+	       (callee & FFA_VERSION_MINOR_MASK));
+}
+
+static bool spmd_spmc_uses_legacy_version_negotiation(void)
+{
+	uint32_t spmc_version = MAKE_FFA_VERSION(spmc_attrs.major_version,
+						 spmc_attrs.minor_version);
+
+	return spmc_version < MAKE_FFA_VERSION(1U, 3U);
+}
+
+/*
+ * A successful negotiation must return a non-Null, non-error version that is
+ * compatible with the requested version.
+ */
+static bool spmd_ffa_version_response_is_compatible(
+						uint32_t requested_version,
+						uint32_t returned_version)
+{
+	return (returned_version != FFA_VERSION_NULL) &&
+	       ((returned_version & FFA_VERSION_BIT31_MASK) == 0U) &&
+	       spmd_ffa_versions_are_compatible(requested_version,
+						returned_version);
+}
+
+static void spmd_try_set_nonsecure_ffa_version(uint32_t query_type,
+						  uint32_t requested_version,
+						  uint32_t returned_version)
+{
+	/* Only a negotiation query can change the negotiated version. */
+	if (query_type != FFA_VERSION_QUERY_TYPE_NEGOTIATE) {
+		return;
+	}
+
+	if (!spmd_ffa_version_response_is_compatible(requested_version,
+						     returned_version)) {
+		return;
+	}
+
+	spin_lock(&spmd_version_lock);
+	if (!spmd_spmc_uses_legacy_version_negotiation() ||
+	    !nonsecure_ffa_version_locked) {
+		nonsecure_ffa_version = requested_version;
+	}
+	spin_unlock(&spmd_version_lock);
+}
+
+/*
+ * Before FF-A v1.3, an SPMC does not use the Null version to report failed
+ * renegotiation after the first non-FFA_VERSION ABI. The response alone
+ * therefore cannot show whether negotiation succeeded, so track the lock in
+ * the SPMD.
+ */
+static void spmd_legacy_lock_nonsecure_ffa_version(void)
+{
+	if (!spmd_spmc_uses_legacy_version_negotiation()) {
+		return;
+	}
+
+	spin_lock(&spmd_version_lock);
+	nonsecure_ffa_version_locked = true;
+	spin_unlock(&spmd_version_lock);
+}
 
 /*******************************************************************************
  * SPM Core entry point information. Discovered on the primary core and reused
@@ -71,7 +167,7 @@ static entry_point_info_t *spmc_ep_info;
  ******************************************************************************/
 spmd_spm_core_context_t *spmd_get_context(void)
 {
-	return &spm_core_context[plat_my_core_pos()];
+	return PER_CPU_CUR(spm_core_context);
 }
 
 /*******************************************************************************
@@ -103,23 +199,22 @@ static uint64_t spmd_smc_forward(uint32_t smc_fid,
  * Builds an SPMD to SPMC direct message request.
  *****************************************************************************/
 void spmd_build_spmc_message(gp_regs_t *gpregs, uint8_t target_func,
-			     unsigned long long message)
+			     unsigned long long x3_payload,
+			     unsigned long long x4_payload)
 {
 	write_ctx_reg(gpregs, CTX_GPREG_X0, FFA_MSG_SEND_DIRECT_REQ_SMC32);
 	write_ctx_reg(gpregs, CTX_GPREG_X1,
 		(SPMD_DIRECT_MSG_ENDPOINT_ID << FFA_DIRECT_MSG_SOURCE_SHIFT) |
 		 spmd_spmc_id_get());
 	write_ctx_reg(gpregs, CTX_GPREG_X2, BIT(31) | target_func);
-	write_ctx_reg(gpregs, CTX_GPREG_X3, message);
+	write_ctx_reg(gpregs, CTX_GPREG_X3, x3_payload);
+	write_ctx_reg(gpregs, CTX_GPREG_X4, x4_payload);
 
-	/* Zero out x4-x7 for the direct request emitted towards the SPMC. */
-	write_ctx_reg(gpregs, CTX_GPREG_X4, 0);
+	/* Zero out x5-x7 for the direct request emitted towards the SPMC. */
 	write_ctx_reg(gpregs, CTX_GPREG_X5, 0);
 	write_ctx_reg(gpregs, CTX_GPREG_X6, 0);
 	write_ctx_reg(gpregs, CTX_GPREG_X7, 0);
 }
-
-
 /*******************************************************************************
  * This function takes an SPMC context pointer and performs a synchronous
  * SPMC entry.
@@ -135,6 +230,7 @@ uint64_t spmd_spm_core_sync_entry(spmd_spm_core_context_t *spmc_ctx)
 	/* Restore the context assigned above */
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_restore(SECURE);
+	cm_el2_sysregs_context_restore_gic(SECURE);
 #else
 	cm_el1_sysregs_context_restore(SECURE);
 #endif
@@ -146,6 +242,7 @@ uint64_t spmd_spm_core_sync_entry(spmd_spm_core_context_t *spmc_ctx)
 	/* Save secure state */
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_save(SECURE);
+	cm_el2_sysregs_context_save_gic(SECURE);
 #else
 	cm_el1_sysregs_context_save(SECURE);
 #endif
@@ -172,6 +269,24 @@ __dead2 void spmd_spm_core_sync_exit(uint64_t rc)
 	spmd_spm_core_exit(ctx->c_rt_ctx, rc);
 
 	panic();
+}
+
+void spmd_setup_context(unsigned int core_id)
+{
+	cpu_context_t *cpu_ctx;
+
+	PER_CPU_CUR(spm_core_context)->state = SPMC_STATE_OFF;
+
+	/* Setup an initial cpu context for the SPMC. */
+	cpu_ctx = &(PER_CPU_CUR(spm_core_context)->cpu_ctx);
+	cm_setup_context(cpu_ctx, spmc_ep_info);
+
+	/*
+	 * Pass the core linear ID to the SPMC through x4.
+	 * (TF-A implementation defined behavior helping
+	 * a legacy TOS migration to adopt FF-A).
+	 */
+	write_ctx_reg(get_gpregs_ctx(cpu_ctx), CTX_GPREG_X4, core_id);
 }
 
 /*******************************************************************************
@@ -216,9 +331,12 @@ static uint64_t spmd_secure_interrupt_handler(uint32_t id,
 					      void *handle,
 					      void *cookie)
 {
+	(void)id;
+	(void)cookie;
+
 	spmd_spm_core_context_t *ctx = spmd_get_context();
 	gp_regs_t *gpregs = get_gpregs_ctx(&ctx->cpu_ctx);
-	int64_t rc;
+	uint64_t rc;
 
 	/* Sanity check the security state when the exception was generated */
 	assert(get_interrupt_src_ss(flags) == NON_SECURE);
@@ -229,6 +347,7 @@ static uint64_t spmd_secure_interrupt_handler(uint32_t id,
 	/* Save the non-secure context before entering SPMC */
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_save(NON_SECURE);
+	cm_el2_sysregs_context_save_gic(NON_SECURE);
 #else
 	cm_el1_sysregs_context_save(NON_SECURE);
 
@@ -258,13 +377,14 @@ static uint64_t spmd_secure_interrupt_handler(uint32_t id,
 	rc = spmd_spm_core_sync_entry(ctx);
 
 	if (rc != 0ULL) {
-		ERROR("%s failed (%" PRId64 ") on CPU%u\n", __func__, rc, plat_my_core_pos());
+		ERROR("%s failed (0x%" PRIx64 ") on CPU%u\n", __func__, rc, plat_my_core_pos());
 	}
 
 	ctx->secure_interrupt_ongoing = false;
 
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_restore(NON_SECURE);
+	cm_el2_sysregs_context_restore_gic(NON_SECURE);
 #else
 	cm_el1_sysregs_context_restore(NON_SECURE);
 
@@ -281,16 +401,35 @@ static uint64_t spmd_secure_interrupt_handler(uint32_t id,
 #if (EL3_EXCEPTION_HANDLING == 0)
 /*******************************************************************************
  * spmd_group0_interrupt_handler_nwd
+ *
  * Group0 secure interrupt in the normal world are trapped to EL3. Delegate the
  * handling of the interrupt to the platform handler, and return only upon
  * successfully handling the Group0 interrupt.
+ *
+ * NOTE: the generic handle_interrupt_exception entry calls
+ * plat_ic_get_pending_interrupt_type to perform a first triage and route to
+ * the corresponding interrupt handler based on the interrupt type.
+ * A registered handler must not assume that the HPPI hasn't changed from the
+ * top level handler until reaching to it. The first thing a handler must do is
+ * attempting to acknowledge the interrupt and process it if it's a valid
+ * INTID. Meanwhile, the interrupt might have been acknowledged by another
+ * PE, or another high priority interrupt got asserted, or any other valid
+ * reason for the HPPI to change. The reasoning is the same for an interrupt
+ * delegated by lower EL through the FFA_EL3_INTR_HANDLE interface.
+ * For a G0 interrupt triggered while secure world runs, the first triage is
+ * done by lower EL e.g. S-EL2 and routes it to EL3 for handling. Once there,
+ * the HPPI might have changed so the same rules as above apply.
+ *
  ******************************************************************************/
 static uint64_t spmd_group0_interrupt_handler_nwd(uint32_t id,
 						  uint32_t flags,
 						  void *handle,
 						  void *cookie)
 {
-	uint32_t intid;
+
+	(void)cookie;
+
+	uint32_t intid, intr_raw;
 
 	/* Sanity check the security state when the exception was generated. */
 	assert(get_interrupt_src_ss(flags) == NON_SECURE);
@@ -300,9 +439,12 @@ static uint64_t spmd_group0_interrupt_handler_nwd(uint32_t id,
 
 	assert(id == INTR_ID_UNAVAILABLE);
 
-	assert(plat_ic_get_pending_interrupt_type() == INTR_TYPE_EL3);
+	intr_raw = plat_ic_acknowledge_interrupt();
+	intid = plat_ic_get_interrupt_id(intr_raw);
 
-	intid = plat_ic_acknowledge_interrupt();
+	if (intid == INTR_ID_UNAVAILABLE) {
+		return 0U;
+	}
 
 	if (plat_spmd_handle_group0_interrupt(intid) < 0) {
 		ERROR("Group0 interrupt %u not handled\n", intid);
@@ -318,21 +460,27 @@ static uint64_t spmd_group0_interrupt_handler_nwd(uint32_t id,
 
 /*******************************************************************************
  * spmd_handle_group0_intr_swd
+ *
  * SPMC delegates handling of Group0 secure interrupt to EL3 firmware using
  * FFA_EL3_INTR_HANDLE SMC call. Further, SPMD delegates the handling of the
  * interrupt to the platform handler, and returns only upon successfully
  * handling the Group0 interrupt.
+ *
+ * NOTE: see spmd_group0_interrupt_handler_nwd note section.
  ******************************************************************************/
 static uint64_t spmd_handle_group0_intr_swd(void *handle)
 {
-	uint32_t intid;
+	uint32_t intid, intr_raw;
 
 	/* Sanity check the pointer to this cpu's context */
 	assert(handle == cm_get_context(SECURE));
 
-	assert(plat_ic_get_pending_interrupt_type() == INTR_TYPE_EL3);
+	intr_raw = plat_ic_acknowledge_interrupt();
+	intid = plat_ic_get_interrupt_id(intr_raw);
 
-	intid = plat_ic_acknowledge_interrupt();
+	if (intid == INTR_ID_UNAVAILABLE) {
+		return 0U;
+	}
 
 	/*
 	 * TODO: Currently due to a limitation in SPMD implementation, the
@@ -354,7 +502,7 @@ static uint64_t spmd_handle_group0_intr_swd(void *handle)
 		 FFA_PARAM_MBZ);
 }
 
-#if ENABLE_RME && SPMD_SPM_AT_SEL2 && !RESET_TO_BL31
+#if SPMD_SPM_AT_SEL2 && !RESET_TO_BL31
 static int spmd_dynamic_map_mem(uintptr_t base_addr, size_t size,
 				 unsigned int attr, uintptr_t *align_addr,
 				 size_t *align_size)
@@ -438,15 +586,13 @@ static void spmd_do_sec_cpy(uintptr_t root_base_addr, uintptr_t sec_base_addr,
 		panic();
 	}
 }
-#endif /* ENABLE_RME && SPMD_SPM_AT_SEL2 && !RESET_TO_BL31 */
+#endif /* SPMD_SPM_AT_SEL2 && !RESET_TO_BL31 */
 
 /*******************************************************************************
  * Loads SPMC manifest and inits SPMC.
  ******************************************************************************/
 static int spmd_spmc_init(void *pm_addr)
 {
-	cpu_context_t *cpu_ctx;
-	unsigned int core_id;
 	uint32_t ep_attr, flags;
 	int rc;
 	const struct dyn_cfg_dtb_info_t *image_info __unused;
@@ -540,41 +686,29 @@ static int spmd_spmc_init(void *pm_addr)
 					     DISABLE_ALL_EXCEPTIONS);
 	}
 
-#if ENABLE_RME && SPMD_SPM_AT_SEL2 && !RESET_TO_BL31
-	image_info = FCONF_GET_PROPERTY(dyn_cfg, dtb, TOS_FW_CONFIG_ID);
-	assert(image_info != NULL);
+#if SPMD_SPM_AT_SEL2 && !RESET_TO_BL31
+	if (is_feat_rme_supported()) {
+		image_info = FCONF_GET_PROPERTY(dyn_cfg, dtb, TOS_FW_CONFIG_ID);
+		assert(image_info != NULL);
 
-	if ((image_info->config_addr == 0UL) ||
-	    (image_info->secondary_config_addr == 0UL) ||
-	    (image_info->config_max_size == 0UL)) {
-		return -EINVAL;
+		if ((image_info->config_addr == 0UL) ||
+		    (image_info->secondary_config_addr == 0UL) ||
+		    (image_info->config_max_size == 0UL)) {
+			return -EINVAL;
+		}
+
+		/* Copy manifest from root->secure region */
+		spmd_do_sec_cpy(image_info->config_addr,
+				image_info->secondary_config_addr,
+				image_info->config_max_size);
+
+		/* Update ep info of BL32 */
+		assert(spmc_ep_info != NULL);
+		spmc_ep_info->args.arg0 = image_info->secondary_config_addr;
 	}
+#endif /* SPMD_SPM_AT_SEL2 && !RESET_TO_BL31 */
 
-	/* Copy manifest from root->secure region */
-	spmd_do_sec_cpy(image_info->config_addr,
-			image_info->secondary_config_addr,
-			image_info->config_max_size);
-
-	/* Update ep info of BL32 */
-	assert(spmc_ep_info != NULL);
-	spmc_ep_info->args.arg0 = image_info->secondary_config_addr;
-#endif /* ENABLE_RME && SPMD_SPM_AT_SEL2 && !RESET_TO_BL31 */
-
-	/* Set an initial SPMC context state for all cores. */
-	for (core_id = 0U; core_id < PLATFORM_CORE_COUNT; core_id++) {
-		spm_core_context[core_id].state = SPMC_STATE_OFF;
-
-		/* Setup an initial cpu context for the SPMC. */
-		cpu_ctx = &spm_core_context[core_id].cpu_ctx;
-		cm_setup_context(cpu_ctx, spmc_ep_info);
-
-		/*
-		 * Pass the core linear ID to the SPMC through x4.
-		 * (TF-A implementation defined behavior helping
-		 * a legacy TOS migration to adopt FF-A).
-		 */
-		write_ctx_reg(get_gpregs_ctx(cpu_ctx), CTX_GPREG_X4, core_id);
-	}
+	spmd_setup_context(plat_my_core_pos());
 
 	/* Register power management hooks with PSCI */
 	psci_register_spd_pm_hook(&spmd_pm);
@@ -634,6 +768,8 @@ int spmd_setup(void)
 {
 	int rc;
 	void *spmc_manifest;
+	struct transfer_list_header *tl __maybe_unused;
+	struct transfer_list_entry *te __maybe_unused;
 
 	/*
 	 * If the SPMC is at EL3, then just initialise it directly. The
@@ -659,11 +795,61 @@ int spmd_setup(void)
 	/* Under no circumstances will this parameter be 0 */
 	assert(spmc_ep_info->pc != 0ULL);
 
+
+#if TRANSFER_LIST && !RESET_TO_BL31
+	tl = (struct transfer_list_header *)spmc_ep_info->args.arg3;
+	te = transfer_list_find(tl, TL_TAG_DT_SPMC_MANIFEST);
+	if (te == NULL) {
+		WARN("SPM Core manifest absent in TRANSFER_LIST.\n");
+		return -ENOENT;
+	}
+
+	spmc_manifest = (void *)transfer_list_entry_data(te);
+
+	/* Change the DT in the handoff */
+	if (sizeof(spmc_ep_info->args.arg0) == sizeof(uint64_t)) {
+		spmc_ep_info->args.arg0 = (uintptr_t)spmc_manifest;
+	} else {
+		spmc_ep_info->args.arg3 = (uintptr_t)spmc_manifest;
+	}
+#elif TRANSFER_LIST && RESET_TO_BL31
+	/*
+	 * With RESET_TO_BL31, TRANSFER_LIST does not guarantee a secure
+	 * transfer list for the SPMC. Dynamically check the handoff registers
+	 * and fall back gracefully.
+	 */
+	tl = (struct transfer_list_header *)spmc_ep_info->args.arg3;
+	if (transfer_list_check_header(tl) != TL_OPS_NON) {
+		te = transfer_list_find(tl, TL_TAG_DT_SPMC_MANIFEST);
+		if (te == NULL) {
+			WARN("SPM Core manifest absent in TRANSFER_LIST.\n");
+			return -ENOENT;
+		}
+
+		spmc_manifest = (void *)transfer_list_entry_data(te);
+		spmc_manifest_from_tl = true;
+
+		/* Change the DT in the handoff */
+		if (sizeof(spmc_ep_info->args.arg0) == sizeof(uint64_t)) {
+			spmc_ep_info->args.arg0 = (uintptr_t)spmc_manifest;
+		} else {
+			spmc_ep_info->args.arg3 = (uintptr_t)spmc_manifest;
+		}
+	} else {
+		/*
+		 * Check if BL32 ep_info has a reference to 'tos_fw_config'. This will
+		 * be used as a manifest for the SPM Core at the next lower EL/mode.
+		 */
+		spmc_manifest = (void *)spmc_ep_info->args.arg0;
+	}
+#else
 	/*
 	 * Check if BL32 ep_info has a reference to 'tos_fw_config'. This will
 	 * be used as a manifest for the SPM Core at the next lower EL/mode.
 	 */
 	spmc_manifest = (void *)spmc_ep_info->args.arg0;
+#endif
+
 	if (spmc_manifest == NULL) {
 		WARN("Invalid or absent SPM Core manifest.\n");
 		return 0;
@@ -693,9 +879,14 @@ uint64_t spmd_smc_switch_state(uint32_t smc_fid,
 {
 	unsigned int secure_state_in = (secure_origin) ? SECURE : NON_SECURE;
 	unsigned int secure_state_out = (!secure_origin) ? SECURE : NON_SECURE;
-	uint32_t version_in = (secure_origin) ? secure_ffa_version : nonsecure_ffa_version;
-	uint32_t version_out = (!secure_origin) ? secure_ffa_version : nonsecure_ffa_version;
+	uint32_t ns_ffa_version;
+	uint32_t version_in;
+	uint32_t version_out;
 	void *ctx_out;
+
+	ns_ffa_version = spmd_get_nonsecure_ffa_version();
+	version_in = (secure_origin) ? secure_ffa_version : ns_ffa_version;
+	version_out = (!secure_origin) ? secure_ffa_version : ns_ffa_version;
 
 #if SPMD_SPM_AT_SEL2
 	if ((secure_state_out == SECURE) && (is_sve_hint_set(flags) == true)) {
@@ -710,6 +901,7 @@ uint64_t spmd_smc_switch_state(uint32_t smc_fid,
 	/* Save incoming security state */
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_save(secure_state_in);
+	cm_el2_sysregs_context_save_gic(secure_state_in);
 #else
 	cm_el1_sysregs_context_save(secure_state_in);
 #if CTX_INCLUDE_FPREGS || CTX_INCLUDE_SVE_REGS
@@ -721,6 +913,7 @@ uint64_t spmd_smc_switch_state(uint32_t smc_fid,
 	/* Restore outgoing security state */
 #if SPMD_SPM_AT_SEL2
 	cm_el2_sysregs_context_restore(secure_state_out);
+	cm_el2_sysregs_context_restore_gic(secure_state_out);
 #else
 	cm_el1_sysregs_context_restore(secure_state_out);
 #if CTX_INCLUDE_FPREGS || CTX_INCLUDE_SVE_REGS
@@ -841,6 +1034,8 @@ uint64_t spmd_ffa_smc_handler(uint32_t smc_fid,
 			      void *handle,
 			      uint64_t flags)
 {
+	uint32_t spmc_version;
+
 	if (is_spmc_at_el3()) {
 		/*
 		 * If we have an SPMC at EL3 allow handling of the SMC first.
@@ -853,17 +1048,257 @@ uint64_t spmd_ffa_smc_handler(uint32_t smc_fid,
 						handle, flags);
 		}
 	}
+
+	spmc_version = MAKE_FFA_VERSION(spmc_attrs.major_version,
+					spmc_attrs.minor_version);
 	return spmd_smc_handler(smc_fid, x1, x2, x3, x4, cookie,
-				handle, flags, spmc_nwd_ffa_version);
+				handle, flags, spmc_version);
 }
 
 static uint32_t get_common_ffa_version(uint32_t secure_ffa_version)
 {
-	if (secure_ffa_version <= nonsecure_ffa_version) {
+	uint32_t ns_version = spmd_get_nonsecure_ffa_version();
+
+	if (secure_ffa_version <= ns_version) {
 		return secure_ffa_version;
-	} else {
-		return nonsecure_ffa_version;
 	}
+	return ns_version;
+}
+
+static bool spmd_ffa_version_response_is_valid(gp_regs_t *gpregs,
+						uint64_t rc)
+{
+	return (rc == 0ULL) &&
+	       (SMC_GET_GP(gpregs, CTX_GPREG_X0) ==
+			FFA_MSG_SEND_DIRECT_RESP_SMC32) &&
+	       (SMC_GET_GP(gpregs, CTX_GPREG_X2) ==
+			(FFA_FWK_MSG_BIT | SPMD_FWK_MSG_FFA_VERSION_RESP));
+}
+
+static uint64_t spmd_forward_ffa_version(uint64_t x1,
+					 uint64_t x2,
+					 uint64_t x3,
+					 uint64_t x4,
+					 void *cookie,
+					 void *handle,
+					 uint64_t flags)
+{
+	spmd_spm_core_context_t *ctx;
+	gp_regs_t *gpregs;
+	bool secure_origin = is_caller_secure(flags);
+	int ret;
+	uint32_t input_flags;
+	uint32_t input_version;
+	uint32_t query_type;
+	uint32_t spmc_version;
+	uint64_t rc;
+
+	input_version = (uint32_t)(0xFFFFFFFFUL & x1);
+	input_flags = (uint32_t)(0xFFFFFFFFUL & x2);
+	query_type = input_flags & FFA_VERSION_QUERY_TYPE_MASK;
+	spmc_version = MAKE_FFA_VERSION(spmc_attrs.major_version,
+					spmc_attrs.minor_version);
+
+	/*
+	 * A co-resident EL3 SPMC can handle the original FFA_VERSION call
+	 * directly.
+	 */
+	if (is_spmc_at_el3()) {
+		(void)spmc_smc_handler(FFA_VERSION, secure_origin,
+				       x1, x2, x3, x4, cookie,
+				       handle, flags);
+		ret = (int)SMC_GET_GP(handle, CTX_GPREG_X0);
+		spmd_try_set_nonsecure_ffa_version(query_type, input_version,
+						   (uint32_t)ret);
+
+		SMC_RET8(handle, (uint32_t)ret,
+			 FFA_TARGET_INFO_MBZ,
+			 FFA_TARGET_INFO_MBZ,
+			 FFA_PARAM_MBZ, FFA_PARAM_MBZ,
+			 FFA_PARAM_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ);
+	}
+
+	/*
+	 * FF-A v1.0 does not support the framework version message. Return the
+	 * version advertised by the lower-EL SPMC instead.
+	 */
+	if ((spmc_attrs.major_version == 1U) &&
+	    (spmc_attrs.minor_version == 0U)) {
+		ret = (int)spmc_version;
+		spmd_try_set_nonsecure_ffa_version(query_type, input_version,
+						   (uint32_t)ret);
+
+		SMC_RET8(handle, (uint32_t)ret,
+			 FFA_TARGET_INFO_MBZ,
+			 FFA_TARGET_INFO_MBZ,
+			 FFA_PARAM_MBZ, FFA_PARAM_MBZ,
+			 FFA_PARAM_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ);
+	}
+
+	/*
+	 * Forward the request to a later lower-EL SPMC using the framework
+	 * version message.
+	 */
+	ctx = spmd_get_context();
+	gpregs = get_gpregs_ctx(&ctx->cpu_ctx);
+
+	/* Save non-secure system registers context. */
+#if SPMD_SPM_AT_SEL2
+	cm_el2_sysregs_context_save(NON_SECURE);
+	cm_el2_sysregs_context_save_gic(NON_SECURE);
+#else
+	cm_el1_sysregs_context_save(NON_SECURE);
+#endif
+
+	/*
+	 * The incoming call has FFA_VERSION in X0, the requested version in X1,
+	 * and query flags in X2. Build the framework direct request with the
+	 * function ID in X2, requested version in X3, and query flags in X4.
+	 */
+	spmd_build_spmc_message(gpregs,
+				SPMD_FWK_MSG_FFA_VERSION_REQ,
+				input_version, input_flags);
+
+	/*
+	 * Ensure x8-x17 NS GP register values are untouched when returning from
+	 * the SPMC.
+	 */
+	write_ctx_reg(gpregs, CTX_GPREG_X8, SMC_GET_GP(handle, CTX_GPREG_X8));
+	write_ctx_reg(gpregs, CTX_GPREG_X9, SMC_GET_GP(handle, CTX_GPREG_X9));
+	write_ctx_reg(gpregs, CTX_GPREG_X10, SMC_GET_GP(handle, CTX_GPREG_X10));
+	write_ctx_reg(gpregs, CTX_GPREG_X11, SMC_GET_GP(handle, CTX_GPREG_X11));
+	write_ctx_reg(gpregs, CTX_GPREG_X12, SMC_GET_GP(handle, CTX_GPREG_X12));
+	write_ctx_reg(gpregs, CTX_GPREG_X13, SMC_GET_GP(handle, CTX_GPREG_X13));
+	write_ctx_reg(gpregs, CTX_GPREG_X14, SMC_GET_GP(handle, CTX_GPREG_X14));
+	write_ctx_reg(gpregs, CTX_GPREG_X15, SMC_GET_GP(handle, CTX_GPREG_X15));
+	write_ctx_reg(gpregs, CTX_GPREG_X16, SMC_GET_GP(handle, CTX_GPREG_X16));
+	write_ctx_reg(gpregs, CTX_GPREG_X17, SMC_GET_GP(handle, CTX_GPREG_X17));
+
+	rc = spmd_spm_core_sync_entry(ctx);
+
+	if (!spmd_ffa_version_response_is_valid(gpregs, rc)) {
+		ERROR("Failed to forward FFA_VERSION\n");
+		ret = FFA_ERROR_NOT_SUPPORTED;
+	} else {
+		ret = (int)SMC_GET_GP(gpregs, CTX_GPREG_X3);
+		spmd_try_set_nonsecure_ffa_version(query_type, input_version,
+						   (uint32_t)ret);
+	}
+
+	/*
+	 * x0-x4 are updated by spmd_smc_forward below. Zero out x5-x7 in the
+	 * FFA_VERSION response.
+	 */
+	write_ctx_reg(gpregs, CTX_GPREG_X5, 0);
+	write_ctx_reg(gpregs, CTX_GPREG_X6, 0);
+	write_ctx_reg(gpregs, CTX_GPREG_X7, 0);
+
+	/*
+	 * Return the FFA_VERSION result received from the SPMC in X3 to the
+	 * non-secure caller in X0.
+	 */
+	return spmd_smc_forward(ret, true, FFA_PARAM_MBZ,
+				FFA_PARAM_MBZ, FFA_PARAM_MBZ,
+				FFA_PARAM_MBZ, cookie, gpregs,
+				flags, spmc_version);
+}
+
+
+/*******************************************************************************
+ * Handle an FFA_VERSION request.
+ ******************************************************************************/
+static uint64_t spmd_ffa_version_handler(uint64_t x1,
+					 uint64_t x2,
+					 uint64_t x3,
+					 uint64_t x4,
+					 void *cookie,
+					 void *handle,
+					 uint64_t flags)
+{
+	spmd_spm_core_context_t *ctx = spmd_get_context();
+	bool secure_origin = is_caller_secure(flags);
+	int ret;
+	uint32_t input_flags;
+	uint32_t input_version;
+	uint32_t query_type;
+	uint32_t spmc_version;
+
+	input_version = (uint32_t)(0xFFFFFFFFUL & x1);
+	input_flags = (uint32_t)(0xFFFFFFFFUL & x2);
+	query_type = input_flags & FFA_VERSION_QUERY_TYPE_MASK;
+	spmc_version = MAKE_FFA_VERSION(spmc_attrs.major_version,
+					spmc_attrs.minor_version);
+
+	/* Validate the input before considering the SPMC state. */
+	if (((input_version & FFA_VERSION_BIT31_MASK) != 0U) ||
+	    (query_type > FFA_VERSION_QUERY_TYPE_GET_NEGOTIATED)) {
+		ret = SMC_ARCH_CALL_INVAL_PARAM;
+		goto out;
+	}
+
+	/* The SPMC state is not used when the SPMC resides at EL3. */
+	if (!is_spmc_at_el3() && (ctx->state == SPMC_STATE_RESET)) {
+		ret = FFA_ERROR_NOT_SUPPORTED;
+		goto out;
+	}
+
+	switch (query_type) {
+	case FFA_VERSION_QUERY_TYPE_NEGOTIATE:
+		/*
+		 * Negotiation between secure endpoints was completed at SPMC
+		 * startup. A subsequent secure request is a nop.
+		 */
+		if (secure_origin) {
+			ret = (int)spmc_version;
+			break;
+		}
+
+		return spmd_forward_ffa_version(x1, x2, x3, x4, cookie,
+						handle, flags);
+
+	case FFA_VERSION_QUERY_TYPE_COMPATIBILITY:
+		if (secure_origin) {
+			/* The secure caller is querying the SPMD. */
+			ret = MAKE_FFA_VERSION(FFA_VERSION_MAJOR,
+					       FFA_VERSION_MINOR);
+		} else if (spmd_ffa_versions_are_compatible(input_version,
+							    spmc_version)) {
+			/* The advertised SPMC version is compatible. */
+			ret = (int)spmc_version;
+		} else if (spmd_spmc_uses_legacy_version_negotiation()) {
+			/*
+			 * Before v1.3, the negotiated version is treated as the only
+			 * supported version, so this query need not be forwarded.
+			 */
+			ret = (int)spmc_version;
+		} else {
+			/* The SPMC may implement another compatible version. */
+			return spmd_forward_ffa_version(x1, x2, x3, x4,
+							cookie, handle, flags);
+		}
+		break;
+
+	case FFA_VERSION_QUERY_TYPE_GET_NEGOTIATED:
+		/*
+		 * Return the version negotiated at SPMC startup to a secure
+		 * caller, or the normal world's negotiated version otherwise.
+		 */
+		ret = secure_origin ?
+			(int)spmc_version :
+			(int)spmd_get_nonsecure_ffa_version();
+		break;
+
+	default:
+		/* The query type was validated above. */
+		assert(false);
+		ret = SMC_ARCH_CALL_INVAL_PARAM;
+		break;
+	}
+
+out:
+	SMC_RET8(handle, (uint32_t)ret, FFA_TARGET_INFO_MBZ,
+		 FFA_TARGET_INFO_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ,
+		 FFA_PARAM_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ);
 }
 
 /*******************************************************************************
@@ -883,7 +1318,6 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 	spmd_spm_core_context_t *ctx = spmd_get_context();
 	bool secure_origin;
 	int ret;
-	uint32_t input_version;
 
 	/* Determine which security state this SMC originated from */
 	secure_origin = is_caller_secure(flags);
@@ -906,11 +1340,7 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 	}
 
 	if ((!secure_origin) && (smc_fid != FFA_VERSION)) {
-		/*
-		 * Once the caller invokes any FF-A ABI other than FFA_VERSION,
-		 * the version negotiation phase is complete.
-		 */
-		nonsecure_version_negotiated = true;
+		spmd_legacy_lock_nonsecure_ffa_version();
 	}
 
 	switch (smc_fid) {
@@ -944,135 +1374,8 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 		break; /* not reached */
 
 	case FFA_VERSION:
-		input_version = (uint32_t)(0xFFFFFFFF & x1);
-		/*
-		 * If caller is secure and SPMC was initialized,
-		 * return FFA_VERSION of SPMD.
-		 * If caller is non secure and SPMC was initialized,
-		 * forward to the EL3 SPMC if enabled, otherwise send a
-		 * framework message to the SPMC at the lower EL to
-		 * negotiate a version that is compatible between the
-		 * normal world and the SPMC.
-		 * Sanity check to "input_version".
-		 * If the EL3 SPMC is enabled, ignore the SPMC state as
-		 * this is not used.
-		 */
-		if ((input_version & FFA_VERSION_BIT31_MASK) ||
-		    (!is_spmc_at_el3() && (ctx->state == SPMC_STATE_RESET))) {
-			ret = FFA_ERROR_NOT_SUPPORTED;
-		} else if (!secure_origin) {
-			if (!nonsecure_version_negotiated) {
-				/*
-				 * Once an FF-A version has been negotiated
-				 * between a caller and a callee, the version
-				 * may not be changed for the lifetime of
-				 * the calling component.
-				 */
-				nonsecure_ffa_version = input_version;
-			}
-
-			if (is_spmc_at_el3()) {
-				/*
-				 * Forward the call directly to the EL3 SPMC, if
-				 * enabled, as we don't need to wrap the call in
-				 * a direct request.
-				 */
-				spmc_nwd_ffa_version =
-					MAKE_FFA_VERSION(FFA_VERSION_MAJOR, FFA_VERSION_MINOR);
-				return spmc_smc_handler(smc_fid, secure_origin,
-							x1, x2, x3, x4, cookie,
-							handle, flags);
-			}
-
-			gp_regs_t *gpregs = get_gpregs_ctx(&ctx->cpu_ctx);
-			uint64_t rc;
-
-			if (spmc_attrs.major_version == 1 &&
-			    spmc_attrs.minor_version == 0) {
-				ret = MAKE_FFA_VERSION(spmc_attrs.major_version,
-						       spmc_attrs.minor_version);
-				spmc_nwd_ffa_version = (uint32_t)ret;
-				SMC_RET8(handle, (uint32_t)ret,
-					 FFA_TARGET_INFO_MBZ,
-					 FFA_TARGET_INFO_MBZ,
-					 FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-					 FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-					 FFA_PARAM_MBZ);
-				break;
-			}
-			/* Save non-secure system registers context */
-#if SPMD_SPM_AT_SEL2
-			cm_el2_sysregs_context_save(NON_SECURE);
-#else
-			cm_el1_sysregs_context_save(NON_SECURE);
-#endif
-
-			/*
-			 * The incoming request has FFA_VERSION as X0 smc_fid
-			 * and requested version in x1. Prepare a direct request
-			 * from SPMD to SPMC with FFA_VERSION framework function
-			 * identifier in X2 and requested version in X3.
-			 */
-			spmd_build_spmc_message(gpregs,
-						SPMD_FWK_MSG_FFA_VERSION_REQ,
-						input_version);
-
-			/*
-			 * Ensure x8-x17 NS GP register values are untouched when returning
-			 * from the SPMC.
-			 */
-			write_ctx_reg(gpregs, CTX_GPREG_X8, SMC_GET_GP(handle, CTX_GPREG_X8));
-			write_ctx_reg(gpregs, CTX_GPREG_X9, SMC_GET_GP(handle, CTX_GPREG_X9));
-			write_ctx_reg(gpregs, CTX_GPREG_X10, SMC_GET_GP(handle, CTX_GPREG_X10));
-			write_ctx_reg(gpregs, CTX_GPREG_X11, SMC_GET_GP(handle, CTX_GPREG_X11));
-			write_ctx_reg(gpregs, CTX_GPREG_X12, SMC_GET_GP(handle, CTX_GPREG_X12));
-			write_ctx_reg(gpregs, CTX_GPREG_X13, SMC_GET_GP(handle, CTX_GPREG_X13));
-			write_ctx_reg(gpregs, CTX_GPREG_X14, SMC_GET_GP(handle, CTX_GPREG_X14));
-			write_ctx_reg(gpregs, CTX_GPREG_X15, SMC_GET_GP(handle, CTX_GPREG_X15));
-			write_ctx_reg(gpregs, CTX_GPREG_X16, SMC_GET_GP(handle, CTX_GPREG_X16));
-			write_ctx_reg(gpregs, CTX_GPREG_X17, SMC_GET_GP(handle, CTX_GPREG_X17));
-
-			rc = spmd_spm_core_sync_entry(ctx);
-
-			if ((rc != 0ULL) ||
-			    (SMC_GET_GP(gpregs, CTX_GPREG_X0) !=
-				FFA_MSG_SEND_DIRECT_RESP_SMC32) ||
-			    (SMC_GET_GP(gpregs, CTX_GPREG_X2) !=
-				(FFA_FWK_MSG_BIT |
-				 SPMD_FWK_MSG_FFA_VERSION_RESP))) {
-				ERROR("Failed to forward FFA_VERSION\n");
-				ret = FFA_ERROR_NOT_SUPPORTED;
-			} else {
-				ret = SMC_GET_GP(gpregs, CTX_GPREG_X3);
-				spmc_nwd_ffa_version = (uint32_t)ret;
-			}
-
-			/*
-			 * x0-x4 are updated by spmd_smc_forward below.
-			 * Zero out x5-x7 in the FFA_VERSION response.
-			 */
-			write_ctx_reg(gpregs, CTX_GPREG_X5, 0);
-			write_ctx_reg(gpregs, CTX_GPREG_X6, 0);
-			write_ctx_reg(gpregs, CTX_GPREG_X7, 0);
-
-			/*
-			 * Return here after SPMC has handled FFA_VERSION.
-			 * The returned SPMC version is held in X3.
-			 * Forward this version in X0 to the non-secure caller.
-			 */
-			return spmd_smc_forward(ret, true, FFA_PARAM_MBZ,
-						FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-						FFA_PARAM_MBZ, cookie, gpregs,
-						flags, spmc_nwd_ffa_version);
-		} else {
-			ret = MAKE_FFA_VERSION(FFA_VERSION_MAJOR,
-					       FFA_VERSION_MINOR);
-		}
-
-		SMC_RET8(handle, (uint32_t)ret, FFA_TARGET_INFO_MBZ,
-			 FFA_TARGET_INFO_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ,
-			 FFA_PARAM_MBZ, FFA_PARAM_MBZ, FFA_PARAM_MBZ);
-		break; /* not reached */
+		return spmd_ffa_version_handler(x1, x2, x3, x4, cookie,
+						handle, flags);
 
 	case FFA_FEATURES:
 		/*
@@ -1142,7 +1445,7 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 		break; /* Not reached */
 
 	case FFA_SPM_ID_GET:
-		if (MAKE_FFA_VERSION(1, 1) > FFA_VERSION_COMPILED) {
+		if (MAKE_FFA_VERSION(1U, 1U) > FFA_VERSION_COMPILED) {
 			return spmd_ffa_error_return(handle,
 						     FFA_ERROR_NOT_SUPPORTED);
 		}
@@ -1239,6 +1542,30 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 	case FFA_RXTX_MAP_SMC64:
 	case FFA_RXTX_UNMAP:
 	case FFA_PARTITION_INFO_GET:
+		/*
+		 * Reuse the Normal-world-only forwarding path without
+		 * applying the Notification2 version check.
+		 */
+		goto nw_only_forward;
+
+#if MAKE_FFA_VERSION(1, 3) <= FFA_VERSION_COMPILED
+	case FFA_NOTIFICATION_BIND2_SMC64:
+	case FFA_NOTIFICATION_UNBIND2_SMC64:
+	case FFA_NOTIFICATION_SET2_SMC64:
+	case FFA_NOTIFICATION_GET2_SMC64:
+		/*
+		 * Extended notification interfaces were introduced in FF-A
+		 * v1.3. Forward them only when both security states support
+		 * v1.3 or later.
+		 */
+		if (get_common_ffa_version(secure_ffa_version) <
+			MAKE_FFA_VERSION(U(1), U(3))) {
+			return spmd_ffa_error_return(
+				handle, FFA_ERROR_NOT_SUPPORTED);
+		}
+
+		goto nw_only_forward;
+#endif
 #if MAKE_FFA_VERSION(1, 1) <= FFA_VERSION_COMPILED
 	case FFA_NOTIFICATION_BITMAP_CREATE:
 	case FFA_NOTIFICATION_BITMAP_DESTROY:
@@ -1250,10 +1577,12 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 	case FFA_NOTIFICATION_INFO_GET_SMC64:
 	case FFA_MSG_SEND2:
 	case FFA_RX_ACQUIRE:
+	case FFA_NS_RES_INFO_GET_SMC64:
 #endif
 	case FFA_MSG_RUN:
+nw_only_forward:
 		/*
-		 * Above calls should be invoked only by the Normal world and
+		 * These interfaces must be invoked only by the Normal world and
 		 * must not be forwarded from Secure world to Normal world.
 		 */
 		if (secure_origin) {
@@ -1261,8 +1590,9 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 						     FFA_ERROR_NOT_SUPPORTED);
 		}
 
-		/* Forward the call to the other world */
-		/* fallthrough */
+		/* Reuse the common cross-world forwarding path below. */
+		goto forward_to_other_world;
+
 	case FFA_MSG_SEND:
 	case FFA_MEM_DONATE_SMC32:
 	case FFA_MEM_DONATE_SMC64:
@@ -1279,6 +1609,7 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 	case FFA_MEM_FRAG_RX:
 	case FFA_SUCCESS_SMC32:
 	case FFA_SUCCESS_SMC64:
+forward_to_other_world:
 		/*
 		 * If there is an ongoing direct request from an SPMD logical
 		 * partition, return an error.
@@ -1340,7 +1671,7 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 		}
 
 		/* Call only supported with SMCCC 1.2+ */
-		if (MAKE_SMCCC_VERSION(SMCCC_MAJOR_VERSION, SMCCC_MINOR_VERSION) < 0x10002) {
+		if (MAKE_SMCCC_VERSION(SMCCC_MAJOR_VERSION, SMCCC_MINOR_VERSION) < 0x10002U) {
 			return spmd_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);
 		}
 
@@ -1361,6 +1692,18 @@ uint64_t spmd_smc_handler(uint32_t smc_fid,
 		} else {
 			return spmd_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);
 		}
+	case FFA_ABORT_SMC32:
+	case FFA_ABORT_SMC64:
+		/* This interface must be invoked only by the Secure world */
+		if (!secure_origin) {
+			return spmd_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);
+		}
+
+		ERROR("SPMC encountered a fatal error. Aborting now\n");
+		panic();
+
+		/* Not reached. */
+		SMC_RET0(handle);
 	default:
 		WARN("SPM: Unsupported call 0x%08x\n", smc_fid);
 		return spmd_ffa_error_return(handle, FFA_ERROR_NOT_SUPPORTED);

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2024, STMicroelectronics - All Rights Reserved
+ * Copyright (C) 2024-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -23,7 +23,7 @@
 #define PMIC_NODE_NOT_FOUND	1
 
 struct regul_handle_s {
-	const uint32_t id;
+	const uint8_t id;
 	uint16_t bypass_mv;
 };
 
@@ -39,6 +39,14 @@ static int dt_get_pmic_node(void *fdt)
 
 	if (node == -FDT_ERR_BADOFFSET) {
 		node = fdt_node_offset_by_compatible(fdt, -1, "st,stpmic2");
+		if (node < 0) {
+			node = fdt_node_offset_by_compatible(fdt, -1,
+							     "st,stpmic2l");
+		}
+		if (node < 0) {
+			node = fdt_node_offset_by_compatible(fdt, -1,
+							     "st,stpmic1l");
+		}
 	}
 
 	return node;
@@ -123,10 +131,11 @@ static int dt_pmic2_i2c_config(struct dt_node_info *i2c_info,
 bool initialize_pmic_i2c(void)
 {
 	int ret;
-	struct dt_node_info i2c_info;
+	uint8_t val;
+	struct dt_node_info i2c_info = { 0 };
 	struct i2c_handle_s *i2c = &i2c_handle;
 	uint32_t i2c_addr = 0U;
-	struct stm32_i2c_init_s i2c_init;
+	struct stm32_i2c_init_s i2c_init = { 0 };
 
 	ret = dt_pmic2_i2c_config(&i2c_info, &i2c_init, &i2c_addr);
 	if (ret < 0) {
@@ -170,7 +179,23 @@ bool initialize_pmic_i2c(void)
 	pmic2->i2c_handle = &i2c_handle;
 	pmic2->i2c_addr = i2c_addr;
 
+	if (stpmic2_get_product_id(pmic2, &val) != 0) {
+		ERROR("Failed to access PMIC\n");
+		panic();
+	}
+	pmic2->ref_id = ((val & PMIC_REF_ID_MASK) >> PMIC_REF_ID_SHIFT);
+
 	return true;
+}
+
+void pmic_switch_off(void)
+{
+	if (stpmic2_switch_off(pmic2) == 0) {
+		udelay(100);
+	}
+
+	/* Shouldn't be reached */
+	panic();
 }
 
 static int pmic2_set_state(const struct regul_description *desc, bool enable)
@@ -280,26 +305,25 @@ static int pmic2_list_voltages(const struct regul_description *desc,
 static int pmic2_set_flag(const struct regul_description *desc, uint16_t flag)
 {
 	struct regul_handle_s *regul = (struct regul_handle_s *)desc->driver_data;
-	uint32_t id = regul->id;
 	int ret = -EPERM;
 
 	VERBOSE("%s: set_flag 0x%x\n", desc->node_name, flag);
 
 	switch (flag) {
 	case REGUL_PULL_DOWN:
-		ret = stpmic2_regulator_set_prop(pmic2, id, STPMIC2_PULL_DOWN, 1U);
+		ret = stpmic2_regulator_set_prop(pmic2, regul->id, STPMIC2_PULL_DOWN, 1U);
 		break;
 	case REGUL_OCP:
-		ret = stpmic2_regulator_set_prop(pmic2, id, STPMIC2_OCP, 1U);
+		ret = stpmic2_regulator_set_prop(pmic2, regul->id, STPMIC2_OCP, 1U);
 		break;
 	case REGUL_SINK_SOURCE:
-		ret = stpmic2_regulator_set_prop(pmic2, id, STPMIC2_SINK_SOURCE, 1U);
+		ret = stpmic2_regulator_set_prop(pmic2, regul->id, STPMIC2_SINK_SOURCE, 1U);
 		break;
 	case REGUL_ENABLE_BYPASS:
-		ret = stpmic2_regulator_set_prop(pmic2, id, STPMIC2_BYPASS, 1U);
+		ret = stpmic2_regulator_set_prop(pmic2, regul->id, STPMIC2_BYPASS, 1U);
 		break;
 	case REGUL_MASK_RESET:
-		ret = stpmic2_regulator_set_prop(pmic2, id, STPMIC2_MASK_RESET, 1U);
+		ret = stpmic2_regulator_set_prop(pmic2, regul->id, STPMIC2_MASK_RESET, 1U);
 		break;
 	default:
 		ERROR("Invalid flag %u", flag);
@@ -327,12 +351,18 @@ int stpmic2_set_prop(const struct regul_description *desc, uint16_t prop, uint32
 	return 0;
 }
 
-static struct regul_ops pmic2_ops = {
+static const struct regul_ops pmic2_ops = {
 	.set_state = pmic2_set_state,
 	.get_state = pmic2_get_state,
 	.set_voltage = pmic2_set_voltage,
 	.get_voltage = pmic2_get_voltage,
 	.list_voltages = pmic2_list_voltages,
+	.set_flag = pmic2_set_flag,
+};
+
+static const struct regul_ops pmic2_gpo_ops = {
+	.set_state = pmic2_set_state,
+	.get_state = pmic2_get_state,
 	.set_flag = pmic2_set_flag,
 };
 
@@ -343,6 +373,7 @@ static struct regul_ops pmic2_ops = {
 
 static struct regul_handle_s pmic2_regul_handles[STPMIC2_NB_REG] = {
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_BUCK1),
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_BUCK1H),
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_BUCK2),
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_BUCK3),
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_BUCK4),
@@ -360,6 +391,12 @@ static struct regul_handle_s pmic2_regul_handles[STPMIC2_NB_REG] = {
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_LDO8),
 
 	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_REFDDR),
+
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_GPO1),
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_GPO2),
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_GPO3),
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_GPO4),
+	DEFINE_PMIC_REGUL_HANDLE(STPMIC2_GPO5),
 };
 
 #define DEFINE_REGUL(rid, name) \
@@ -367,10 +404,19 @@ static struct regul_handle_s pmic2_regul_handles[STPMIC2_NB_REG] = {
 	.node_name = name, \
 	.ops = &pmic2_ops, \
 	.driver_data = &pmic2_regul_handles[rid], \
+	.enable_ramp_delay = 1000, \
+}
+
+#define DEFINE_GPO(rid, name) \
+[rid] = { \
+	.node_name = name, \
+	.ops = &pmic2_gpo_ops, \
+	.driver_data = &pmic2_regul_handles[rid], \
 }
 
 static const struct regul_description pmic2_descs[STPMIC2_NB_REG] = {
 	DEFINE_REGUL(STPMIC2_BUCK1, "buck1"),
+	DEFINE_REGUL(STPMIC2_BUCK1H, "buck1h"),
 	DEFINE_REGUL(STPMIC2_BUCK2, "buck2"),
 	DEFINE_REGUL(STPMIC2_BUCK3, "buck3"),
 	DEFINE_REGUL(STPMIC2_BUCK4, "buck4"),
@@ -388,6 +434,12 @@ static const struct regul_description pmic2_descs[STPMIC2_NB_REG] = {
 	DEFINE_REGUL(STPMIC2_LDO8, "ldo8"),
 
 	DEFINE_REGUL(STPMIC2_REFDDR, "refddr"),
+
+	DEFINE_GPO(STPMIC2_GPO1, "gpo1"),
+	DEFINE_GPO(STPMIC2_GPO2, "gpo2"),
+	DEFINE_GPO(STPMIC2_GPO3, "gpo3"),
+	DEFINE_GPO(STPMIC2_GPO4, "gpo4"),
+	DEFINE_GPO(STPMIC2_GPO5, "gpo5"),
 };
 
 static int register_pmic2(void)
@@ -417,6 +469,19 @@ static int register_pmic2(void)
 		unsigned int i;
 		int ret;
 		const fdt32_t *cuint;
+
+		if (strcmp(reg_name, "buck1") == 0) {
+			bool high;
+
+			ret = stpmic2_is_buck1_high_voltage(pmic2, &high);
+			if (ret != 0) {
+				ERROR("Failed to get buck1 info\n");
+				return ret;
+			}
+			if (high) {
+				reg_name = "buck1h";
+			}
+		}
 
 		for (i = 0; i < STPMIC2_NB_REG; i++) {
 			desc = &pmic2_descs[i];
@@ -467,7 +532,7 @@ static int register_pmic2(void)
 void initialize_pmic(void)
 {
 	int ret;
-	uint8_t val;
+	uint8_t val __maybe_unused;
 
 	ret = initialize_pmic_i2c();
 	if (!ret) {
@@ -475,6 +540,8 @@ void initialize_pmic(void)
 		return;
 	}
 
+#ifdef IMAGE_BL2
+#if LOG_LEVEL >= LOG_LEVEL_INFO
 	if (stpmic2_get_version(pmic2, &val) != 0) {
 		ERROR("Failed to access PMIC\n");
 		panic();
@@ -486,6 +553,8 @@ void initialize_pmic(void)
 		panic();
 	}
 	INFO("PMIC2 product ID = 0x%02x\n", val);
+#endif
+#endif
 
 	ret = register_pmic2();
 	if (ret < 0) {

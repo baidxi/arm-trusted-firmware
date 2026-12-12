@@ -39,6 +39,7 @@ Available storage medias are:
 - ``STM32MP_RAW_NAND``
 - ``STM32MP_SPI_NAND``
 - ``STM32MP_SPI_NOR``
+- ``STM32MP_HYPERFLASH``
 
 Serial boot devices:
 
@@ -50,10 +51,26 @@ to save space and not overflow SYSRAM size, or else the platform won't build or 
 
 Other configuration flags:
 
+- | ``BL33_CFG``: optional HW_CONFIG device-tree blob, added to the FIP.
+  | When unset, BL33 uses its own embedded DT (e.g. ``u-boot.bin``, U-Boot with
+  | its appended DT), which is then covered by the BL33 hash. The ``hw-config``
+  | node must then be removed from the board FW_CONFIG.
+  | Default: unset
 - | ``DTB_FILE_NAME``: to precise board device-tree blob to be used.
   | Default: stm32mp157c-ev1.dtb
 - | ``DWL_BUFFER_BASE``: the 'serial boot' load address of FIP,
   | default location (end of the first 128MB) is used when absent
+- | ``STM32MP_FORCE_MTD_START_OFFSET``: to force the FIP offset on MTD devices.
+  | Requires PSA_FWU_SUPPORT=0.
+  | Default: 0x80000 on NOR, 0x200000 on NAND
+- | ``STM32MP_NAND_FIP_RECOVERY_OFFSET``: NAND offset of a recovery FIP, tried when
+  | the active FIP and its backup blocks are exhausted. Requires PSA_FWU_SUPPORT=0.
+  | Use a partition the same size as the active FIP.
+  | Default: 0 (disabled)
+- | ``STM32MP_PSA_FWU_AB_SUPPORT``: to support PSA FWU A/B system.
+  | It requires ``PSA_FWU_SUPPORT`` to be enabled and is only supported on block
+  | devices with a GPT partition table like SD or eMMC.
+  | Default: 0 (disabled)
 - | ``STM32MP_RECONFIGURE_CONSOLE``: to re-configure crash console (especially after BL2).
   | Default: 0 (disabled)
 - | ``STM32MP_UART_BAUDRATE``: to select UART baud rate.
@@ -75,4 +92,4 @@ Usually, two copies of fsbl are used (fsbl1 and fsbl2) instead of one partition 
 
 --------------
 
-*Copyright (c) 2023-2024, STMicroelectronics - All Rights Reserved*
+*Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved*

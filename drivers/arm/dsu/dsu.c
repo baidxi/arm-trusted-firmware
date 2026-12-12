@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2025-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -76,9 +76,9 @@ void save_dsu_pmu_state(cluster_pmu_state_t *cluster_pmu_state)
 
 void cluster_off_dsu_pmu_context_save(void)
 {
-	unsigned int cluster_pos;
+	unsigned int cluster_pos = plat_cluster_id_by_mpidr(read_mpidr_el1());
 
-	cluster_pos = (unsigned int) plat_cluster_id_by_mpidr(read_mpidr_el1());
+	assert(cluster_pos < ARRAY_SIZE(cluster_pmu_context));
 
 	save_dsu_pmu_state(&cluster_pmu_context[cluster_pos]);
 }
@@ -128,9 +128,9 @@ void restore_dsu_pmu_state(cluster_pmu_state_t *cluster_pmu_state)
 
 void cluster_on_dsu_pmu_context_restore(void)
 {
-	unsigned int cluster_pos;
+	unsigned int cluster_pos = plat_cluster_id_by_mpidr(read_mpidr_el1());
 
-	cluster_pos = (unsigned int) plat_cluster_id_by_mpidr(read_mpidr_el1());
+	assert(cluster_pos < ARRAY_SIZE(cluster_pmu_context));
 
 	restore_dsu_pmu_state(&cluster_pmu_context[cluster_pos]);
 }
@@ -138,12 +138,20 @@ void cluster_on_dsu_pmu_context_restore(void)
 void dsu_driver_init(const dsu_driver_data_t *plat_driver_data)
 {
 	uint64_t actlr_el3 = read_actlr_el3();
+	uint64_t actlr_el2 = read_actlr_el2();
 	uint64_t pwrctlr = read_clusterpwrctlr_el1();
 	uint64_t pwrdn = read_clusterpwrdn_el1();
+	unsigned int pmmdcr_el3 = read_clusterpmmdcr_el3();
 
-	/* enable access to power control registers. */
-	actlr_el3 |= ACTLR_EL3_PWREN_BIT;
+	/* Prohibit PMU event counting in secure state */
+	pmmdcr_el3 &= ~CLUSTERPMMDCR_SPME;
+	write_clusterpmmdcr_el3(pmmdcr_el3);
+
+	/* enable access to power control and PMU registers. */
+	actlr_el3 |= ACTLR_EL3_PWREN_BIT | ACTLR_CLUSTERPMUEN;
 	write_actlr_el3(actlr_el3);
+	actlr_el2 |= ACTLR_CLUSTERPMUEN;
+	write_actlr_el2(actlr_el2);
 
 	UPDATE_REG_FIELD(CLUSTERPWRCTLR_FUNCRET, pwrctlr,
 			plat_driver_data->clusterpwrctlr_funcret);
@@ -162,3 +170,65 @@ void dsu_driver_init(const dsu_driver_data_t *plat_driver_data)
 	write_clusterpwrdn_el1(pwrdn);
 }
 
+#if DSU_PDL2_SUPPORT
+
+/******************************************************************************
+ * dsu_configure_core_l2pd_power_required writes to the NOL2PWRDN bit for the
+ * core, which indicates to the power controller if the CPU L2 power domain can
+ * request power down when all its L1PD cores are powered down.
+ *
+ * Call this function during the plat_psci_ops hooks to configure whether
+ * the core L2 domain should turn off as part of a PSCI powerdown.
+ * power_required==0:
+ *     The L2 domain will turn OFF when the following are both satisfied:
+ *        1: The core's L2 domain is dynamically managed
+ *        2: The core's L1 domain turns off.
+ * power_required=1:
+ *     The L2 domain will remain ON, even if the core's L1 domain turns off.
+ *****************************************************************************/
+void dsu_configure_core_l2pd_power_required(bool power_required)
+{
+	uint64_t l2pd_pwr_ctrl = read_l2pdpwrctlr_el1();
+
+	UPDATE_REG_FIELD(L2PDPWRCTLR_EL1_NOL2PWRDN, l2pd_pwr_ctrl,
+			power_required);
+	write_l2pdpwrctlr_el1(l2pd_pwr_ctrl);
+}
+
+/******************************************************************************
+ * dsu_configure_core_wfi_logicret_ctrl writes to the WFI_LOGICRET_CTRL core
+ * register, setting a timer to enter retention dynamically upon a wfi.
+ *
+ * Call this function during the plat_psci_ops suspend hooks to configure
+ * the conditions under which the core L1 domain enters LOGIC_RET in a standby.
+ * After the suspend finishes, call again with argument 0 to disable the timer.
+ *****************************************************************************/
+void dsu_configure_core_wfi_logicret_ctrl(unsigned int logicret_ctrl)
+{
+	uint64_t cpu_pwr_ctrl = read_cpupwrctlr_el1();
+
+	UPDATE_REG_FIELD(CPUPWRCTLR_EL1_WFI_LOGICRET_CTRL, cpu_pwr_ctrl,
+			logicret_ctrl);
+	write_cpupwrctlr_el1(cpu_pwr_ctrl);
+	isb();
+}
+
+/******************************************************************************
+ * dsu_configure_core_wfi_fullret_ctrl writes to the WFI_FULLRET_CTRL core
+ * register, setting a timer to enter retention dynamically upon a wfi.
+ *
+ * Call this function during the plat_psci_ops suspend hooks to configure
+ * the conditions under which core domains (L1 and L2) enter FULL_RET in a
+ * standby.
+ * After the suspend finishes, call again with argument 0 to disable the timer.
+ *****************************************************************************/
+void dsu_configure_core_wfi_fullret_ctrl(unsigned int fullret_ctrl)
+{
+	uint64_t cpu_pwr_ctrl = read_cpupwrctlr_el1();
+
+	UPDATE_REG_FIELD(CPUPWRCTLR_EL1_WFI_FULLRET_CTRL, cpu_pwr_ctrl,
+			fullret_ctrl);
+	write_cpupwrctlr_el1(cpu_pwr_ctrl);
+	isb();
+}
+#endif /* DSU_PDL2_SUPPORT */

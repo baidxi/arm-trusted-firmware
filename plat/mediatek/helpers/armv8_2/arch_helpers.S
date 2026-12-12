@@ -79,6 +79,9 @@ endfunc plat_mediatek_calc_core_pos
 func plat_core_pos_by_mpidr
 	mov	x1, #MPIDR_AFFLVL_MASK
 	and	x0, x1, x0, lsr #MPIDR_AFF1_SHIFT
+	cmp	x0, #PLATFORM_CORE_COUNT
+	mov	x1, #-1
+	csel	x0, x0, x1, lo
 	ret
 endfunc plat_core_pos_by_mpidr
 
@@ -113,6 +116,28 @@ func plat_reset_handler
 	bl enable_core_ecc
 	mov x30, x10
 #endif
+
+	/* -----------------------------------------------------
+	 * Prohibit DSU PMU event counting in secure state
+	 * before granting lower ELs access to the DSU PMU.
+	 * -----------------------------------------------------
+	 */
+	mrs x1, CLUSTERPMMDCR_EL3
+	bic x1, x1, #CLUSTERPMMDCR_SPME
+	msr CLUSTERPMMDCR_EL3, x1
+
+	/* -----------------------------------------------------
+	 * Enable DSU PMU EL1 write-access for MTK platform.
+	 * Bits [12:10]: CLUSTERPMUEN, SMEN, TSIDEN
+	 * -----------------------------------------------------
+	 */
+	mov x0, #0x1C00
+	mrs x1, actlr_el3
+	orr x1, x1, x0
+	msr actlr_el3, x1
+	mrs x1, actlr_el2
+	orr x1, x1, x0
+	msr actlr_el2, x1
 
 	ret
 endfunc plat_reset_handler

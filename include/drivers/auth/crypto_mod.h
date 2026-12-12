@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,6 +10,9 @@
 #define	CRYPTO_AUTH_VERIFY_ONLY			1
 #define	CRYPTO_HASH_CALC_ONLY			2
 #define	CRYPTO_AUTH_VERIFY_AND_HASH_CALC	3
+
+#include <stddef.h>
+#include <stdint.h>
 
 /* Return values */
 enum crypto_ret_value {
@@ -26,7 +29,8 @@ enum crypto_ret_value {
 
 /* Decryption algorithm */
 enum crypto_dec_algo {
-	CRYPTO_GCM_DECRYPT = 0
+	CRYPTO_GCM_DECRYPT = 0,
+	CRYPTO_CCM_DECRYPT
 };
 
 /* Message digest algorithm */
@@ -118,6 +122,8 @@ int crypto_mod_auth_decrypt(enum crypto_dec_algo dec_algo, void *data_ptr,
 int crypto_mod_calc_hash(enum crypto_md_algo alg, void *data_ptr,
 			 unsigned int data_len,
 			 unsigned char output[CRYPTO_MD_MAX_SIZE]);
+int crypto_mod_tcg_hash(uint32_t alg_id, void *data_ptr, unsigned int data_len,
+			uint8_t *digest);
 #endif /* (CRYPTO_SUPPORT == CRYPTO_HASH_CALC_ONLY) || \
 	  (CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_AND_HASH_CALC) */
 

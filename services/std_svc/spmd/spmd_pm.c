@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -74,6 +74,8 @@ static void spmd_cpu_on_finish_handler(u_register_t unused)
 
 	spin_lock(&g_spmd_pm.lock);
 
+	spmd_setup_context(linear_id);
+
 	/*
 	 * Leave the possibility that the SPMC does not call
 	 * FFA_SECONDARY_EP_REGISTER in which case re-use the
@@ -81,8 +83,8 @@ static void spmd_cpu_on_finish_handler(u_register_t unused)
 	 */
 	if (g_spmd_pm.secondary_ep_locked == true) {
 		/*
-		 * The CPU context has already been initialized at boot time
-		 * (in spmd_spmc_init by a call to cm_setup_context). Adjust
+		 * The CPU context has already been initialized
+		 * (in spmd_setup_context by a call to cm_setup_context). Adjust
 		 * below the target core entry point based on the address
 		 * passed to by FFA_SECONDARY_EP_REGISTER.
 		 */
@@ -125,7 +127,7 @@ static int32_t spmd_cpu_off_handler(u_register_t unused)
 
 	/* Build an SPMD to SPMC direct message request. */
 	gp_regs_t *gpregs = get_gpregs_ctx(&ctx->cpu_ctx);
-	spmd_build_spmc_message(gpregs, FFA_FWK_MSG_PSCI, PSCI_CPU_OFF);
+	spmd_build_spmc_message(gpregs, FFA_FWK_MSG_PSCI, PSCI_CPU_OFF, FFA_PARAM_MBZ);
 
 	/* Clear remaining x8 - x17 at EL3/SEL2 or EL3/SEL1 boundary. */
 	write_ctx_reg(gpregs, CTX_GPREG_X8, 0);

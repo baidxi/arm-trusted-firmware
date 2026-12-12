@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2018-2025, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2018-2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -21,8 +21,8 @@
 #include <plat/common/platform.h>
 #include <plat_arm.h>
 #include <plat_console.h>
-#include <scmi.h>
 
+#include <custom_svc.h>
 #include <def.h>
 #include <plat_fdt.h>
 #include <plat_private.h>
@@ -61,13 +61,21 @@ entry_point_info_t *bl31_plat_get_next_image_ep_info(uint32_t type)
 static inline void bl31_set_default_config(void)
 {
 	bl32_image_ep_info.pc = BL32_BASE;
-	bl32_image_ep_info.spsr = arm_get_spsr_for_bl32_entry();
+	bl32_image_ep_info.spsr = arm_get_spsr(BL32_IMAGE_ID);
 #if defined(SPD_opteed)
 #if (TRANSFER_LIST == 0)
 	/* NS dtb addr passed to optee_os */
 	bl32_image_ep_info.args.arg3 = XILINX_OF_BOARD_DTB_ADDR;
 #endif
 #endif
+
+#if defined(SPD_spmd)
+#if (TRANSFER_LIST == 0)
+	bl32_image_ep_info.args.arg2 = XILINX_OF_BOARD_DTB_ADDR;
+	bl32_image_ep_info.args.arg0 = SPMC_MANIFEST_DTB_ADDR;
+#endif
+#endif
+
 	bl33_image_ep_info.pc = plat_get_ns_image_entrypoint();
 	bl33_image_ep_info.spsr = (uint32_t)SPSR_64(MODE_EL2, MODE_SP_ELX,
 					  DISABLE_ALL_EXCEPTIONS);
@@ -130,19 +138,34 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 	default:
 		panic();
 	}
+
+	uart_clock = get_uart_clk();
+
+	/*
+	 * Initialize the platform config for future decision making. This also
+	 * initializes the IPI configuration table, which the transfer list
+	 * setup below will rely on once it queries the transfer list base
+	 * address from the PLM over IPI.
+	 */
+	config_setup();
+
 #if (TRANSFER_LIST == 1)
-	tl_status = populate_data_from_xfer_list();
+	tl_status = init_transfer_list_from_fdt_or_static();
 	if (tl_status != true) {
 		WARN("Invalid transfer list\n");
 	}
 #endif
-
-	uart_clock = get_uart_clk();
-
-	/* Initialize the platform config for future decision making */
-	config_setup();
-
 	setup_console();
+
+#if (VERSAL2_VARIANT == 14)
+	if (!is_psxc(PSXC_2VM3654_IDCODE)) {
+		WARN("Variant 14 build running on non-2VM3654 platform\n");
+	}
+#elif (VERSAL2_VARIANT == 42)
+	if (!is_psxc(PSXC_VSLGEN2_IDCODE)) {
+		WARN("Variant 42 build running on non-VSL-GEN-2 platform\n");
+	}
+#endif
 
 	if (IS_TFA_IN_OCM(BL31_BASE) && (check_ocm_coherency() < 0)) {
 		NOTICE("OCM coherency check not supported\n");
@@ -182,11 +205,13 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 
 	INFO("CPU Revision = 0x%lx\n", rev_var);
 	INFO("cpu_clock = %dHz, uart_clock = %dHz\n", cpu_clock, uart_clock);
-	NOTICE("BL31: Executing from 0x%x\n", BL31_BASE);
+	NOTICE("BL31: Executing from 0x%lx\n", BL31_BASE);
 #if (defined(SPD_tspd) || defined(SPD_opteed))
 	NOTICE("BL31: Secure code at 0x%lx\n", bl32_image_ep_info.pc);
 #endif /* SPD_tspd || SPD_opteed */
 	NOTICE("BL31: Non secure code at 0x%lx\n", bl33_image_ep_info.pc);
+
+	custom_early_setup();
 
 }
 
@@ -221,6 +246,7 @@ exit_label:
 	return ret;
 }
 
+#if defined(SPD_none) || defined(SPD_opteed)
 static uint64_t rdo_el3_interrupt_handler(uint32_t id, uint32_t flags,
 					  void *handle, void *cookie)
 {
@@ -243,25 +269,69 @@ static uint64_t rdo_el3_interrupt_handler(uint32_t id, uint32_t flags,
 
 	return 0;
 }
+#endif
+
+#if defined(SPD_spmd)
+int plat_spmd_handle_group0_interrupt(uint32_t intid)
+{
+	uint32_t i;
+	interrupt_type_handler_t handler = NULL;
+
+	for (i = 0; i < MAX_INTR_EL3; i++) {
+		if (intid == type_el3_interrupt_table[i].id) {
+			handler = type_el3_interrupt_table[i].handler;
+		}
+	}
+
+	if (handler != NULL) {
+		/* TODO: Review handler logic and add error handling if needed */
+		(void)handler(intid, 0, NULL, NULL);
+	}
+
+	return 0;
+}
+#endif
 
 void bl31_platform_setup(void)
 {
+	int32_t __unused rc;
+
 	prepare_dtb();
+
+	/*
+	 * Initialize topology from DT before GIC init. plat_core_pos_by_mpidr()
+	 * (used during gicv3_rdistif_base_addrs_probe) reads plat_cores_per_cluster
+	 * and plat_cluster_count. If those still hold compile-time defaults when
+	 * the GIC scans its redistributors, cores whose Aff1 exceeds the default
+	 * cores-per-cluster value are treated as invalid and their redistributor
+	 * base address is never stored, causing an assert on CPU bring-up.
+	 */
+	(void)plat_get_power_domain_tree_desc();
 
 	/* Initialize the gic cpu and distributor interfaces */
 	plat_gic_driver_init();
 	plat_gic_init();
 
-	if (platform_id != EMU) {
-		init_scmi_server();
+#if (TRANSFER_LIST == 1)
+	/*
+	 * Populate empty non-secure transfer-list & update handoff info
+	 * bl31_prepare_next_image_entry() is called before bl31_plat_runtime_setup()
+	 * which sets up handoff to bl33
+	 */
+	rc = tl_init_ns_transfer_list(&bl33_image_ep_info);
+	if (rc < 0) {
+		WARN("Failed to create non-secure TL\n");
 	}
+#endif
 }
 
 void bl31_plat_runtime_setup(void)
 {
-	uint32_t flags = 0;
-	int32_t rc;
 	uint32_t rre_ret = 0;
+	int32_t __unused rc;
+
+#if defined(SPD_none) || defined(SPD_opteed)
+	uint32_t flags = 0;
 
 	set_interrupt_rm_flag(flags, NON_SECURE);
 	rc = register_interrupt_type_handler(INTR_TYPE_EL3,
@@ -269,6 +339,7 @@ void bl31_plat_runtime_setup(void)
 	if (rc != 0) {
 		panic();
 	}
+#endif
 
 	/* Instead of calling for each time fill in structure early. */
 	rre_ret = retrieve_reserved_entries();
@@ -276,6 +347,16 @@ void bl31_plat_runtime_setup(void)
 	if (rre_ret != 0) {
 		INFO("Runtime FDT reserve node retreival failed");
 	}
+
+#if (TRANSFER_LIST == 1)
+	/* Update non-secure TL with overlay entries */
+	rc = tl_populate_ns_transfer_list();
+	if (rc < 0) {
+		WARN("Failed to add overlay entries to non-secure TL\n");
+	}
+#endif
+
+	custom_runtime_setup();
 
 	console_switch_state(CONSOLE_FLAG_RUNTIME);
 }
@@ -292,10 +373,10 @@ void bl31_plat_arch_setup(void)
 				MT_CODE | MT_SECURE),
 		MAP_REGION_FLAT(BL_RO_DATA_BASE, BL_RO_DATA_END - BL_RO_DATA_BASE,
 				MT_RO_DATA | MT_SECURE),
-		MAP_REGION_FLAT(SMT_BUFFER_BASE, 0x1000,
-			MT_DEVICE | MT_RW | MT_NON_CACHEABLE | MT_EXECUTE_NEVER | MT_NS),
 		{0}
 	};
+
+	custom_mmap_add();
 
 	setup_page_tables(bl_regions, plat_get_mmap());
 	enable_mmu(0);

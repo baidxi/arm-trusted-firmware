@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -11,7 +11,9 @@
 #include <asm_macros.S>
 #include <assert_macros.S>
 #include <context.h>
-#include <lib/xlat_tables/xlat_tables_defs.h>
+#include <lib/el3_runtime/cpu_data.h>
+#include <lib/per_cpu/per_cpu_macros.S>
+#include <lib/xlat_tables/xlat_mmu_helpers.h>
 
 	/*
 	 * Helper macro to initialise EL3 registers we care about.
@@ -58,19 +60,9 @@ feat_sctlr2_not_supported\@:
 #ifdef IMAGE_BL31
 	/* ---------------------------------------------------------------------
 	 * Initialise the per-cpu cache pointer to the CPU.
-	 * This is done early to enable crash reporting to have access to crash
-	 * stack. Since crash reporting depends on cpu_data to report the
-	 * unhandled exception, not doing so can lead to recursive exceptions
-	 * due to a NULL TPIDR_EL3.
 	 * ---------------------------------------------------------------------
 	 */
-	bl	plat_my_core_pos
-	/* index into the cpu_data */
-	mov_imm	x1, CPU_DATA_SIZE
-	mul	x0, x0, x1
-	adr_l	x1, percpu_data
-	add	x0, x0, x1
-	msr	tpidr_el3, x0
+	per_cpu_init
 #endif /* IMAGE_BL31 */
 
 	/* ---------------------------------------------------------------------
@@ -82,14 +74,18 @@ feat_sctlr2_not_supported\@:
 	 *
 	 * SCR_EL3.EEL2: Set to one if S-EL2 is present and enabled.
 	 *
-	 * NOTE: Modifying EEL2 bit along with EA bit ensures that we mitigate
-	 * against ERRATA_V2_3099206.
+	 * NOTE:
+	 *  To avoid errata Neoverse V2 3099206 and Neoverse N2 3099213:
+	 *  - SCR_EL3.EEL2 must remain unchanged throughout the core's lifetime.
+	 *  - SCR_EL3.EA must be toggled before returning to a lower EL.
+	 *    Since SCR_EL3.EA is already set to 1, it must be set to 0
+	 *    at the same time chaing SCR_EL3.EEL2.
 	 * ---------------------------------------------------------------------
 	 */
 	mov_imm	x0, SCR_RESET_VAL
-#if IMAGE_BL31 && defined(SPD_spmd) && SPMD_SPM_AT_SEL2
+#if defined(IMAGE_BL31) && defined(SPD_spmd) && SPMD_SPM_AT_SEL2
 	mrs	x1, id_aa64pfr0_el1
-	and	x1, x1, #(ID_AA64PFR0_SEL2_MASK << ID_AA64PFR0_SEL2_SHIFT)
+	and	x1, x1, #MASK(ID_AA64PFR0_SEL2)
 	cbz	x1, 1f
 	orr	x0, x0, #SCR_EEL2_BIT
 #endif
@@ -111,6 +107,23 @@ feat_sctlr2_not_supported\@:
 	mov_imm x0, CPTR_EL3_RESET_VAL
 	msr	cptr_el3, x0
 
+#if ENABLE_FEAT_MORELLO
+#if ENABLE_FEAT_MORELLO == 2
+	is_feat_morello_present_asm	x10
+	beq 2f
+#endif /* ENABLE_FEAT_MORELLO == 2 */
+	/*
+	 * SETTAG: disable privileged tag-setting operations
+	 */
+	mov	x0, CSCR_EL3_SETTAG
+	msr	cscr_el3, x0
+
+	/*
+	 * Disable PCC/DCC base offset
+	 */
+	msr	cctlr_el3, xzr
+2:
+#endif /* ENABLE_FEAT_MORELLO */
 	.endm
 
 /* -----------------------------------------------------------------------------
@@ -185,12 +198,18 @@ feat_sctlr2_not_supported\@:
 		 *
 		 * SCTLR.DSSBS: Set to zero to disable speculation store bypass
 		 *  safe behaviour upon exception entry to EL3.
+		 *
+		 * SCTLR_EL3.NMI: Set/left to zero as required by the workaround
+		 * for Arm C1-Pro erratum 3679375
+		 *
+		 * SCTLR_EL3.IESB: It has to be set to 1 to mitigate errata
+		 * Neoverse N2 3003140, Cortex-X4 2959655, Neoverse V1 3003013.
+		 * If FEAT_RAS is present then assume FEAT_IESB is also present.
 		 * -------------------------------------------------------------
 		 */
 		mov_imm	x0, (SCTLR_RESET_VAL & ~(SCTLR_EE_BIT | SCTLR_WXN_BIT \
 				| SCTLR_SA_BIT | SCTLR_A_BIT | SCTLR_DSSBS_BIT))
 #if ENABLE_FEAT_RAS
-		/* If FEAT_RAS is present assume FEAT_IESB is also present */
 		orr	x0, x0, #SCTLR_IESB_BIT
 #endif
 		msr	sctlr_el3, x0
@@ -232,12 +251,18 @@ feat_sctlr2_not_supported\@:
 #endif /* ENABLE_PIE */
 	.endif /* _pie_fixup_size */
 
-	/* ---------------------------------------------------------------------
+	/* ---------------------------------------------------------------------------
 	 * Set the exception vectors.
-	 * ---------------------------------------------------------------------
+	 * cptr_el3 write needs to be done before the first capability register access
+	 * ---------------------------------------------------------------------------
 	 */
+#if ENABLE_FEAT_MORELLO
+	mrs	x0, cptr_el3
+	orr	x0, x0, #EC_BIT
+	msr	cptr_el3, x0
+#endif /* ENABLE_FEAT_MORELLO */
 	adr	x0, \_exception_vectors
-	msr	vbar_el3, x0
+	msr_wide_reg	vbar_el3, 0
 	isb
 
 	call_reset_handler
@@ -290,7 +315,7 @@ feat_sctlr2_not_supported\@:
 	 */
 	.if \_init_c_runtime
 #if defined(IMAGE_BL31) || (defined(IMAGE_BL2) && \
-	((RESET_TO_BL2 && BL2_INV_DCACHE) || ENABLE_RME))
+			    BL2_RUNS_AT_EL3 && BL2_INV_DCACHE)
 		/* -------------------------------------------------------------
 		 * Invalidate the RW memory used by the BL31 image. This
 		 * includes the data and NOBITS sections. This is done to
@@ -335,6 +360,47 @@ feat_sctlr2_not_supported\@:
 		bl	inv_dcache_range
 #endif
 #endif
+#if defined(IMAGE_BL31)
+		adrp	x0, __PER_CPU_START__
+		add	x0, x0, :lo12:__PER_CPU_START__
+		adrp	x1, __PER_CPU_END__
+		add	x1, x1, :lo12:__PER_CPU_END__
+		sub	x1, x1, x0
+#if (PLATFORM_NODE_COUNT > 1)
+		mov	x9, x1
+#endif /* (PLATFORM_NODE_COUNT > 1) */
+		bl	zeromem
+#if (PLATFORM_NODE_COUNT > 1)
+		/*
+		 * Zero-initialize per-cpu sections defined by the platform.
+		 * Care must be taken to preserve and retain the clobbered
+		 * registers. A standard around the container for per-cpu nodes
+		 * is not yet defined.
+		 */
+		mov	x10, #1
+		mov	x11, #PLATFORM_NODE_COUNT
+
+		1:
+			cmp	x10, x11
+			b.hs	2f
+
+			mov	x0, x10
+			bl	plat_per_cpu_node_base
+			cmn	x0, #1
+			b.eq	3f
+
+			/* x1 contains size param */
+			mov	x1, x9
+			bl	zeromem
+
+		3:
+			add	x10, x10, #1
+			b	1b
+
+		2:
+#endif /* (PLATFORM_NODE_COUNT > 1) */
+#endif /* defined(IMAGE_BL31) */
+
 		adrp	x0, __BSS_START__
 		add	x0, x0, :lo12:__BSS_START__
 
@@ -474,8 +540,10 @@ feat_sctlr2_not_supported\@:
 	 *  available.
 	 *
 	 * CPTR_EL3.EZ: Set to one so that accesses to ZCR_EL3 do not trap
-	 * CPTR_EL3.TFP: Set to zero so that advanced SIMD operations don't trap
+	 * CPTR_EL3.TFP: Set to one so that accesses to SIMD trap
 	 * CPTR_EL3.ESM: Set to one so that SME related registers don't trap
+	 * CPTR_EL3.EC: Set to one when Morello is enabled so that access to morello
+	 *  architecture and registers are not trapped
 	 *
 	 * PSTATE.DIT: Set to one to enable the Data Independent Timing (DIT)
 	 *  functionality, if implemented in EL3.
@@ -490,6 +558,7 @@ feat_sctlr2_not_supported\@:
 		mrs	x15, scr_el3
 		orr	x15, x15, #SCR_EA_BIT
 		orr	x15, x15, #SCR_SIF_BIT
+		bic	x15, x15, #SCR_TRNDR_BIT
 		msr	scr_el3, x15
 
 		mrs 	x15, pmcr_el0
@@ -498,14 +567,16 @@ feat_sctlr2_not_supported\@:
 
 		mrs	x15, cptr_el3
 		orr	x15, x15, #CPTR_EZ_BIT
+		orr	x15, x15, #TFP_BIT
 		orr	x15, x15, #ESM_BIT
-		bic	x15, x15, #TFP_BIT
+#if ENABLE_FEAT_MORELLO
+		orr	x15, x15, #EC_BIT
+#endif /* ENABLE_FEAT_MORELLO */
 		msr	cptr_el3, x15
 
 #if ENABLE_FEAT_DIT
-#if ENABLE_FEAT_DIT > 1
-		mrs	x15, id_aa64pfr0_el1
-		ubfx	x15, x15, #ID_AA64PFR0_DIT_SHIFT, #ID_AA64PFR0_DIT_LENGTH
+#if ENABLE_FEAT_DIT == 2
+		is_feat_dit_present_asm x15
 		cbz	x15, 1f
 #endif
 		mov	x15, #DIT_BIT
@@ -514,6 +585,37 @@ feat_sctlr2_not_supported\@:
 #endif
 
 		isb
+	.endm
+
+	.macro el3_enable_mmu
+	/*
+	 * We're about to enable MMU and participate in PSCI state coordination.
+	 *
+	 * The PSCI implementation invokes platform routines that enable CPUs to
+	 * participate in coherency. On a system where CPUs are not
+	 * cache-coherent without appropriate platform specific programming,
+	 * having caches enabled until such time might lead to coherency issues
+	 * (resulting from stale data getting speculatively fetched, among
+	 * others). Therefore we keep data caches disabled even after enabling
+	 * the MMU for such platforms.
+	 *
+	 * On systems with hardware-assisted coherency, or on single cluster
+	 * platforms, such platform specific programming is not required to
+	 * enter coherency (as CPUs already are); and there's no reason to have
+	 * caches disabled either.
+	 *
+	 * IMPORTANT: after invoking bl31_plat_enable_mmu(), the stack may end up
+	 * corrupted. Thus, when using this function, we must operate under the
+	 * assumption that we've no stack to use. Therefore, DO NOT place this
+	 * in another C function call or, generally, any place that would break
+	 * the aforementioned assumption.
+	 */
+#if HW_ASSISTED_COHERENCY || WARMBOOT_ENABLE_DCACHE_EARLY
+		mov     x0, xzr
+#else
+		mov     x0, #DISABLE_DCACHE
+#endif
+		bl      bl31_plat_enable_mmu
 	.endm
 
 #endif /* EL3_COMMON_MACROS_S */

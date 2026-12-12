@@ -1,8 +1,12 @@
 /*
- * Copyright (c) 2014-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2014-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2020, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/ddi0488/latest
+ * SDEN: https://support.arm.com/documentation/epm049219/latest
+ * MinRevision: r0p0
  */
 #include <arch.h>
 #include <asm_macros.S>
@@ -100,6 +104,12 @@ workaround_runtime_end cortex_a57, ERRATUM(817169), NO_ISB
 
 check_erratum_ls cortex_a57, ERRATUM(817169), CPU_REV(0, 1)
 
+workaround_reset_start cortex_a57, ERRATUM(817171), ERRATA_A57_817171
+	sysreg_bit_set CORTEX_A57_L2ACTLR_EL1, BIT(26)
+workaround_reset_end cortex_a57, ERRATUM(817171)
+
+check_erratum_ls cortex_a57, ERRATUM(817171), CPU_REV(0, 1)
+
 workaround_reset_start cortex_a57, ERRATUM(826974), ERRATA_A57_826974
 	sysreg_bit_set CORTEX_A57_CPUACTLR_EL1, CORTEX_A57_CPUACTLR_EL1_DIS_LOAD_PASS_DMB
 workaround_reset_end cortex_a57, ERRATUM(826974)
@@ -139,6 +149,12 @@ workaround_reset_end cortex_a57, ERRATUM(833471)
 
 check_erratum_ls cortex_a57, ERRATUM(833471), CPU_REV(1, 2)
 
+workaround_reset_start cortex_a57, ERRATUM(836019), ERRATA_A57_836019
+	sysreg_bit_set CORTEX_A57_L2ACTLR_EL1, BIT(7)
+workaround_reset_end cortex_a57, ERRATUM(836019)
+
+check_erratum_chosen cortex_a57, ERRATUM(836019), ERRATA_A57_836019
+
 workaround_reset_start cortex_a57, ERRATUM(859972), ERRATA_A57_859972
 	sysreg_bit_set CORTEX_A57_CPUACTLR_EL1, CORTEX_A57_CPUACTLR_EL1_DIS_INSTR_PREFETCH
 workaround_reset_end cortex_a57, ERRATUM(859972)
@@ -150,7 +166,7 @@ check_erratum_chosen cortex_a57, ERRATUM(1319537), ERRATA_A57_1319537
 add_erratum_entry cortex_a57, ERRATUM(1319537), ERRATA_A57_1319537
 
 workaround_reset_start cortex_a57, CVE(2017, 5715), WORKAROUND_CVE_2017_5715
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	override_vector_table wa_cve_2017_5715_mmu_vbar
 #endif
 workaround_reset_end cortex_a57, CVE(2017, 5715)
@@ -166,7 +182,7 @@ workaround_reset_end cortex_a57, CVE(2018, 3639)
 check_erratum_chosen cortex_a57, CVE(2018, 3639), WORKAROUND_CVE_2018_3639
 
 workaround_reset_start cortex_a57, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	override_vector_table wa_cve_2017_5715_mmu_vbar
 #endif
 workaround_reset_end cortex_a57, CVE(2022, 23960)
@@ -264,26 +280,6 @@ func cortex_a57_cluster_pwr_dwn
 	b	cortex_a57_disable_ext_debug
 endfunc cortex_a57_cluster_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides cortex_a57 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a57_regs, "aS"
-cortex_a57_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", "cpumerrsr_el1", "l2merrsr_el1", ""
-
-func cortex_a57_cpu_reg_dump
-	adr	x6, cortex_a57_regs
-	mrs	x8, CORTEX_A57_ECTLR_EL1
-	mrs	x9, CORTEX_A57_MERRSR_EL1
-	mrs	x10, CORTEX_A57_L2MERRSR_EL1
-	ret
-endfunc cortex_a57_cpu_reg_dump
 
 declare_cpu_ops cortex_a57, CORTEX_A57_MIDR, \
 	cortex_a57_reset_func, \

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2019,2021-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2019,2021-2025, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -49,7 +49,7 @@
  * Protected memory range is one whose PAS was made secure.
  * Unprotect relates to reverting a protect operation.
  */
-#if SPMD_SPM_AT_SEL2 && ENABLE_RME
+#if SPMD_SPM_AT_SEL2
 #define PLAT_PROTECT_MEM_SMC64 0xC2000101
 #define PLAT_UNPROTECT_MEM_SMC64 0xC2000102
 #endif
@@ -63,5 +63,16 @@ uintptr_t plat_arm_sip_handler(uint32_t smc_fid,
 				void *cookie,
 				void *handle,
 				u_register_t flags);
+
+/* SiP handler implementations declared here for use by dispatcher and validation files. */
+
+#if PLAT_TEST_SPM
+uintptr_t arm_sip_set_interrupt_pending_handler(void *handle, bool secure_origin);
+#endif
+
+#if SPMD_SPM_AT_SEL2
+uintptr_t arm_sip_protect_mem_handler(void *handle, bool protect,
+				      bool secure_origin);
+#endif
 
 #endif /* ARM_SIP_SVC_H */

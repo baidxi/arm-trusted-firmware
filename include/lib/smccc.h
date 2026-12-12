@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -107,7 +107,7 @@
 #define SMC_64				U(1)
 #define SMC_32				U(0)
 
-#define SMC_TYPE_FAST			UL(1)
+#define SMC_TYPE_FAST			U(1)
 #define SMC_TYPE_YIELD			UL(0)
 
 #define SMC_OK				ULL(0)
@@ -121,6 +121,10 @@
 #define SMC_ARCH_CALL_NOT_SUPPORTED	-1
 #define SMC_ARCH_CALL_NOT_REQUIRED	-2
 #define SMC_ARCH_CALL_INVAL_PARAM	-3
+
+/* Return codes for SMCCC_ARCH_WORKAROUND_X family of calls */
+#define SMC_WA_DO			0
+#define SMC_WA_DO_NOT			1
 
 /*
  * Various flags passed to SMC handlers
@@ -153,18 +157,19 @@
 
 #include <lib/cassert.h>
 
-#if ENABLE_RME
+#if ENABLE_RMM
 #define is_caller_non_secure(_f)	(((_f) & SMC_FROM_MASK) \
 					  == SMC_FROM_NON_SECURE)
 #define is_caller_secure(_f)		(((_f) & SMC_FROM_MASK) \
 					  == SMC_FROM_SECURE)
 #define is_caller_realm(_f)		(((_f) & SMC_FROM_MASK) \
 					  == SMC_FROM_REALM)
-#define caller_sec_state(_f)		((_f) & SMC_FROM_MASK)
-#else /* ENABLE_RME */
+#else /* ENABLE_RMM */
 #define is_caller_non_secure(_f)	(((_f) & SMC_FROM_NON_SECURE) != U(0))
 #define is_caller_secure(_f)		(!is_caller_non_secure(_f))
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
+
+#define caller_sec_state(_f)		((_f) & SMC_FROM_MASK)
 
 #define is_sve_hint_set(_f)		(((_f) & (FUNCID_SVE_HINT_MASK \
 						<< FUNCID_SVE_HINT_SHIFT)) != U(0))
@@ -178,7 +183,7 @@
 /* The macro below is used to identify a valid Fast SMC call */
 #define is_valid_fast_smc(_fid)		((!(((_fid) >> 16) & U(0xff))) && \
 					   (GET_SMC_TYPE(_fid)		\
-					    == (uint32_t)SMC_TYPE_FAST))
+					    == SMC_TYPE_FAST))
 
 /*
  * Macro to define UUID for services. Apart from defining and initializing a

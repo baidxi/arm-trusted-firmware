@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -22,7 +22,7 @@
 
 #include "fvp_private.h"
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 /*
  * The GPT library might modify the gpt regions structure to optimize
  * the layout, so the array cannot be constant.
@@ -30,7 +30,9 @@
 static pas_region_t pas_regions[] = {
 	ARM_PAS_KERNEL,
 	ARM_PAS_SECURE,
+#if ENABLE_RMM
 	ARM_PAS_REALM,
+#endif
 	ARM_PAS_EL3_DRAM,
 #ifdef ARM_PAS_GPTS
 	ARM_PAS_GPTS,
@@ -50,7 +52,7 @@ static const arm_gpt_info_t arm_gpt_info = {
 	.pps = GPCCR_PPS_1TB,
 	.pgs = GPCCR_PGS_4K
 };
-#endif /* ENABLE_RME */
+#endif /* ENABLE_FEAT_RME */
 
 void bl2_early_platform_setup2(u_register_t arg0, u_register_t arg1, u_register_t arg2, u_register_t arg3)
 {
@@ -58,6 +60,17 @@ void bl2_early_platform_setup2(u_register_t arg0, u_register_t arg1, u_register_
 
 	/* Initialize the platform config for future decision making */
 	fvp_config_setup();
+
+#if RESET_TO_BL2
+	/*
+	 * Initialize Interconnect for this cluster during cold boot.
+	 * No need for locks as no other CPU is active.
+	 */
+	fvp_interconnect_init();
+
+	/* Enable coherency in Interconnect for the primary CPU's cluster. */
+	fvp_interconnect_enable();
+#endif
 }
 
 void bl2_platform_setup(void)
@@ -68,12 +81,12 @@ void bl2_platform_setup(void)
 	fvp_timer_init();
 }
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 const arm_gpt_info_t *plat_arm_get_gpt_info(void)
 {
 	return &arm_gpt_info;
 }
-#endif /* ENABLE_RME */
+#endif /* ENABLE_FEAT_RME */
 
 /*******************************************************************************
  * This function returns the list of executable images
@@ -90,7 +103,7 @@ struct bl_params *plat_get_next_bl_params(void)
 
 	arm_bl_params = arm_get_next_bl_params();
 
-#if __aarch64__
+#ifdef __aarch64__
 	/* Get BL31 image node */
 	param_node = get_bl_mem_params_node(BL31_IMAGE_ID);
 #else /* aarch32 */
@@ -105,7 +118,7 @@ struct bl_params *plat_get_next_bl_params(void)
 	arm_bl_params->head->image_id = param_node->image_id;
 
 	arm_bl2_setup_next_ep_info(param_node);
-#elif !RESET_TO_BL2 && !EL3_PAYLOAD_BASE
+#elif (!RESET_TO_BL2 || ARM_FW_CONFIG_LOAD_ENABLE) && !EL3_PAYLOAD_BASE
 	fw_config_base = 0UL;
 
 	/* Update the next image's ep info with the FW config address */
@@ -116,15 +129,6 @@ struct bl_params *plat_get_next_bl_params(void)
 	assert(fw_config_base != 0UL);
 
 	param_node->ep_info.args.arg1 = (uint32_t)fw_config_base;
-
-	/* Update BL33's ep info with the NS HW config address */
-	param_node = get_bl_mem_params_node(BL33_IMAGE_ID);
-	assert(param_node != NULL);
-
-	hw_config_info = FCONF_GET_PROPERTY(dyn_cfg, dtb, HW_CONFIG_ID);
-	assert(hw_config_info != NULL);
-
-	param_node->ep_info.args.arg1 = hw_config_info->secondary_config_addr;
 #endif /* TRANSFER_LIST */
 
 	return arm_bl_params;
@@ -132,7 +136,8 @@ struct bl_params *plat_get_next_bl_params(void)
 
 int bl2_plat_handle_post_image_load(unsigned int image_id)
 {
-#if !RESET_TO_BL2 && !EL3_PAYLOAD_BASE && !TRANSFER_LIST
+#if ((!RESET_TO_BL2 || ARM_FW_CONFIG_LOAD_ENABLE) && !EL3_PAYLOAD_BASE && \
+								!TRANSFER_LIST)
 	if (image_id == HW_CONFIG_ID) {
 		const struct dyn_cfg_dtb_info_t *hw_config_info __unused;
 		struct transfer_list_entry *te __unused;
@@ -158,4 +163,16 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 #endif /* !RESET_TO_BL2 && !EL3_PAYLOAD_BASE && !TRANSFER_LIST*/
 
 	return arm_bl2_plat_handle_post_image_load(image_id);
+}
+
+uintptr_t plat_get_hw_dt_base(void)
+{
+	const struct dyn_cfg_dtb_info_t *hw_config_info;
+
+	hw_config_info = FCONF_GET_PROPERTY(dyn_cfg, dtb, HW_CONFIG_ID);
+	if (hw_config_info == NULL) {
+		return 0U;
+	}
+
+	return hw_config_info->secondary_config_addr;
 }

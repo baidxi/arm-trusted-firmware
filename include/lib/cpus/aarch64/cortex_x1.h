@@ -9,6 +9,7 @@
 
 /* Cortex-X1 MIDR for r1p0 */
 #define CORTEX_X1_MIDR			U(0x411fd440)
+#define CORTEX_X1C_MIDR			U(0x411fd4c0)
 
 /* Cortex-X1 loop count for CVE-2022-23960 mitigation */
 #define CORTEX_X1_BHB_LOOP_COUNT	U(32)
@@ -21,7 +22,10 @@
 /*******************************************************************************
  * CPU Auxiliary Control register specific definitions.
  ******************************************************************************/
+#define CORTEX_X1_CPUACTLR_EL1		S3_0_C15_C1_0
 #define CORTEX_X1_ACTLR2_EL1		S3_0_C15_C1_1
+#define CORTEX_X1_ACTLR3_EL1		S3_0_C15_C1_2
+#define CORTEX_X1_ACTLR5_EL1        S3_0_C15_C9_0
 
 /*******************************************************************************
  * CPU Power Control register specific definitions

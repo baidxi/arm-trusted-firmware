@@ -1,5 +1,5 @@
 /*
- * Copyright 2018-2021 NXP
+ * Copyright 2018-2021, 2025 NXP
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -19,9 +19,7 @@
 #ifdef POLICY_FUSE_PROVISION
 #include <nxp_gpio.h>
 #endif
-#if TRUSTED_BOARD_BOOT
 #include <nxp_smmu.h>
-#endif
 #include <nxp_timer.h>
 #include <plat_console.h>
 #include <plat_gic.h>
@@ -30,6 +28,9 @@
 #include <scfg.h>
 #if defined(NXP_SFP_ENABLED)
 #include <sfp.h>
+#endif
+#if TRUSTED_BOARD_BOOT
+#include <snvs.h>
 #endif
 
 #include <errata.h>
@@ -101,6 +102,10 @@ void soc_early_init(void)
 {
 	uint8_t num_clusters, cores_per_cluster;
 
+#if TRUSTED_BOARD_BOOT
+	snvs_init(NXP_SNVS_ADDR);
+#endif
+
 #ifdef CONFIG_OCRAM_ECC_EN
 	ocram_init(NXP_OCRAM_ADDR, NXP_OCRAM_SIZE);
 #endif
@@ -140,6 +145,12 @@ void soc_early_init(void)
 		mmap_add_region(NXP_SD_BLOCK_BUF_ADDR, NXP_SD_BLOCK_BUF_ADDR,
 				NXP_SD_BLOCK_BUF_SIZE, MT_DEVICE | MT_RW | MT_NS);
 	}
+
+	/*
+	 * Unlock write access for SMMU SMMU_CBn_ACTLR in all Non-secure contexts.
+	 */
+	smmu_cache_unlock(NXP_SMMU_ADDR);
+	INFO("SMMU Cache Unlocking is Configured.\n");
 
 #if TRUSTED_BOARD_BOOT
 	uint32_t mode;

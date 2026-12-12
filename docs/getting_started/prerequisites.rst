@@ -27,21 +27,21 @@ Requirements
         Program          Min supported version
 ======================== =====================
 Arm Compiler             6.23
-Arm GNU Compiler         14.2
+Arm GNU Compiler         15.3
 Clang/LLVM               18.1.8
+CMake                    3.22
 Device Tree Compiler     1.6.1
-GNU make                 3.81
-mbed TLS\ [#f1]_         3.6.3
-Node.js [#f2]_           16
-OpenSSL                  1.0.0
+GNU Make                 4.3
+Node.js [#f2]_           20.11.1
+OpenSSL [#f3]_           3.0 [#f4]_
 Poetry                   1.3.2
-QCBOR\ [#f3]_            1.2
-Sphinx\ [#f2]_           5.3.0
+Sphinx\ [#f1]_           5.3.0
 ======================== =====================
 
-.. [#f1] Required for Trusted Board Boot and Measured Boot.
-.. [#f2] Required only for building TF-A documentation.
-.. [#f3] Required only when enabling DICE Protection Environment support.
+.. [#f1] Required only for building TF-A documentation.
+.. [#f2] Required only when enabling DICE Protection Environment support.
+.. [#f3] Including development libraries (usually libssl-dev)
+.. [#f4] OpenSSL 4 is not supported
 
 Toolchain
 ^^^^^^^^^
@@ -51,8 +51,8 @@ preceding table that target Armv7-A or Armv8-A. For AArch32 and
 AArch64 builds, the respective targets required are ``arm-none-eabi`` and
 ``aarch64-none-elf``.
 
-Testing has been performed with version 14.2.Rel1 (GCC 14.2) of the Arm
-GNU compiler, which can be installed from the `Arm Developer website`_.
+Testing has been performed with the version of the Arm GNU compiler listed in
+the table above. This can be installed from the `Arm Developer website`_.
 
 In addition, a native compiler is required to build supporting tools.
 
@@ -71,13 +71,11 @@ OpenSSL
 
 OpenSSL is required to build the cert_create, encrypt_fw, and fiptool tools.
 
-If using OpenSSL 3, older Linux versions may require it to be built from
-source code, as it may not be available in the default package repositories.
-Please refer to the OpenSSL project documentation for more information.
-
 .. warning::
-    Versions 1.0.x and from v3.0.0 up to v3.0.6 are strongly advised against due
-    to concerns regarding security vulnerabilities!
+   It is recommended to selct an OpenSSL version that remains under maintenance
+   and receives security updates from either the OpenSSL project or a major
+   Linux distribution. This will typically be an OpenSSL LTS release or a
+   distribution-maintained version.
 
 Device Tree Compiler (DTC)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -180,7 +178,7 @@ manually by running:
     chmod +x $(git rev-parse --git-dir)/hooks/commit-msg
 
 You can read more about Git hooks in the *githooks* page of the Git
-documentation, available `here <https://git-scm.com/docs/githooks>`_.
+documentation, available `here <https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks>`_.
 
 .. _git_submodules:
 
@@ -222,12 +220,10 @@ To fetch the latest commits from all submodules, you can use:
 
 --------------
 
-*Copyright (c) 2021-2025, Arm Limited. All rights reserved.*
+*Copyright (c) 2021-2026, Arm Limited. All rights reserved.*
 
 .. _Arm Developer website: https://developer.arm.com/tools-and-software/open-source-software/developer-tools/gnu-toolchain/downloads
 .. _Gerrit Code Review: https://www.gerritcodereview.com/
-.. _Linaro Release Notes: https://community.arm.com/dev-platforms/w/docs/226/old-release-notes
-.. _Linaro instructions: https://community.arm.com/dev-platforms/w/docs/304/arm-reference-platforms-deliverables
 .. _Arm-DS: https://developer.arm.com/Tools%20and%20Software/Arm%20Development%20Studio
 .. _Linaro Release 20.01: http://releases.linaro.org/members/arm/platforms/20.01
 .. _TrustedFirmware.org: https://www.trustedfirmware.org/

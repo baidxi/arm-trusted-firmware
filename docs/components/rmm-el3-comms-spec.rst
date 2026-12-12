@@ -52,7 +52,7 @@ are explained below:
   - ``RES0``: Bit 31 of the version number is reserved 0 as to maintain
     consistency with the versioning schemes used in other parts of RMM.
 
-This document specifies the 0.6 version of Boot Interface ABI and RMM-EL3
+This document specifies the 2.1 version of Boot Interface ABI and RMM-EL3
 services specification and the 0.5 version of the Boot Manifest.
 
 .. _rmm_el3_boot_interface:
@@ -100,6 +100,7 @@ During cold boot RMM expects the following register values:
    x1,Version for this Boot Interface as defined in :ref:`rmm_el3_ifc_versioning`.
    x2,Maximum number of CPUs to be supported at runtime. RMM should ensure that it can support this maximum number.
    x3,Base address for the shared buffer used for communication between EL3 firmware and RMM. This buffer must be of 4KB size (1 page). The Boot Manifest must be present at the base of this shared buffer during cold boot.
+   x4,"Activation token. Should be set to 0 on the initial boot of the system. For a subsequent warm boot or when using Live Firmware Activation, the activation token should be set to the value returned by RMM for this CPU during the initial boot (in x2)."
 
 During cold boot, EL3 firmware needs to allocate a 4KB page that will be
 passed to RMM in x3. This memory will be used as shared buffer for communication
@@ -142,15 +143,19 @@ This is summarized in the following table:
    :widths: 1, 5
 
    x0,Linear index of this PE. This index starts from 0 and must be less than the maximum number of CPUs to be supported at runtime (see x2).
-   x1 - x3,RES0
+   x1,"Activation token. Should be set to 0 on the initial boot of the system. For a subsequent warm boot or when using Live Firmware Activation, the activation token should be set to the value returned by RMM for this CPU during the initial boot (in x2)."
+   x2 - x3,RES0
 
 Boot error handling and return values
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 After boot up and initialization, RMM returns control back to EL3 through a
-``RMM_BOOT_COMPLETE`` SMC call. The only argument of this SMC call will
-be returned in x1 and it will encode a signed integer with the error reason
-as per the following table:
+``RMM_BOOT_COMPLETE`` SMC call. The first argument of this SMC call will
+be returned in x1 and it will encode a signed integer with the error reason.
+x2 will contain the per-CPU activation token, which is an opaque value that
+should be passed back to RMM when doing Live Firmware Activations or on a
+subsequent warm boot.
+The following table describes possible values for the error code in x1:
 
 .. csv-table::
    :header: "Error code", "Description", "ID"
@@ -250,17 +255,27 @@ RMM-EL3 runtime services
 The following table summarizes the RMM runtime services that need to be
 implemented by EL3 Firmware.
 
-.. csv-table::
-   :header: "FID", "Command"
-   :widths: 2 5
+If an equivalent FIRME SMC is supported, it is recommended to use the FIRME
+interface as a future version of RMM-EL3 runtime service will remove the
+redundant SMCs.
 
-   0xC400018F,``RMM_RMI_REQ_COMPLETE``
-   0xC40001B0,``RMM_GTSI_DELEGATE``
-   0xC40001B1,``RMM_GTSI_UNDELEGATE``
-   0xC40001B2,``RMM_ATTEST_GET_REALM_KEY``
-   0xC40001B3,``RMM_ATTEST_GET_PLAT_TOKEN``
-   0xC40001B4,``RMM_EL3_FEATURES``
-   0xC40001B5,``RMM_EL3_TOKEN_SIGN``
+.. csv-table::
+   :header: "FID", "Command", "Corresponding FIRME ABI"
+   :widths: 2 5 5
+
+   0xC400018F,``RMM_RMI_REQ_COMPLETE``,
+   0xC40001B0,``RMM_GTSI_DELEGATE``,``FIRME_GM_GPI_SET_FID``
+   0xC40001B1,``RMM_GTSI_UNDELEGATE``,``FIRME_GM_GPI_SET_FID``
+   0xC40001B2,``RMM_ATTEST_GET_REALM_KEY``,
+   0xC40001B3,``RMM_ATTEST_GET_PLAT_TOKEN``, ``FIRME_ATTEST_PAT_GET_FID``
+   0xC40001B4,``RMM_EL3_FEATURES``,
+   0xC40001B5,``RMM_EL3_TOKEN_SIGN``,
+   0xC40001B6,``RMM_MECID_KEY_UPDATE``,``FIRME_MEC_REFRESH_FID``
+   0xC40001B7,``RMM_IDE_KEY_PROG``,``FIRME_IDE_KEYSET_PROG_FID``
+   0xC40001B8,``RMM_IDE_KEY_SET_GO``,``FIRME_IDE_KEYSET_GO_FID``
+   0xC40001B9,``RMM_IDE_KEY_SET_STOP``,``FIRME_IDE_KEYSET_STOP``
+   0xC40001BA,``RMM_IDE_KM_PULL_RESPONSE``,
+   0xC40001BB,``RMM_RESERVE_MEMORY``,
 
 RMM_RMI_REQ_COMPLETE command
 ============================
@@ -670,14 +685,13 @@ a failure. The errors are ordered by condition check.
    the EL3 queue is full, or if the response is not ready yet, for other opcodes"
    ``E_RMM_OK``,No errors detected
 
-
-RMM_MECID_KEY_UPDATE command
-============================
+RMM_MEC_REFRESH command
+=======================
 
 This command updates the tweak for the encryption key/programs a new encryption key
 associated with a given MECID. After the execution of this command, all memory
 accesses associated with the MECID are encrypted/decrypted using the new key.
-This command is available from v0.5 of the RMM-EL3 interface.
+This command is available from v0.8 of the RMM-EL3 interface.
 
 FID
 ---
@@ -687,21 +701,23 @@ FID
 Input values
 ------------
 
-.. csv-table:: Input values for RMM_MECID_KEY_UPDATE
+.. csv-table:: Input values for RMM_MEC_REFRESH
    :header: "Name", "Register", "Field", "Type", "Description"
    :widths: 1 1 1 1 5
 
    fid,x0,[63:0],UInt64,Command FID
-   mecid,x1,[15:0],UInt64,"mecid is a 16-bit value between 0 and 65,535 that identifies the MECID for which the encryption key is to be updated. Value has to be a valid MECID as per field MECIDWidthm1 read from MECIDR_EL2. Bits [63:16] must be 0."
+   mecid,x1,[47:32],UInt64, "mecid is a 16-bit value between 0 and 65,535 that identifies the MECID for which the encryption key is to be updated. Value has to be a valid MECID as per field MECIDWidthm1 read from MECIDR_EL2. Bits [63:16] must be 0."
+   mecid,x1,[31:1],UInt64, "Reserved, MBZ"
+   reason,x1,[0],UInt64, "reason is a single bit field used to indicate the reason for the MEC refresh. Values are: 0 (Realm creation), 1 (Realm destruction)."
 
 Output values
 -------------
 
-.. csv-table:: Output values for RMM_MECID_KEY_UPDATE
+.. csv-table:: Output values for RMM_MEC_REFRESH
    :header: "Name", "Register", "Field", "Type", "Description"
    :widths: 1 1 1 1 5
 
-   Result,x0,[63:0],Error Code,Command return status. Valid for all opcodes listed in input values
+   Result,x0,[63:0],Error Code,"Command return status. Valid for all opcodes listed in input values"
 
 
 Failure conditions
@@ -710,17 +726,16 @@ Failure conditions
 The table below shows all the possible error codes returned in ``Result`` upon
 a failure. The errors are ordered by condition check.
 
-.. csv-table:: Failure conditions for RMM_MECID_KEY_UPDATE
+.. csv-table:: Failure conditions for RMM_MEC_REFRESH
    :header: "ID", "Condition"
    :widths: 1 5
 
-   ``E_RMM_INVAL``,"if mecid is invalid (larger than 65,535 or than the maximum MECID width, determined by MECIDR_EL2.MECIDWidthm1)"
-   ``E_RMM_UNK``,"An unknown error occurred whilst processing the command or the SMC is not present if interface version is <0.5"
-   ``E_RMM_OK``,No errors detected
-
+   ``E_RMM_INVAL``, "If a field in the x1 register is incorrectly encoded or if MECID is invalid (larger than the common MECID width, determined by MECIDR_EL2.MECIDWidthm1 + 1 or by other system components, whichever is lower)"
+   ``E_RMM_UNK``, "An unknown error occurred whilst processing the command, FEAT_MEC is not present in hardware or the SMC is not present if the version is < 0.8."
+   ``E_RMM_OK``, "No errors detected"
 
 RMM_IDE_KEY_PROG command
-=========================
+========================
 
 Set the key/IV info at Root port for an IDE stream as part of Device Assignment flow. This
 command is available from v0.6 of the RMM-EL3 interface.
@@ -976,46 +991,216 @@ a failure. The errors are ordered by condition check.
    ``E_RMM_INVAL``,Arguments to previous request were incorrect.
    ``E_RMM_UNK``,Previous request returned unknown error.
 
-RMM-EL3 world switch register save restore convention
-_____________________________________________________
+RMM_RESERVE_MEMORY command
+==========================
 
-As part of NS world switch, EL3 is expected to maintain a register context
-specific to each world and will save and restore the registers
-appropriately. This section captures the contract between EL3 and RMM on the
-register set to be saved and restored.
+This command is used to reserve memory for the RMM, during RMM boot time.
+This is not a fully featured dynamic memory allocator, since reservations cannot
+be freed again, and they must happen during the cold/warm boot phase of RMM.
+However it allows to size data structures in RMM based on runtime decisions,
+for instance depending on the number of cores or the amount of memory installed.
+This command is available from v0.7 of the RMM-EL3 interface.
 
-EL3 must maintain a separate register context for the following:
+FID
+---
 
-   #. General purpose registers (x0-x30) and ``sp_el0``, ``sp_el2`` stack pointers
-   #. EL2 system register context for all enabled features by EL3. These include system registers with the ``_EL2`` prefix. The EL2 physical and virtual timer registers must not be included in this.
+``0xC40001BB``
 
-As part of SMC forwarding between the NS world and Realm world, EL3 allows x0-x7 to be passed
-as arguments to Realm and x0-x4 to be used for return arguments back to Non Secure.
-As per SMCCCv1.2, x4 must be preserved if not being used as return argument by the SMC function
-and it is the responsibility of RMM to preserve this or use this as a return argument.
-EL3 will always copy x0-x4 from Realm context to NS Context.
+Input values
+------------
 
-EL3 must save and restore the following as part of world switch:
-   #. EL2 system registers with the exception of ``zcr_el2`` register.
-   #. PAuth key registers (APIA, APIB, APDA, APDB, APGA).
+.. csv-table:: Input values for RMM_RESERVE_MEMORY
+   :header: "Name", "Register", "Field", "Type", "Description"
+   :widths: 1 1 1 1 5
 
-EL3 will not save some registers as mentioned in the below list. It is the
-responsibility of RMM to ensure that these are appropriately saved if the
-Realm World makes use of them:
+   fid,x0,[63:0],UInt64,Command FID
+   size,x1,[63:0],Size,"required size of the memory region, in bytes"
+   args,x2,[63:56],UInt64,"alignment requirement, in bits. A value of 16 would return a 64 KB aligned base address."
+   args,x2,[55:32],UInt64,reserved
+   args,x2,[31:1],UInt64,"flags (reserved)"
+   args,x2,[0],UInt64,"flags: local CPU: Determines whether the reservation should be taken from a pool close to the calling CPU."
 
-   #. FP/SIMD registers
-   #. SVE registers
-   #. SME registers
-   #. EL1/0 registers with the exception of PAuth key registers as mentioned above.
-   #. zcr_el2 register.
+Output values
+-------------
 
-It is essential that EL3 honors this contract to maintain the Confidentiality and integrity
-of the Realm world.
+.. csv-table:: Output values for RMM_RESERVE_MEMORY
+   :header: "Name", "Register", "Field", "Type", "Description"
+   :widths: 1 1 1 1 5
 
-SMCCC v1.3 allows NS world to specify whether SVE context is in use. In this
-case, RMM could choose to not save the incoming SVE context but must ensure
-to clear SVE registers if they have been used in Realm World. The same applies
-to SME registers.
+   Result,x0,[63:0],Error Code,Command return status.
+   address,x1,[63:0],Address, "Physical address of the reserved memory area."
+
+
+Failure conditions
+------------------
+
+The table below shows all the possible error codes returned in ``Result`` upon
+a failure. The errors are ordered by condition check.
+
+.. csv-table:: Failure conditions for RMM_RESERVE_MEMORY
+   :header: "ID", "Condition"
+   :widths: 1 5
+
+   ``E_RMM_INVAL``,"unrecognised flag bit"
+   ``E_RMM_UNK``,"if the SMC is not present, if interface version is <0.7"
+   ``E_RMM_NOMEM``,"size of region is larger than the available memory"
+   ``E_RMM_OK``,No errors detected
+
+
+RMM_LFA_ALLOW command
+=====================
+
+RMM uses this command to notify TF-A whether live firmware activation (LFA) of
+RMM is permitted. If any Realm disallows LFA, RMM notifies TF-A that LFA is
+disallowed. TF-A must then reject attempts to perform LFA of RMM until RMM
+explicitly allows it again. Once the last Realm that disallows LFA has been
+destroyed, RMM notifies TF-A that LFA is permitted again.
+
+The default state of EL3 on boot is to allow LFA of RMM.
+
+FID
+---
+
+``0xC40001BC``
+
+Input values
+------------
+
+.. csv-table:: Input values for RMM_LFA_ALLOW
+   :header: "Name", "Register", "Field", "Type", "Description"
+   :widths: 1 1 1 1 5
+
+   fid,x0,[63:0],UInt64,Command FID
+   lfa_allowed,x1,[0],Boolean,"0: LFA is disallowed; 1: LFA is allowed"
+
+
+Output values
+-------------
+
+.. csv-table:: Output values for RMM_LFA_ALLOW
+   :header: "Name", "Register", "Field", "Type", "Description"
+   :widths: 1 1 1 1 5
+
+   Result,x0,[63:0],Error Code,Command return status.
+
+
+Failure conditions
+------------------
+
+The table below shows all the possible error codes returned in ``Result`` upon
+a failure. The errors are ordered by condition check.
+
+.. csv-table:: Failure conditions for RMM_LFA_ALLOW
+   :header: "ID", "Condition"
+   :widths: 1 5
+
+   ``E_RMM_UNK``,"if the SMC is not present, if interface version is <2.1"
+   ``E_RMM_OK``,No errors detected
+
+
+EL3–RMM Register Context Management Contract
+_____________________________________________
+
+As part of the Non-secure (NS) <-> Realm world switch, EL3 shall maintain a
+separate register context for each world. During a world transition, EL3
+shall save and restore the required register state to ensure correct
+execution, isolation, and security.
+
+Register Context Managed by EL3
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+EL3 shall maintain a distinct register context per world and shall save
+and restore the following registers during a world switch.
+
+**General-Purpose and Stack Registers**
+
+* General-purpose registers: ``x0–x30``
+* Stack pointers:
+  * ``SP_EL0``
+  * ``SP_EL2``
+
+**EL2 System Registers**
+
+EL3 shall save and restore all EL2 system registers corresponding to
+features enabled by EL3 (that is, registers with the ``_EL2``
+architectural suffix), excluding the registers listed below (see
+:ref:`el2_registers_excluded`).
+
+**Pointer Authentication Registers**
+
+EL3 shall save and restore the following Pointer Authentication (PAuth)
+key registers:
+
+* ``APIA``
+* ``APIB``
+* ``APDA``
+* ``APDB``
+* ``APGA``
+
+.. _el2_registers_excluded:
+
+Registers Not Managed by EL3
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+EL3 shall not save or restore the registers listed below. If the Realm
+world makes use of any of the registers below, the Realm Management
+Monitor (RMM) is responsible for ensuring their correct preservation.
+
+**EL2 Registers Excluded from EL3 Management**
+
+* EL2 physical timer registers
+* EL2 virtual timer registers
+* ``ZCR_EL2``
+* ``ICC_SRE_EL2``  if interface version is >= 1.0
+* ``ICH_HCR_EL2``  if interface version is >= 1.0
+* ``ICH_VMCR_EL2`` if interface version is >= 1.0
+
+**Additional Registers Outside EL3 Scope**
+
+* FP/SIMD registers
+* SVE registers
+* SME registers
+* EL1 and EL0 system registers (except the PAuth key registers listed
+  above)
+
+SMCCC Compliance
+~~~~~~~~~~~~~~~~~
+
+During SMC forwarding between the Non-secure world and the Realm world:
+
+* EL3 shall forward registers ``x0–x7`` from the Non-secure context to
+  the Realm context as SMC input arguments.
+* EL3 populates return values in registers ``x0–x7`` on return back to Non-Secure.
+
+In accordance with SMCCC v1.2:
+
+* Register ``x4-x7`` shall be preserved if it is not used to return a
+  result.
+* The responsibility for preserving ``x4-x7``, when required, lies with
+  RMM.
+
+In accordance with SMCCC v1.3:
+
+* The Non-secure world may specify whether SVE context is in use.
+* If the SVE context is marked as not in use by the Non-secure world, RMM may choose not to
+  preserve the incoming SVE state,
+  even if SVE registers are used during Realm execution.
+  Before returning to the Non-secure world, the SVE register state is cleared in this case
+* The same requirements apply to SME registers.
+
+Note:
+
+Communication between NS world and RMM as defined by the RMM specification expects
+a maximum of registers x0–x7 for input arguments and returns results in x0–x7.
+If a future RMM specification requires extended input or output beyond this register set,
+this section of EL3–RMM contract will be updated.
+
+Security Requirement
+~~~~~~~~~~~~~~~~~~~~
+
+EL3 shall adhere to this contract to preserve the confidentiality and
+integrity of the Realm world during world transitions. Non-compliance
+may cause state corruption or cross-world information leakage.
 
 Types
 _____
@@ -1250,10 +1435,10 @@ for PCIe root port.
 +==============+========+==========+======================================================+
 | mapping_base |   0    | uint16_t | Base of BDF mapping (inclusive)                      |
 +--------------+--------+----------+------------------------------------------------------+
-| mapping_top  |   2    | uint16_t | Top of BDF mapping (exclusive)                       |
+| mapping_top  |   2    | uint16_t | Top of BDF mapping (inclusive)                       |
 +--------------+--------+----------+------------------------------------------------------+
 | mapping_off  |   4    | uint16_t | Mapping offset, as per Arm Base System Architecture: |
-|              |        |          | StreamID = RequesterID[N-1:0] + (1<<N)*Constant_B    |
+|              |        |          | StreamID = RequesterID[15:0] + (1<<16)*mapping_off   |
 +--------------+--------+----------+------------------------------------------------------+
 | smmu_idx     |   6    | uint16_t | SMMU index in 'smmu_info'[] array                    |
 +--------------+--------+----------+------------------------------------------------------+

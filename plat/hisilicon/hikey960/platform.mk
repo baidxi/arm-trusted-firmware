@@ -96,8 +96,6 @@ BL2_SOURCES		+=	lib/optee/optee_utils.c
 endif
 
 include lib/zlib/zlib.mk
-PLAT_INCLUDES		+=	-Ilib/zlib
-BL2_SOURCES		+=	$(ZLIB_SOURCES)
 
 BL31_SOURCES		+=	drivers/arm/cci/cci.c			\
 				drivers/arm/pl061/pl061_gpio.c		\
@@ -173,7 +171,7 @@ BL31_SOURCES		+=	common/fdt_wrappers.c		\
 				common/uuid.c
 
 # Add support for platform supplied linker script for BL31 build
-$(eval $(call add_define,PLAT_EXTRA_LD_SCRIPT))
+PLAT_EXTRA_LD_SCRIPT	:=	1
 endif
 
 ifeq ($(PLAT_SP_MANIFEST_DTS),)

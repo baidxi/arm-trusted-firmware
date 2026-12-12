@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2018-2021, Arm Limited and Contributors. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -8,6 +8,7 @@
 #include <assert.h>
 
 #include <common/debug.h>
+#include <common/ep_info.h>
 #include <lib/mmio.h>
 #include <lib/psci/psci.h>
 #include <plat/arm/common/plat_arm.h>
@@ -47,7 +48,7 @@ static int32_t versal_pwr_domain_on(u_register_t mpidr)
 	/* Send request to PMC to wake up selected ACPU core */
 	(void)pm_req_wakeup(proc->node_id,
 			    (uint32_t)((versal_sec_entry & SEC_ENTRY_ADDRESS_MASK) |
-			    RESUME_ADDR_SET), versal_sec_entry >> 32, 0, SECURE_FLAG);
+			    RESUME_ADDR_SET), versal_sec_entry >> 32, 0, NON_SECURE);
 
 	/* Clear power down request */
 	pm_client_wakeup(proc);
@@ -90,7 +91,7 @@ static void versal_pwr_domain_suspend(const psci_power_state_t *target_state)
 
 	/* Send request to PMC to suspend this core */
 	(void)pm_self_suspend(proc->node_id, MAX_LATENCY, state, versal_sec_entry,
-			      SECURE_FLAG);
+			      NON_SECURE);
 
 	/* APU is to be turned off */
 	if (target_state->pwr_domain_state[1] > PLAT_MAX_RET_STATE) {
@@ -151,73 +152,6 @@ static void versal_pwr_domain_on_finish(const psci_power_state_t *target_state)
 }
 
 /**
- * versal_system_off() - This function sends the system off request to firmware.
- *                       This function does not return.
- *
- */
-static void __dead2 versal_system_off(void)
-{
-	/* Send the power down request to the PMC */
-	(void)pm_system_shutdown(XPM_SHUTDOWN_TYPE_SHUTDOWN,
-				 pm_get_shutdown_scope(), SECURE_FLAG);
-
-	while (true) {
-		wfi();
-	}
-}
-
-/**
- * versal_system_reset() - This function sends the reset request to firmware
- *                         for the system to reset.  This function does not
- *			   return.
- *
- */
-static void __dead2 versal_system_reset(void)
-{
-	uint32_t ret, timeout = 10000U;
-
-	request_cpu_pwrdwn();
-
-	/*
-	 * Send the system reset request to the firmware if power down request
-	 * is not received from firmware.
-	 */
-	if (!pm_pwrdwn_req_status()) {
-		(void)pm_system_shutdown(XPM_SHUTDOWN_TYPE_RESET,
-					 pm_get_shutdown_scope(), SECURE_FLAG);
-
-		/*
-		 * Wait for system shutdown request completed and idle callback
-		 * not received.
-		 */
-		do {
-			ret = ipi_mb_enquire_status(primary_proc->ipi->local_ipi_id,
-						    primary_proc->ipi->remote_ipi_id);
-			udelay(100);
-			timeout--;
-		} while ((ret != IPI_MB_STATUS_RECV_PENDING) && (timeout > 0U));
-	}
-
-	(void)psci_cpu_off();
-
-	while (true) {
-		wfi();
-	}
-}
-
-static int32_t versal_validate_ns_entrypoint(uint64_t ns_entrypoint)
-{
-	int32_t ret = PSCI_E_SUCCESS;
-
-	if (((ns_entrypoint >= PLAT_DDR_LOWMEM_MAX) && (ns_entrypoint <= PLAT_DDR_HIGHMEM_MAX)) ||
-		((ns_entrypoint >= BL31_BASE) && (ns_entrypoint <= BL31_LIMIT))) {
-		ret = PSCI_E_INVALID_ADDRESS;
-	}
-
-	return ret;
-}
-
-/**
  * versal_pwr_domain_off() - This function performs actions to turn off core.
  * @target_state: Targated state.
  *
@@ -249,17 +183,117 @@ static void versal_pwr_domain_off(const psci_power_state_t *target_state)
 	 * be set.
 	 */
 	ret = (uint32_t)pm_feature_check((uint32_t)PM_SELF_SUSPEND,
-					 &version_type[0], SECURE_FLAG);
+					 &version_type[0], NON_SECURE);
 	if (ret == (uint32_t)PM_RET_SUCCESS) {
 		fw_api_version = version_type[0] & 0xFFFFU;
 		if (fw_api_version >= 3U) {
 			(void)pm_self_suspend(proc->node_id, MAX_LATENCY, PM_STATE_CPU_OFF, 0,
-					      SECURE_FLAG);
+					      NON_SECURE);
 		} else {
 			(void)pm_self_suspend(proc->node_id, MAX_LATENCY, PM_STATE_CPU_IDLE, 0,
-					      SECURE_FLAG);
+					      NON_SECURE);
 		}
 	}
+}
+
+/**
+ * versal_system_off() - This function sends the system off request to firmware.
+ */
+static void versal_system_off(void)
+{
+	psci_power_state_t target_state;
+	uint32_t uret;
+	uint64_t timeout;
+	enum pm_ret_status ret;
+
+	request_cpu_pwrdwn();
+
+	/* Send the power down request to the PMC */
+	ret = pm_system_shutdown(XPM_SHUTDOWN_TYPE_SHUTDOWN,
+				 pm_get_shutdown_scope(), NON_SECURE);
+
+	if (ret != PM_RET_SUCCESS) {
+		ERROR("System shutdown failed\n");
+	}
+
+	/*
+	 * Wait for system shutdown request completed and idle callback
+	 * not received.
+	 */
+	timeout = timeout_init_us(IDLE_CB_WAIT_TIMEOUT);
+	do {
+		uret = ipi_mb_enquire_status(apu_ipi.local_ipi_id,
+					     apu_ipi.remote_ipi_id);
+		udelay(100);
+	} while ((uret != IPI_MB_STATUS_RECV_PENDING) && !timeout_elapsed(timeout));
+
+	if (uret != IPI_MB_STATUS_RECV_PENDING) {
+		WARN("Timed out waiting for system shutdown acknowledgment\n");
+	}
+
+	/*
+	 * Power off this core via the platform hook; the generic PSCI framework
+	 * completes the architectural power-down after this handler returns.
+	 */
+	for (size_t i = 0U; i <= PLAT_MAX_PWR_LVL; i++) {
+		target_state.pwr_domain_state[i] = PLAT_MAX_OFF_STATE;
+	}
+
+	versal_pwr_domain_off(&target_state);
+}
+
+/**
+ * versal_system_reset() - This function sends the reset request to firmware
+ *                         for the system to reset.
+ */
+static void versal_system_reset(void)
+{
+	psci_power_state_t target_state;
+	uint32_t ret, timeout = 10000U;
+
+	request_cpu_pwrdwn();
+
+	/*
+	 * Send the system reset request to the firmware if power down request
+	 * is not received from firmware.
+	 */
+	if (!pm_pwrdwn_req_status()) {
+		(void)pm_system_shutdown(XPM_SHUTDOWN_TYPE_RESET,
+					 pm_get_shutdown_scope(), NON_SECURE);
+
+		/*
+		 * Wait for system shutdown request completed and idle callback
+		 * not received.
+		 */
+		do {
+			ret = ipi_mb_enquire_status(apu_ipi.local_ipi_id,
+						    apu_ipi.remote_ipi_id);
+			udelay(100);
+			timeout--;
+		} while ((ret != IPI_MB_STATUS_RECV_PENDING) && (timeout > 0U));
+	}
+
+	/*
+	 * Power off this core via the platform hook; the generic PSCI framework
+	 * completes the architectural power-down after this handler returns.
+	 */
+	for (size_t i = 0U; i <= PLAT_MAX_PWR_LVL; i++) {
+		target_state.pwr_domain_state[i] = PLAT_MAX_OFF_STATE;
+	}
+
+	versal_pwr_domain_off(&target_state);
+}
+
+static int32_t versal_validate_ns_entrypoint(uint64_t ns_entrypoint)
+{
+	int32_t ret = PSCI_E_SUCCESS;
+
+	if (((ns_entrypoint >= PLAT_DDR_LOWMEM_MAX) && (ns_entrypoint <= PLAT_DDR_HIGHMEM_MAX)) ||
+		((ns_entrypoint >= BL31_BASE) && (ns_entrypoint <= BL31_LIMIT))) {
+		ret = PSCI_E_INVALID_ADDRESS;
+	}
+
+	return ret;
 }
 
 /**

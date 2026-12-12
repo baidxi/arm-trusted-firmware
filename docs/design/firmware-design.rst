@@ -614,26 +614,8 @@ The parameters are platform specific and passed from ``bl31_entrypoint()`` to
 ``bl31_early_platform_setup()``. The value of these parameters is never directly
 used by the common BL31 code.
 
-The convention is that ``X0`` conveys information regarding the BL31, BL32 and
-BL33 images from the Trusted Boot firmware and ``X1`` can be used for other
-platform specific purpose. This convention allows platforms which use TF-A's
-BL1 and BL2 images to transfer additional platform specific information from
-Secure Boot without conflicting with future evolution of TF-A using ``X0`` to
-pass a ``bl31_params`` structure.
-
-BL31 common and SPD initialization code depends on image and entrypoint
-information about BL33 and BL32, which is provided via BL31 platform APIs.
-This information is required until the start of execution of BL33. This
-information can be provided in a platform defined manner, e.g. compiled into
-the platform code in BL31, or provided in a platform defined memory location
-by the Trusted Boot firmware, or passed from the Trusted Boot Firmware via the
-Cold boot Initialization parameters. This data may need to be cleaned out of
-the CPU caches if it is provided by an earlier boot stage and then accessed by
-BL31 platform code before the caches are enabled.
-
-TF-A's BL2 implementation passes a ``bl31_params`` structure in
-``X0`` and the Arm development platforms interpret this in the BL31 platform
-code.
+Legacy platforms may still pass a ``bl31_params`` structure in ``X0``, while TL
+adopted platforms may use Transfer List; both are platform-specific.
 
 MMU, Data caches & Coherency
 ''''''''''''''''''''''''''''
@@ -811,8 +793,7 @@ data access and all interrupt sources masked:
 
 The warm boot entrypoint may be implemented by using TF-A
 ``psci_warmboot_entrypoint()`` function. In that case, the platform must fulfil
-the pre-requisites mentioned in the
-:ref:`PSCI Library Integration guide for Armv8-A AArch32 systems`.
+the pre-requisites mentioned in the :ref:`Porting Guide`.
 
 EL3 runtime services framework
 ------------------------------
@@ -1053,8 +1034,8 @@ hooks to be registered with the generic PSCI code to be supported.
 
 The PSCI implementation in TF-A is a library which can be integrated with
 AArch64 or AArch32 EL3 Runtime Software for Armv8-A systems. A guide to
-integrating PSCI library with AArch32 EL3 Runtime Software can be found
-at :ref:`PSCI Library Integration guide for Armv8-A AArch32 systems`.
+integrating the PSCI library for EL3 Runtime Software can be found
+at :ref:`Porting Guide`.
 
 DSU driver
 ----------
@@ -1062,8 +1043,9 @@ DSU driver
 Platforms that include a DSU (DynamIQ Shared Unit) can define
 the ``USE_DSU_DRIVER`` build flag to enable the DSU driver.
 This driver is responsible for configuring DSU-related powerdown
-and power feature settings using ``dsu_driver_init()`` and for
-preserving the context of DSU PMU system registers.
+and power feature settings, enabling access to PMU registers at EL1
+using ``dsu_driver_init()`` and for preserving the context of DSU
+PMU system registers.
 
 To support the DSU driver, platforms must define the ``plat_dsu_data``
 structure.
@@ -1408,8 +1390,6 @@ behaviour. The categories are:
 
 #. Processor specific power down sequences.
 
-#. Processor specific register dumping as a part of crash reporting.
-
 #. Errata status reporting.
 
 Each of the above categories fulfils a different requirement.
@@ -1420,10 +1400,6 @@ Each of the above categories fulfils a different requirement.
 
 #. allows each processor to implement the power down sequence mandated in
    its Technical Reference Manual (TRM).
-
-#. allows a processor to provide additional information to the developer
-   in the event of a crash, for example Cortex-A53 has registers which
-   can expose the data cache contents.
 
 #. allows a processor to define a function that inspects and reports the status
    of all errata workarounds on that processor.
@@ -1440,15 +1416,14 @@ can be found in the :ref:`Arm CPU Specific Build Macros` document.
 The CPU specific operations framework depends on the ``cpu_ops`` structure which
 needs to be exported for each type of CPU in the platform. It is defined in
 ``include/lib/cpus/aarch64/cpu_macros.S`` and has the following fields : ``midr``,
-``reset_func()``, ``cpu_pwr_down_ops`` (array of power down functions) and
-``cpu_reg_dump()``.
+``reset_func()`` and ``cpu_pwr_down_ops`` (array of power down functions).
 
 The CPU specific files in ``lib/cpus`` export a ``cpu_ops`` data structure with
 suitable handlers for that CPU. For example, ``lib/cpus/aarch64/cortex_a53.S``
 exports the ``cpu_ops`` for Cortex-A53 CPU. According to the platform
 configuration, these CPU specific files must be included in the build by
 the platform makefile. The generic CPU specific operations framework code exists
-in ``lib/cpus/aarch64/cpu_helpers.S``.
+in ``lib/cpus/helpers/aarch64/cpu_helpers.S``.
 
 CPU PCS
 ~~~~~~~
@@ -1501,7 +1476,7 @@ CPU specific power down sequence
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 During the BL31 initialization sequence, the pointer to the matching ``cpu_ops``
-entry is stored in per-CPU data by ``init_cpu_ops()`` so that it can be quickly
+entry is stored in per-CPU data by ``cpu_data_init_cpu_ops()`` so that it can be quickly
 retrieved during power down sequences.
 
 Various CPU drivers register handlers to perform power down at certain power
@@ -1530,16 +1505,6 @@ To cater for this possibility, the powerdown hook will be called a second time
 after a wakeup. The expectation is that the first call will operate as before,
 while the second call will undo anything the first call did. This should be done
 statelessly, for example by toggling the relevant bits.
-
-CPU specific register reporting during crash
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-If the crash reporting is enabled in BL31, when a crash occurs, the crash
-reporting framework calls ``do_cpu_reg_dump`` which retrieves the matching
-``cpu_ops`` using ``get_cpu_ops_ptr()`` function. The ``cpu_reg_dump()`` in
-``cpu_ops`` is invoked, which then returns the CPU specific register values to
-be reported and a pointer to the ASCII list of register names in a format
-expected by the crash reporting framework.
 
 .. _firmware_design_cpu_errata_implementation:
 
@@ -1629,6 +1594,14 @@ erratum #1925769 like::
     workaround_reset_end cortex_a77, ERRATUM(1925769)
 
     check_erratum_ls cortex_a77, ERRATUM(1925769), CPU_REV(1, 1)
+
+Some errata workarounds use the CPU's instruction-patching mechanism to make
+selected instructions generate an implementation-defined exception to EL3, where
+the corresponding workaround is applied.
+
+Use setup_instruction_patch() with declare_cpu_ops_eh() for a single trap
+source, and setup_multiple_instruction_patch() with declare_cpu_ops_eh_traps()
+when multiple trap sources are required.
 
 Status reporting
 ^^^^^^^^^^^^^^^^
@@ -2768,7 +2741,8 @@ These build options serve dual purpose
   this will try to come up with an appropriate -march value to be passed to compiler
   by probing the compiler and checking what's supported by the compiler and what's best
   that can be used. But if platform provides a ``MARCH_DIRECTIVE`` then it will used
-  directly and compiler probing will be skipped.
+  directly and compiler probing will be skipped. Use ``ARM_ARCH_FEATURE`` to provide a
+  list of optional features that can be relied upon.
 
 The build system requires that the platform provides a valid numeric value based on
 CPU architecture extension, otherwise it defaults to base Armv8.0-A architecture.
@@ -2921,7 +2895,7 @@ kernel at boot time. These can be found in the ``fdts`` directory.
 
 --------------
 
-*Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.*
+*Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.*
 
 .. _SMCCC: https://developer.arm.com/docs/den0028/latest
 .. _PSCI: https://developer.arm.com/documentation/den0022/latest/

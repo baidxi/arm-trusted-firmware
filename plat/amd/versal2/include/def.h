@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2022, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2021-2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2024, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -44,12 +44,19 @@
 
 /* For platform detection */
 #define PMC_TAP				U(0xF11A0000)
+#define PMC_TAP_IDCODE			PMC_TAP
 #define PMC_TAP_VERSION			(PMC_TAP + 0x4U)
 # define PMC_VERSION			GENMASK(7U, 0U)
 # define PS_VERSION			GENMASK(15U, 8U)
 # define RTL_VERSION			GENMASK(23U, 16U)
 # define PLATFORM_MASK			GENMASK(27U, 24U)
 # define PLATFORM_VERSION_MASK		GENMASK(31U, 28U)
+
+#define PMC_TAP_IDCODE_MASK		GENMASK_32(27U, 0U)
+#define PSXC_VSLGEN2_IDCODE		U(0x04DB0093)
+#define PSXC_2VM3654_IDCODE		U(0x04D98093)
+
+#define PLAT_SOC_NAME			"Versal Gen 2"
 
 /* Global timer reset */
 #define PSX_CRF			U(0xEC200000)
@@ -76,7 +83,7 @@
 #define PCLI_PSTATE_VAL_CLEAR		U(0x38)
 
 /* Firmware Image Package */
-#define PRIMARY_CPU		U(0)
+#define PLAT_INVALID_CPU_CORE	U(0xFFF)
 
 #define CORE_0_ISR_WAKE_OFFSET			(0x00000020ULL)
 #define APU_PCIL_CORE_X_ISR_WAKE_REG(cpu_id)	(APU_PCLI + (CORE_0_ISR_WAKE_OFFSET + \
@@ -175,7 +182,7 @@
 #elif CONSOLE_IS(none)
 # define UART_TYPE	CONSOLE_NONE
 #else
-# error "invalid VERSAL2_CONSOLE"
+# error "invalid CONSOLE"
 #endif
 
 /* Runtime console */

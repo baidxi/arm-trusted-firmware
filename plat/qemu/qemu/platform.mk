@@ -1,5 +1,6 @@
 #
 # Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2026, BayLibre SAS
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -94,11 +95,18 @@ ifeq (${MEASURED_BOOT},1)
     $(info Including ${MEASURED_BOOT_MK})
     include ${MEASURED_BOOT_MK}
 
-    BL2_SOURCES		+=	plat/qemu/qemu/qemu_measured_boot.c	\
-				plat/qemu/qemu/qemu_helpers.c		\
-				${EVENT_LOG_SOURCES}
+    BL2_SOURCES	+=	plat/qemu/qemu/qemu_measured_boot.c	\
+			plat/qemu/qemu/qemu_helpers.c		\
+			common/measured_boot_helpers.c
 
-     BL1_SOURCES	+=      plat/qemu/qemu/qemu_bl1_measured_boot.c
+    BL2_LIBS		+=	$(LIBEVLOG_LIBS)
+    BL2_INCLUDE_DIRS	+=	$(LIBEVLOG_INCLUDE_DIRS)
+
+    BL1_LIBS		+=	$(LIBEVLOG_LIBS)
+    BL1_INCLUDE_DIRS	+=	$(LIBEVLOG_INCLUDE_DIRS)
+
+    BL1_SOURCES	+=	plat/qemu/qemu/qemu_bl1_measured_boot.c	\
+			common/measured_boot_helpers.c
 
 endif
 
@@ -117,7 +125,12 @@ ifneq ($(filter 1,${MEASURED_BOOT} ${TRUSTED_BOARD_BOOT}),)
     include drivers/auth/mbedtls/mbedtls_crypto.mk
 endif
 
-BL2_SOURCES		+=	common/uuid.c
+BL1_SOURCES		+=	drivers/io/io_fw_cfg.c			\
+				drivers/qemu/qemu_fw_cfg.c
+
+BL2_SOURCES		+=	common/uuid.c				\
+				drivers/io/io_fw_cfg.c			\
+				drivers/qemu/qemu_fw_cfg.c
 
 ifeq ($(add-lib-optee),yes)
 BL2_SOURCES		+=	lib/optee/optee_utils.c
@@ -152,6 +165,7 @@ endif
 ifeq (${ARCH},aarch64)
 BL31_SOURCES		+=	drivers/arm/pl061/pl061_gpio.c		\
 				drivers/gpio/gpio.c			\
+				plat/common/plat_hold_pen.c		\
 				${PLAT_QEMU_COMMON_PATH}/qemu_pm.c	\
 				${PLAT_QEMU_COMMON_PATH}/topology.c
 
@@ -164,6 +178,10 @@ BL31_SOURCES		+=	plat/common/plat_spmd_manifest.c	\
 				common/uuid.c				\
 				${LIBFDT_SRCS} 				\
 				${FDT_WRAPPERS_SOURCES}
+endif
+
+ifneq (${ENABLE_FEAT_RNG_TRAP},0)
+BL31_SOURCES		+=	plat/qemu/qemu/qemu_sync_traps.c
 endif
 endif
 
@@ -201,7 +219,7 @@ endif
 BL32_RAM_LOCATION	:=	tdram
 ifeq (${BL32_RAM_LOCATION}, tsram)
   BL32_RAM_LOCATION_ID = SEC_SRAM_ID
-  ifeq (${ENABLE_RME},1)
+  ifeq (${ENABLE_RMM},1)
 	# Avoid overlap between BL2 and BL32 to ease GPT partition
 	$(error "With RME, BL32 must use secure DRAM")
   endif
@@ -216,7 +234,7 @@ $(eval $(call add_define,BL32_RAM_LOCATION_ID))
 
 # Don't have the Linux kernel as a BL33 image by default
 ARM_LINUX_KERNEL_AS_BL33	:=	0
-$(eval $(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33))
+$(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33)
 $(eval $(call add_define,ARM_LINUX_KERNEL_AS_BL33))
 
 ARM_PRELOADED_DTB_BASE := PLAT_QEMU_DT_BASE

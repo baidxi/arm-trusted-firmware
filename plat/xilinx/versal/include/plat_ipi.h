@@ -17,10 +17,16 @@
 /*********************************************************************
  * IPI agent IDs macros
  ********************************************************************/
+#ifndef PLAT_IPI_ID_APU
+#define IPI_ID_APU	IPI_ID_0
+#else
+#define IPI_ID_APU	PLAT_IPI_ID_APU
+#endif
+
 #define IPI_ID_PMC	1U
-#define IPI_ID_APU	2U
-#define IPI_ID_RPU0	3U
-#define IPI_ID_RPU1	4U
+#define IPI_ID_0	2U
+#define IPI_ID_1	3U
+#define IPI_ID_2	4U
 #define IPI_ID_3	5U
 #define IPI_ID_4	6U
 #define IPI_ID_5	7U
@@ -63,8 +69,8 @@ void versal_ipi_config_table_init(void);
 #define IPI3_REG_BASE		U(0xFF360000)
 #define IPI3_TRIG_BIT		(1U << 5U)
 #define IPI4_REG_BASE		U(0xFF370000)
-#define IPI4_TRIG_BIT		(1U << 5U)
+#define IPI4_TRIG_BIT		(1U << 6U)
 #define IPI5_REG_BASE		U(0xFF380000)
-#define IPI5_TRIG_BIT		(1U << 6U)
+#define IPI5_TRIG_BIT		(1U << 7U)
 
 #endif /* PLAT_IPI_H */

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -7,6 +7,7 @@
 #define ASM_MACROS_S
 
 #include <arch.h>
+#include <context.h>
 #include <common/asm_macros_common.S>
 #include <lib/cpus/cpu_ops.h>
 #include <lib/spinlock.h>
@@ -132,7 +133,11 @@
 	 * exception vector then an error is emitted.
 	 */
 	.macro end_vector_entry label
+	.size	\label, . - \label
 	.cfi_endproc
+	.iflt \label + (32 * 4) - .
+		.error "\label won't fit in exception vector"
+	.endif
 	.fill	\label + (32 * 4) - .
 	.endm
 
@@ -272,7 +277,8 @@
 	 * FEAT_SB, if it's enabled.
 	 */
 	.macro speculation_barrier
-#if ENABLE_FEAT_SB
+	/* fallback to the old slower variant for FEAT_STATE_CHECKED */
+#if ENABLE_FEAT_SB == 1
 	sb_barrier_insn
 #else
 	dsb	sy
@@ -281,17 +287,20 @@
 	.endm
 
 	/*
+	 * Clear Branch History instruction, translates to NOP on CPUs
+	 * that don't implement the clrbhb instruction.
+	 */
+	.macro clrbhb
+	hint	#22
+	.endm
+
+	/*
 	 * Macro for mitigating against speculative execution beyond ERET. Uses the
 	 * speculation barrier instruction introduced by FEAT_SB, if it's enabled.
 	 */
 	.macro exception_return
 	eret
-#if ENABLE_FEAT_SB
-	sb_barrier_insn
-#else
-	dsb	nsh
-	isb
-#endif
+	speculation_barrier
 	.endm
 
 	/*
@@ -304,14 +313,19 @@
 	isb
 	.endm
 
-	/* Macro for error synchronization on exception boundries.
+	/*
+	 * Macro for error synchronization on exception boundaries.
 	 * With FEAT_RAS enabled, it is assumed that FEAT_IESB is also present
 	 * and enabled.
-	 * FEAT_IESB provides an implicit error synchronization event at exception
-	 * entry and exception return, so there is no need for any explicit instruction.
+	 * FEAT_IESB provides an implicit error synchronization event at
+	 * exception entry and exception return, so there is no need for any
+	 * explicit instruction. In the FEAT_STATE_CHECKED case the explicit
+	 * synchronisation will be done anyway because there isn't enough space
+	 * in the exception vectors to do the check. Any platform looking for
+	 * maximum performance should not use FEAT_STATE_CHECKED.
 	 */
 	.macro synchronize_errors
-#if !ENABLE_FEAT_RAS
+#if ENABLE_FEAT_RAS == 0 || ENABLE_FEAT_RAS == 2
 	/* Complete any stores that may return an abort */
 	dsb	sy
 	/* Synchronise the CPU context with the completion of the dsb */
@@ -337,27 +351,98 @@
 	*
 	* Clobbers: reg
 	*/
+	.macro is_feat_dit_present_asm reg:req
+	mrs	\reg, ID_AA64PFR0_EL1
+	ands	\reg, \reg, #MASK(ID_AA64PFR0_DIT)
+	.endm
+
+	.macro is_feat_mpam_present_asm reg:req, clobber:req
+	/* Get MPAM major version */
+	mrs	\reg, ID_AA64PFR0_EL1
+	ubfx	\reg, \reg, #ID_AA64PFR0_MPAM_SHIFT, #ID_AA64PFR0_MPAM_WIDTH
+	/* Get MPAM minor version */
+	mrs	\clobber, ID_AA64PFR1_EL1
+	ubfx	\clobber, \clobber, #ID_AA64PFR1_MPAM_FRAC_SHIFT, #ID_AA64PFR1_MPAM_FRAC_WIDTH
+	/* output as MAJOR.MINOR so that a 0 comparison works */
+	lsr	\clobber, \clobber, #ID_AA64PFR0_MPAM_WIDTH
+	orr	\reg, \reg, \clobber
+	.endm
+
 	.macro is_feat_sysreg128_present_asm reg:req
 	mrs	\reg, ID_AA64ISAR2_EL1
-	ands	\reg, \reg, #(ID_AA64ISAR2_SYSREG128_MASK << ID_AA64ISAR2_SYSREG128_SHIFT)
+	ands	\reg, \reg, #MASK(ID_AA64ISAR2_SYSREG128)
 	.endm
 
 	.macro is_feat_pauth_present_asm reg:req, clobber:req
 	mrs	\reg, ID_AA64ISAR1_EL1
-	mov_imm	\clobber, ((ID_AA64ISAR1_GPI_MASK << ID_AA64ISAR1_GPI_SHIFT) \
-			 | (ID_AA64ISAR1_GPA_MASK << ID_AA64ISAR1_GPA_SHIFT) \
-			 | (ID_AA64ISAR1_API_MASK << ID_AA64ISAR1_API_SHIFT) \
-			 | (ID_AA64ISAR1_APA_MASK << ID_AA64ISAR1_APA_SHIFT))
+	mov_imm	\clobber, (MASK(ID_AA64ISAR1_GPI) \
+			 | MASK(ID_AA64ISAR1_GPA) \
+			 | MASK(ID_AA64ISAR1_API) \
+			 | MASK(ID_AA64ISAR1_APA))
 	tst	\reg, \clobber
+	/* Found, skip more checks */
+	bne	1f
+	mrs	\reg, ID_AA64ISAR2_EL1
+	mov_imm	\clobber, (MASK(ID_AA64ISAR2_GPA3) | MASK(ID_AA64ISAR2_APA3))
+	tst	\reg, \clobber
+	1:
 	.endm
 
 	.macro is_feat_sctlr2_present_asm reg:req
 	mrs	\reg, ID_AA64MMFR3_EL1
-	ands	\reg, \reg, #(ID_AA64MMFR3_EL1_SCTLR2_MASK << ID_AA64MMFR3_EL1_SCTLR2_SHIFT)
+	ands	\reg, \reg, #MASK(ID_AA64MMFR3_EL1_SCTLR2)
+	.endm
+
+	.macro is_feat_sme_present_asm reg:req
+	mrs	\reg, id_aa64pfr1_el1
+	ands	\reg, \reg, #MASK(ID_AA64PFR1_EL1_SME)
+	.endm
+
+	.macro is_feat_amu_present_asm reg:req
+	mrs	\reg, ID_AA64PFR0_EL1
+	ands	\reg, \reg, #MASK(ID_AA64PFR0_AMU)
+	.endm
+
+	.macro is_feat_morello_present_asm reg:req
+	mrs	\reg, id_aa64pfr1_el1
+	ands	\reg, \reg, #MASK(ID_AA64PFR1_EL1_CE)
+	.endm
+
+	.macro is_feat_mte_present_asm reg:req
+	mrs	\reg, id_aa64pfr1_el1
+	ubfx	\reg, \reg, #ID_AA64PFR1_EL1_MTE_SHIFT, #ID_AA64PFR1_EL1_MTE_WIDTH
+	.endm
+
+	.macro is_feat_brbe_present_asm reg:req
+	mrs 	\reg, id_aa64dfr0_el1
+	ubfx 	\reg, \reg, #ID_AA64DFR0_BRBE_SHIFT, #ID_AA64DFR0_BRBE_WIDTH
+	.endm
+
+	/*
+	 * There are various places where Morello requires simple switchovers for
+	 * system registers. For eg morello uses celr_el3 vs elr_el3, cvbar_el3 vs
+	 * vbar_el3 etc., this macro simplifies that operation and makes the code
+	 * more readable.
+	 */
+	.macro	msr_wide_reg _sysreg:req, _gp_reg:req
+#if ENABLE_FEAT_MORELLO
+#if ENABLE_FEAT_MORELLO == 2
+	is_feat_morello_present_asm	x10
+	beq 1f
+#endif /* ENABLE_FEAT_MORELLO == 2 */
+	cvtp	c\_gp_reg, x\_gp_reg
+	msr	c\_sysreg, c\_gp_reg
+	b	2f
+1:
+#endif /* ENABLE_FEAT_MORELLO */
+#if ENABLE_FEAT_MORELLO != 1
+	msr	\_sysreg, x\_gp_reg
+#endif /* ENABLE_FEAT_MORELLO != 1 */
+2:
 	.endm
 
 .macro call_reset_handler
-#if !(defined(IMAGE_BL2) && ENABLE_RME)
+#if defined(IMAGE_BL1) || defined(IMAGE_BL31) || (defined(IMAGE_BL2) && RESET_TO_BL2)
 	/* ---------------------------------------------------------------------
 	 * It is a cold boot.
 	 * Perform any processor specific actions upon reset e.g. cache, TLB
@@ -377,4 +462,47 @@
 	blr	x2
 #endif
 .endm
+
+/*
+ * Pushes general purpose regs x0-x29 to the current stack pointer.
+ */
+.macro push_runtime_regs
+	stp	x0, x1, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X0]
+	stp	x2, x3, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X2]
+	stp	x4, x5, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X4]
+	stp	x6, x7, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X6]
+	stp	x8, x9, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X8]
+	stp	x10, x11, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X10]
+	stp	x12, x13, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X12]
+	stp	x14, x15, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X14]
+	stp	x16, x17, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X16]
+	stp	x18, x19, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X18]
+	stp	x20, x21, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X20]
+	stp	x22, x23, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X22]
+	stp	x24, x25, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X24]
+	stp	x26, x27, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X26]
+	stp	x28, x29, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X28]
+.endm
+
+/*
+ * Pops general purpose regs x0-x29 from the current stack pointer.
+ */
+.macro pop_runtime_regs
+	ldp	x0, x1, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X0]
+	ldp	x2, x3, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X2]
+	ldp	x4, x5, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X4]
+	ldp	x6, x7, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X6]
+	ldp	x8, x9, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X8]
+	ldp	x10, x11, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X10]
+	ldp	x12, x13, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X12]
+	ldp	x14, x15, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X14]
+	ldp	x16, x17, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X16]
+	ldp	x18, x19, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X18]
+	ldp	x20, x21, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X20]
+	ldp	x22, x23, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X22]
+	ldp	x24, x25, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X24]
+	ldp	x26, x27, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X26]
+	ldp	x28, x29, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X28]
+.endm
+
 #endif /* ASM_MACROS_S */

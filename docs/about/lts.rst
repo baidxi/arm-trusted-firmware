@@ -264,9 +264,19 @@ or candidate patch selection.
    CI results.
 #. Monitor the mailing list for any LTS related issues
 #. Propose or solicit patches to the main branch and tag them as candidates for LTS
+#. Monitor Github dependabot pull requests to identify patches that could be taken for a given LTS
+   branch: https://github.com/TrustedFirmware-A/trusted-firmware-a/pulls
 
 Playbook for new releases
 -------------------------
+To create a new LTS major release branch (e.g. ``lts-v2.14``), first update
+``.github/dependabot.yml`` on the main development branch to add the
+corresponding ``target-branch`` entries for that new LTS branch. Once this
+change is merged through ``review.trustedfirmware.org`` and mirrored to GitHub
+``master``, Dependabot can open branch-specific dependency update pull requests
+for the new LTS branch. Mirror the dependency ecosystems and directories used
+by the other active LTS branches as appropriate for the new release.
+
 To make a new minor release (e.g. 2.x.y → 2.x.y+1), follow these steps.
 
 #. Every Friday, LTS maintainers receive a triage report email (subject: “TF-A
@@ -286,6 +296,11 @@ To make a new minor release (e.g. 2.x.y → 2.x.y+1), follow these steps.
    on Discord or during the LTS weekly meeting.
 #. Some dependency patches, not listed in the CSV file, may have to be taken, to ease the
    application of the LTS patches. This can also be discussed with the other LTS maintainers.
+#. Run ``git remote add dependabot https://github.com/TrustedFirmware-A/trusted-firmware-a.git``
+   (This has to be done only once).
+#. Run ``git fetch dependabot``.
+#. Cherry-pick the dependabot patches dedicated to the given LTS. Those patches should be amended
+   to add a gerrit Change ID.
 #. Push the stack of changes: ``git push origin
    HEAD:refs/for/lts-v2.x%topic=for-lts-v2.x.y+1``. You might need the
    ``--no-verify`` option: ``git push origin --no-verify
@@ -296,9 +311,13 @@ To make a new minor release (e.g. 2.x.y → 2.x.y+1), follow these steps.
    the patch/all patches in the stack. The other LTS maintainers will provide
    MR+1 and COR+1 votes. If the CI is OK and votes V+1, and if the
    Maintainer-Review+1 (MR+1), Code-Owner-Review+1 (COR+1), and V+1 votes are
-   present, Gerrit will automatically merge the patch. LTS maintainers will then
-   trigger a Jenkins job that will take care of the release (tag, mail, and
-   readthedocs update).
+   present, Gerrit will automatically merge the patch.
+#. Once the patch stack is merged, LTS maintainers will then manually trigger the Jenkins
+   ``tf-a-lts-create-release`` job for the target LTS branch/release. This job
+   generates the changelog and triggers the follow-up jobs
+   ``tf-a-lts-release-tagged``, ``tf-a-lts-release-docs`` and
+   ``tf-a-lts-release-mail``. These jobs tag the release, tag the
+   documentation and send the release announcement email respectively.
 #. Some features may also require updates in other repositories (tf-a-ci-scripts,
    tf-a-job-configs or tf-a-tests...). For tf-a-job-configs, there are no LTS branches, but
    dedicated scripts for each LTS version which have to be updated manually. This is the case

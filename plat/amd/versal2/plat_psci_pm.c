@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -8,6 +8,7 @@
 #include <assert.h>
 
 #include <common/debug.h>
+#include <common/ep_info.h>
 #include <drivers/delay_timer.h>
 #include <lib/mmio.h>
 #include <lib/psci/psci.h>
@@ -84,8 +85,8 @@ static void versal2_pwr_domain_off(const psci_power_state_t *target_state)
 	 * invoking CPU_on function, during which resume address will
 	 * be set.
 	 */
-	pm_ret = pm_self_suspend(proc->node_id, MAX_LATENCY, PM_STATE_CPU_IDLE, 0,
-			      SECURE_FLAG);
+	pm_ret = pm_self_suspend(proc->node_id, MAX_LATENCY, PM_STATE_CPU_OFF, 0,
+				 (uint32_t)NON_SECURE);
 
 	if (pm_ret != PM_RET_SUCCESS) {
 		ERROR("Failed to power down CPU %d\n", cpu_id);
@@ -96,14 +97,14 @@ err:
 
 /**
  * versal2_system_reset() - Send the reset request to firmware for the
- *                          system to reset. This function does not
- *                          return as it resets system.
+ *                          system to reset.
  */
-static void __dead2 versal2_system_reset(void)
+static void versal2_system_reset(void)
 {
+	psci_power_state_t target_state;
 	uint32_t timeout = 10000U;
 	enum pm_ret_status pm_ret;
-	int32_t ret;
+	uint32_t ret;
 
 	request_cpu_pwrdwn();
 
@@ -118,7 +119,7 @@ static void __dead2 versal2_system_reset(void)
 		 * including the implementation of SYSTEM_RESET2.
 		 */
 		pm_ret = pm_system_shutdown(XPM_SHUTDOWN_TYPE_RESET,
-					 pm_get_shutdown_scope(), SECURE_FLAG);
+					    pm_get_shutdown_scope(), (uint32_t)NON_SECURE);
 
 		if (pm_ret != PM_RET_SUCCESS) {
 			WARN("System shutdown failed\n");
@@ -129,18 +130,22 @@ static void __dead2 versal2_system_reset(void)
 		 * not received.
 		 */
 		do {
-			ret = ipi_mb_enquire_status(primary_proc->ipi->local_ipi_id,
-						    primary_proc->ipi->remote_ipi_id);
+			ret = ipi_mb_enquire_status(apu_ipi.local_ipi_id,
+						    apu_ipi.remote_ipi_id);
 			udelay(100);
 			timeout--;
-		} while ((ret != (int32_t)IPI_MB_STATUS_RECV_PENDING) && (timeout > 0U));
+		} while ((ret != IPI_MB_STATUS_RECV_PENDING) && (timeout > 0U));
 	}
 
-	(void)psci_cpu_off();
-
-	while (true) {
-		wfi();
+	/*
+	 * Power off this core via the platform hook; the generic PSCI framework
+	 * completes the architectural power-down after this handler returns.
+	 */
+	for (size_t i = 0U; i <= PLAT_MAX_PWR_LVL; i++) {
+		target_state.pwr_domain_state[i] = PLAT_MAX_OFF_STATE;
 	}
+
+	versal2_pwr_domain_off(&target_state);
 }
 
 /**
@@ -177,7 +182,7 @@ static void versal2_pwr_domain_suspend(const psci_power_state_t *target_state)
 
 	/* Send request to PMC to suspend this core */
 	ret = pm_self_suspend(proc->node_id, MAX_LATENCY, state, sec_entry,
-			      SECURE_FLAG);
+			      (uint32_t)NON_SECURE);
 
 	if (ret != PM_RET_SUCCESS) {
 		ERROR("Failed to power down CPU %d\n", cpu_id);
@@ -190,17 +195,17 @@ err:
 static int32_t versal2_validate_ns_entrypoint(uint64_t ns_entrypoint)
 {
 	int32_t ret = PSCI_E_SUCCESS;
-	struct reserve_mem_range *rmr;
+	const struct reserve_mem_range *rmr;
 	uint32_t index = 0, counter = 0;
 
 	rmr = get_reserved_entries_fdt(&counter);
 
 	VERBOSE("Validate ns_entry point %lx\n", ns_entrypoint);
 
-	if (counter != 0) {
+	if (counter != 0U) {
 		while (index < counter) {
 			if ((ns_entrypoint >= rmr[index].base) &&
-				       (ns_entrypoint <= rmr[index].size)) {
+			    (ns_entrypoint < (rmr[index].base + rmr[index].size))) {
 				ret = PSCI_E_INVALID_ADDRESS;
 				break;
 			}
@@ -256,6 +261,15 @@ static void versal2_pwr_domain_suspend_finish(const psci_power_state_t *target_s
 		plat_gic_resume();
 	}
 
+	/*
+	 * On system suspend the FPD can be powered off, so the FPD system counter
+	 * (frequency register and enable bit) lost its state. Re-program it
+	 * here.
+	 */
+	if (target_state->pwr_domain_state[PLAT_MAX_PWR_LVL] == PLAT_MAX_OFF_STATE) {
+		sys_counter_config();
+	}
+
 	plat_gic_cpuif_enable();
 
 err:
@@ -264,23 +278,48 @@ err:
 
 /**
  * versal2_system_off() - Send the system off request to firmware.
- *                        This function does not return as it puts core into WFI
  */
-static void __dead2 versal2_system_off(void)
+static void versal2_system_off(void)
 {
+	psci_power_state_t target_state;
+	uint32_t uret;
+	uint64_t timeout;
 	enum pm_ret_status ret;
+
+	request_cpu_pwrdwn();
 
 	/* Send the power down request to the PMC */
 	ret = pm_system_shutdown(XPM_SHUTDOWN_TYPE_SHUTDOWN,
-				 pm_get_shutdown_scope(), SECURE_FLAG);
+				 pm_get_shutdown_scope(), (uint32_t)NON_SECURE);
 
 	if (ret != PM_RET_SUCCESS) {
 		ERROR("System shutdown failed\n");
 	}
 
-	while (true) {
-		wfi();
+	/*
+	 * Wait for system shutdown request completed and idle callback
+	 * not received.
+	 */
+	timeout = timeout_init_us(IDLE_CB_WAIT_TIMEOUT);
+	do {
+		uret = ipi_mb_enquire_status(apu_ipi.local_ipi_id,
+					     apu_ipi.remote_ipi_id);
+		udelay(100);
+	} while ((uret != IPI_MB_STATUS_RECV_PENDING) && !timeout_elapsed(timeout));
+
+	if (uret != IPI_MB_STATUS_RECV_PENDING) {
+		WARN("Timed out waiting for system shutdown acknowledgment\n");
 	}
+
+	/*
+	 * Power off this core via the platform hook; the generic PSCI framework
+	 * completes the architectural power-down after this handler returns.
+	 */
+	for (size_t i = 0U; i <= PLAT_MAX_PWR_LVL; i++) {
+		target_state.pwr_domain_state[i] = PLAT_MAX_OFF_STATE;
+	}
+
+	versal2_pwr_domain_off(&target_state);
 }
 
 /**
@@ -291,7 +330,7 @@ static void __dead2 versal2_system_off(void)
  *
  * Return: Returns status, either PSCI_E_SUCCESS or reason.
  */
-static int32_t versal2_validate_power_state(unsigned int power_state,
+static int32_t versal2_validate_power_state(uint32_t power_state,
 					       psci_power_state_t *req_state)
 {
 	uint32_t pstate = psci_get_pstate_type(power_state);

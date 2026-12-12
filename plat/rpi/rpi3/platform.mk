@@ -1,15 +1,15 @@
 #
-# Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
 
 include lib/libfdt/libfdt.mk
 include lib/xlat_tables_v2/xlat_tables.mk
+include common/fdt_wrappers.mk
 
 PLAT_INCLUDES		:=	-Iplat/rpi/common/include		\
-				-Iplat/rpi/rpi3/include			\
-				-Iinclude/lib/libfdt
+				-Iplat/rpi/rpi3/include
 
 PLAT_BL_COMMON_SOURCES	:=	drivers/ti/uart/aarch64/16550_console.S	\
 				drivers/arm/pl011/aarch64/pl011_console.S \
@@ -25,6 +25,9 @@ ifeq (${DISCRETE_TPM},1)
 TPM2_MK := drivers/tpm/tpm2.mk
 $(info Including ${TPM2_MK})
 include ${TPM2_MK}
+RPI3_PROVISION_TPM	?=	0
+$(eval $(call assert_boolean,RPI3_PROVISION_TPM))
+$(eval $(call add_define_val,RPI_TPM_PROVISION,$(RPI3_PROVISION_TPM)))
 endif
 
 ifeq (${TPM_INTERFACE},FIFO_SPI)
@@ -32,19 +35,45 @@ PLAT_BL_COMMON_SOURCES	+=	drivers/gpio/gpio_spi.c		\
 				drivers/tpm/tpm2_slb9670/slb9670_gpio.c
 endif
 
+ifeq (${TRANSFER_LIST}, 1)
+include lib/transfer_list/transfer_list.mk
+BL1_SOURCES		+=	plat/rpi/common/rpi_transfer_list.c
+BL2_SOURCES		+=	plat/rpi/common/rpi_transfer_list.c
+endif
+
 ifeq (${MEASURED_BOOT},1)
 MEASURED_BOOT_MK := drivers/measured_boot/event_log/event_log.mk
 $(info Including ${MEASURED_BOOT_MK})
 include ${MEASURED_BOOT_MK}
 
-PLAT_BL_COMMON_SOURCES	+=	$(TPM2_SOURCES)				\
-				${EVENT_LOG_SOURCES}
+PLAT_BL_COMMON_SOURCES	+=	$(TPM2_SOURCES)	\
+				common/measured_boot_helpers.c
 
-BL1_SOURCES		+= 	plat/rpi/rpi3/rpi3_bl1_mboot.c
+BL1_LIBS += $(LIBEVLOG_LIBS)
+BL1_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
+BL2_LIBS += $(LIBEVLOG_LIBS)
+BL2_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
+BL31_LIBS += $(LIBEVLOG_LIBS)
+BL31_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
+BL32_LIBS += $(LIBEVLOG_LIBS)
+BL32_INCLUDE_DIRS += $(LIBEVLOG_INCLUDE_DIRS)
+
+BL1_SOURCES		+= 	plat/rpi/rpi3/rpi3_bl1_mboot.c \
+				plat/rpi/common/rpi3_common_mboot.c
+
 BL2_SOURCES		+= 	plat/rpi/rpi3/rpi3_bl2_mboot.c		\
+				plat/rpi/common/rpi3_common_mboot.c	\
 				plat/rpi/rpi3/rpi3_dyn_cfg_helpers.c	\
 				common/fdt_wrappers.c			\
 				common/fdt_fixup.c
+
+ifeq (${DISCRETE_TPM},1)
+BL1_SOURCES		+=	plat/rpi/common/rpi_tpm.c
+BL2_SOURCES		+=	plat/rpi/common/rpi_tpm.c
+endif
 
 CRYPTO_SOURCES		:=	drivers/auth/crypto_mod.c
 
@@ -81,7 +110,6 @@ BL2_SOURCES		+=	common/desc_image_load.c		\
 				plat/rpi/common/rpi3_io_storage.c
 
 BL31_SOURCES		+=	lib/cpus/aarch64/cortex_a53.S		\
-				plat/common/plat_gicv2.c		\
 				plat/common/plat_psci_common.c		\
 				plat/rpi/rpi3/rpi3_bl31_setup.c		\
 				plat/rpi/common/rpi3_pm.c		\
@@ -203,7 +231,28 @@ endif
 
 ifeq (${SPD},opteed)
 BL2_SOURCES	+=							\
-		lib/optee/optee_utils.c
+		lib/optee/optee_utils.c				\
+		plat/rpi/common/rpi_optee.c
+endif
+
+ifeq (${SPD},spmd)
+
+ifeq ($(ARM_SPMC_MANIFEST_DTS),)
+ARM_SPMC_MANIFEST_DTS	:=	plat/rpi/rpi3/fdts/spmc_el1_partitions_manifest.dts
+endif
+
+BL2_SOURCES		+=	lib/optee/optee_utils.c			\
+				plat/rpi/common/rpi_optee.c
+BL31_SOURCES		+=	plat/common/plat_spmd_manifest.c      \
+					${FDT_WRAPPERS_SOURCES}
+
+FDT_SOURCES		+=	${ARM_SPMC_MANIFEST_DTS}
+RPI3_TOS_FW_CONFIG	:=	\
+		${BUILD_PLAT}/fdts/$(notdir $(basename ${ARM_SPMC_MANIFEST_DTS})).dtb
+
+# Add the TOS_FW_CONFIG to FIP and specify the same to certtool
+$(eval $(call TOOL_ADD_PAYLOAD,${RPI3_TOS_FW_CONFIG},--tos-fw-config,${RPI3_TOS_FW_CONFIG}))
+
 endif
 
 # Add the build options to pack Trusted OS Extra1 and Trusted OS Extra2 images

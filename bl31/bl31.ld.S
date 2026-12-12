@@ -1,18 +1,26 @@
 /*
- * Copyright (c) 2013-2023, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <common/bl_common.ld.h>
+#include <lib/per_cpu/per_cpu_defs.h>
 #include <lib/xlat_tables/xlat_tables_defs.h>
+#include <platform_def.h>
 
 OUTPUT_FORMAT(PLATFORM_LINKER_FORMAT)
 OUTPUT_ARCH(PLATFORM_LINKER_ARCH)
 ENTRY(bl31_entrypoint)
 
 MEMORY {
-    RAM (rwx): ORIGIN = BL31_BASE, LENGTH = BL31_LIMIT - BL31_BASE
+
+    RAM (rwx): ORIGIN = BL31_BASE, \
+               LENGTH = BL31_LIMIT - BL31_BASE - (ENABLE_LFA_BL31 * (2 * PAGE_SIZE))
+
+#if ENABLE_LFA_BL31
+    LFA (rwx): ORIGIN = BL31_LIMIT - (2 * PAGE_SIZE), LENGTH = (2 * PAGE_SIZE)
+#endif
 
 #if SEPARATE_NOBITS_REGION
     NOBITS (rw!a): ORIGIN = BL31_NOBITS_BASE, LENGTH = BL31_NOBITS_LIMIT - BL31_NOBITS_BASE
@@ -27,7 +35,7 @@ MEMORY {
 #endif /* SEPARATE_RWDATA_REGION */
 }
 
-#ifdef PLAT_EXTRA_LD_SCRIPT
+#if PLAT_EXTRA_LD_SCRIPT
 #   include <plat.ld.S>
 #endif /* PLAT_EXTRA_LD_SCRIPT */
 
@@ -49,6 +57,33 @@ SECTIONS {
         __TEXT_START__ = .;
 
         *bl31_entrypoint.o(.text*)
+
+#if ENABLE_LFA_BL31
+        /*
+         * When LFA for BL31 is enabled we must group these two subsections
+         * together so they live in a fixed area of the binary that can be
+         * padded to a constant size. This means this section can be replaced
+         * on it's own and expand for new workarounds to be added. Otherwise
+         * the linker is free to do whatever it likes with them in text and
+         * rodata as usual.
+         */
+        . = ALIGN(PAGE_SIZE);
+        __ERRATA_START__ = .;
+        *(.text.errata*)
+        *(.rodata.errata*)
+
+        ASSERT(PLAT_LFA_ERRATA_SECTION_SIZE >= (. - __ERRATA_START__),
+               "Section .errata is too big for PLAT_LFA_ERRATA_SECTION_SIZE!");
+
+        FILL(0x00)
+        . += (( PLAT_LFA_ERRATA_SECTION_SIZE > (. - __ERRATA_START__) )
+            ?  ( PLAT_LFA_ERRATA_SECTION_SIZE - (. - __ERRATA_START__) )
+            :  0);
+
+        . = ALIGN(PAGE_SIZE);
+        __ERRATA_END__ = .;
+#endif
+
         *(SORT_BY_ALIGNMENT(SORT(.text*)))
         *(.vectors)
         __TEXT_END_UNALIGNED__ = .;
@@ -69,6 +104,10 @@ SECTIONS {
 
         RODATA_COMMON
 
+        __GPC_GPF_TRAPS_START__ = .;
+        KEEP(*(SORT_BY_NAME(.el3_gpf_traps*)))
+        __GPC_GPF_TRAPS_END__ = .;
+
         . = ALIGN(8);
 
 #   include <lib/el3_runtime/pubsub_events.h>
@@ -86,6 +125,33 @@ SECTIONS {
         __RO_START__ = .;
 
         *bl31_entrypoint.o(.text*)
+
+#if ENABLE_LFA_BL31
+        /*
+         * When LFA for BL31 is enabled we must group these two subsections
+         * together so they live in a fixed area of the binary that can be
+         * padded to a constant size. This means this section can be replaced
+         * on it's own and expand for new workarounds to be added. Otherwise
+         * the linker is free to do whatever it likes with them in text and
+         * rodata as usual.
+         */
+        . = ALIGN(PAGE_SIZE);
+        __ERRATA_START__ = .;
+        *(.text.errata*)
+        *(.rodata.errata*)
+
+        ASSERT(PLAT_LFA_ERRATA_SECTION_SIZE >= (. - __ERRATA_START__),
+               "Section .errata is too big for PLAT_LFA_ERRATA_SECTION_SIZE!");
+
+        FILL(0x00)
+        . += (( PLAT_LFA_ERRATA_SECTION_SIZE > (. - __ERRATA_START__) )
+            ?  ( PLAT_LFA_ERRATA_SECTION_SIZE - (. - __ERRATA_START__) )
+            :  0);
+
+        . = ALIGN(PAGE_SIZE);
+        __ERRATA_END__ = .;
+#endif
+
         *(SORT_BY_ALIGNMENT(.text*))
         *(SORT_BY_ALIGNMENT(.rodata*))
 
@@ -113,7 +179,7 @@ SECTIONS {
     ASSERT(__CPU_OPS_END__ > __CPU_OPS_START__,
         "cpu_ops not defined for this platform.")
 
-#if SPM_MM || (SPMC_AT_EL3 && SPMC_AT_EL3_SEL0_SP)
+#if SPMC_AT_EL3 && SPMC_AT_EL3_SEL0_SP
 #   ifndef SPM_SHIM_EXCEPTIONS_VMA
 #       define SPM_SHIM_EXCEPTIONS_VMA RAM
 #   endif /* SPM_SHIM_EXCEPTIONS_VMA */
@@ -140,7 +206,27 @@ SECTIONS {
     PROVIDE(__SPM_SHIM_EXCEPTIONS_LMA__ = LOADADDR(.spm_shim_exceptions));
 
     . = LOADADDR(.spm_shim_exceptions) + SIZEOF(.spm_shim_exceptions);
-#endif /* SPM_MM || (SPMC_AT_EL3 && SPMC_AT_EL3_SEL0_SP) */
+#endif /* SPMC_AT_EL3 && SPMC_AT_EL3_SEL0_SP */
+
+#if ENABLE_LFA_BL31
+    .lfa_relocatable : ALIGN(PAGE_SIZE) {
+        __LFA_RELOCATABLE_CODE_START__ = .;
+        KEEP(*(.lfa_relocatable_code*))
+        __LFA_RELOCATABLE_CODE_END__ = .;
+        . = ALIGN(PAGE_SIZE);
+        __LFA_RELOCATABLE_DATA_START__ = .;
+        KEEP(*(.lfa_relocatable_data*))
+        . = ALIGN(PAGE_SIZE);
+        __LFA_RELOCATABLE_DATA_END__ = .;
+        __LFA_RELOCATABLE_LIMIT__ = .;
+    } >LFA AT> RAM
+
+    PROVIDE(__LFA_RELOCATABLE_LMA__ = LOADADDR(.lfa_relocatable));
+
+    . = LOADADDR(.lfa_relocatable) + SIZEOF(.lfa_relocatable);
+    ASSERT(__LFA_RELOCATABLE_LIMIT__ <= BL31_LIMIT, \
+           "__LFA_RELOCATABLE_END__ has exceeded its limit.")
+#endif /* ENABLE_LFA_BL31 */
 
 #if SEPARATE_RWDATA_REGION
     . = BL31_RWDATA_BASE;
@@ -188,7 +274,8 @@ SECTIONS {
 #endif /* SEPARATE_RWDATA_REGION */
     __BL31_END__ = .;
 
-    ASSERT(. <= BL31_LIMIT, "BL31 image has exceeded its limit.")
+    ASSERT(. <= BL31_LIMIT - (ENABLE_LFA_BL31 * (2 * PAGE_SIZE)), \
+           "BL31 image has exceeded its limit.")
 
     . = BL31_NOBITS_BASE;
 
@@ -200,6 +287,7 @@ SECTIONS {
 
     STACK_SECTION >NOBITS
     BSS_SECTION >NOBITS
+    PER_CPU >NOBITS
     XLAT_TABLE_SECTION >NOBITS
 
 #if USE_COHERENT_MEM

@@ -1,17 +1,19 @@
 /*
- * Copyright (c) 2022-2023, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2022-2026, ARM Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 #include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 
 #include <common/debug.h>
 #include <common/runtime_svc.h>
 #include <lib/object_pool.h>
 #include <lib/spinlock.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
+#include <plat/common/platform.h>
 #include <services/ffa_svc.h>
 #include "spmc.h"
 #include "spmc_shared_mem.h"
@@ -24,12 +26,17 @@
  * @desc_filled:    Size of @desc already received.
  * @in_use:         Number of clients that have called ffa_mem_retrieve_req
  *                  without a matching ffa_mem_relinquish call.
+ * @hyp_shift:      If the last ffa_mem_retrieve_req came from a hypervisor
+ *                  on its own behalf, shift the fragment offset in the
+ *                  descriptor forward by this amount to get the correct
+ *                  position of the next fragment.
  * @desc:           FF-A memory region descriptor passed in ffa_mem_share.
  */
 struct spmc_shmem_obj {
 	size_t desc_size;
 	size_t desc_filled;
 	size_t in_use;
+	ssize_t hyp_shift;
 	struct ffa_mtd desc;
 };
 
@@ -106,6 +113,7 @@ spmc_shmem_obj_alloc(struct spmc_shmem_obj_state *state, size_t desc_size)
 	obj->desc_size = desc_size;
 	obj->desc_filled = 0;
 	obj->in_use = 0;
+	obj->hyp_shift = 0;
 	state->allocated += obj_size;
 	return obj;
 }
@@ -223,6 +231,12 @@ spmc_shmem_obj_get_emad(const struct ffa_mtd *desc, uint32_t index,
 	return (emad + (*emad_size * index));
 }
 
+static inline const struct ffa_emad_v1_0 *
+emad_advance(const struct ffa_emad_v1_0 *emad, size_t offset)
+{
+	return (const struct ffa_emad_v1_0 *)((const uint8_t *)emad + offset);
+}
+
 /**
  * spmc_shmem_obj_get_comp_mrd - Get comp_mrd from a mtd struct based on the
  *				 FF-A version of the descriptor.
@@ -234,6 +248,7 @@ spmc_shmem_obj_get_emad(const struct ffa_mtd *desc, uint32_t index,
 static struct ffa_comp_mrd *
 spmc_shmem_obj_get_comp_mrd(struct spmc_shmem_obj *obj, uint32_t ffa_version)
 {
+	size_t desc_len = obj->desc_filled;
 	size_t emad_size;
 	/*
 	 * The comp_mrd_offset field of the emad descriptor remains consistent
@@ -247,6 +262,12 @@ spmc_shmem_obj_get_comp_mrd(struct spmc_shmem_obj *obj, uint32_t ffa_version)
 	/* Ensure the composite descriptor offset is aligned. */
 	if (!is_aligned(emad->comp_mrd_offset, 8)) {
 		WARN("Unaligned composite memory region descriptor offset.\n");
+		return NULL;
+	}
+
+	if (desc_len < sizeof(struct ffa_comp_mrd) ||
+	    emad->comp_mrd_offset > desc_len - sizeof(struct ffa_comp_mrd)) {
+		WARN("Composite memory region descriptor offset is out of bounds.\n");
 		return NULL;
 	}
 
@@ -308,6 +329,11 @@ overlapping_memory_regions(struct ffa_comp_mrd *region1,
 	uint64_t region2_size;
 	uint64_t region2_end;
 
+	/* A 32-bit page count cannot overflow a 64-bit byte size. */
+	CASSERT(sizeof(region1->address_range_array[0].page_count) * CHAR_BIT
+		== 32,
+		assert_constituent_page_count_size);
+
 	assert(region1 != NULL);
 	assert(region2 != NULL);
 
@@ -322,17 +348,29 @@ overlapping_memory_regions(struct ffa_comp_mrd *region1,
 	for (size_t i = 0; i < region1->address_range_count; i++) {
 
 		region1_start = region1->address_range_array[i].address;
+
 		region1_size =
-			region1->address_range_array[i].page_count *
+			(uint64_t)region1->address_range_array[i].page_count *
 			PAGE_SIZE_4KB;
+
+		if (check_u64_overflow(region1_start, region1_size)) {
+			return true;
+		}
+
 		region1_end = region1_start + region1_size;
 
 		for (size_t j = 0; j < region2->address_range_count; j++) {
 
 			region2_start = region2->address_range_array[j].address;
+
 			region2_size =
-				region2->address_range_array[j].page_count *
+				(uint64_t)region2->address_range_array[j].page_count *
 				PAGE_SIZE_4KB;
+
+			if (check_u64_overflow(region2_start, region2_size)) {
+				return true;
+			}
+
 			region2_end = region2_start + region2_size;
 
 			/* Check if regions are not overlapping. */
@@ -531,7 +569,7 @@ spmc_shm_convert_mtd_to_v1_0(struct spmc_shmem_obj *out_obj,
 {
 	struct ffa_mtd *mtd_orig = &orig->desc;
 	struct ffa_mtd_v1_0 *out = (struct ffa_mtd_v1_0 *) &out_obj->desc;
-	struct ffa_emad_v1_0 *emad_in;
+	const struct ffa_emad_v1_0 *emad_in;
 	struct ffa_emad_v1_0 *emad_array_in;
 	struct ffa_emad_v1_0 *emad_array_out;
 	struct ffa_comp_mrd *mrd_in;
@@ -557,7 +595,7 @@ spmc_shm_convert_mtd_to_v1_0(struct spmc_shmem_obj *out_obj,
 	emad_array_out = out->emad;
 
 	/* Copy across the emad structs. */
-	emad_in = emad_array_in;
+	emad_in = (const struct ffa_emad_v1_0 *)emad_array_in;
 	for (unsigned int i = 0U; i < out->emad_count; i++) {
 		/* Bound check for emad array. */
 		if (((uint8_t *)emad_in + sizeof(struct ffa_emad_v1_0)) >
@@ -568,7 +606,7 @@ spmc_shm_convert_mtd_to_v1_0(struct spmc_shmem_obj *out_obj,
 		memcpy(&emad_array_out[i], emad_in,
 		       sizeof(struct ffa_emad_v1_0));
 
-		emad_in +=  mtd_orig->emad_size;
+		emad_in = emad_advance(emad_in, mtd_orig->emad_size);
 	}
 
 	/* Place the mrd descriptors after the end of the emad descriptors. */
@@ -595,13 +633,13 @@ spmc_shm_convert_mtd_to_v1_0(struct spmc_shmem_obj *out_obj,
 	 * Update the offset in the emads by the delta between the input and
 	 * output addresses.
 	 */
-	emad_in = emad_array_in;
+	emad_in = (const struct ffa_emad_v1_0 *)emad_array_in;
 
 	for (unsigned int i = 0U; i < out->emad_count; i++) {
 		emad_array_out[i].comp_mrd_offset = emad_in->comp_mrd_offset +
 						    (mrd_out_offset -
 						     mrd_in_offset);
-		emad_in +=  mtd_orig->emad_size;
+		emad_in = emad_advance(emad_in, mtd_orig->emad_size);
 	}
 
 	/* Verify that we stay within bound of the memory descriptors. */
@@ -666,6 +704,11 @@ spmc_populate_ffa_v1_0_descriptor(void *dst, struct spmc_shmem_obj *orig_obj,
 			return FFA_ERROR_INVALID_PARAMETER;
 		}
 
+		if (offset >= v1_0_obj->desc_size) {
+			spmc_shmem_obj_free(&spmc_shmem_obj_state, v1_0_obj);
+			return FFA_ERROR_INVALID_PARAMETER;
+		}
+
 		*copy_size = MIN(v1_0_obj->desc_size - offset, buf_size);
 		memcpy(dst, (uint8_t *) &v1_0_obj->desc + offset, *copy_size);
 
@@ -679,8 +722,8 @@ spmc_populate_ffa_v1_0_descriptor(void *dst, struct spmc_shmem_obj *orig_obj,
 		return 0;
 }
 
-static bool compatible_version(uint32_t ffa_version, uint16_t major,
-			       uint16_t minor)
+bool spmc_compatible_version(uint32_t ffa_version, uint16_t major,
+			     uint16_t minor)
 {
 	bool bit31_set = ffa_version & FFA_VERSION_BIT31_MASK;
 	uint16_t majv = (ffa_version >> FFA_VERSION_MAJOR_SHIFT) &
@@ -703,7 +746,7 @@ spmc_validate_mtd_start(struct ffa_mtd *desc, uint32_t ffa_version,
 	/* Determine the appropriate minimum descriptor size. */
 	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
 		min_desc_size = sizeof(struct ffa_mtd_v1_0);
-	} else if (compatible_version(ffa_version, 1, 1)) {
+	} else if (spmc_compatible_version(ffa_version, 1, 1)) {
 		min_desc_size = sizeof(struct ffa_mtd);
 	} else {
 		return FFA_ERROR_INVALID_PARAMETER;
@@ -772,12 +815,6 @@ spmc_validate_mtd_start(struct ffa_mtd *desc, uint32_t ffa_version,
 	}
 
 	return 0;
-}
-
-static inline const struct ffa_emad_v1_0 *
-emad_advance(const struct ffa_emad_v1_0 *emad, size_t offset)
-{
-	return (const struct ffa_emad_v1_0 *)((const uint8_t *)emad + offset);
 }
 
 /**
@@ -992,7 +1029,7 @@ static int spmc_shmem_check_state_obj(struct spmc_shmem_obj *obj,
 		 * transmitted descriptors.
 		 */
 		if ((obj->desc.handle != inflight_obj->desc.handle) &&
-		    (obj->desc_size == obj->desc_filled)) {
+		    (inflight_obj->desc_size == inflight_obj->desc_filled)) {
 			other_mrd = spmc_shmem_obj_get_comp_mrd(inflight_obj,
 							  FFA_VERSION_COMPILED);
 			if (other_mrd == NULL) {
@@ -1053,12 +1090,25 @@ static long spmc_ffa_fill_desc(struct mailbox *mbox,
 		goto err_arg;
 	}
 
-	/* Ensure the NS bit is set to 0. */
-	if ((obj->desc.memory_region_attributes & FFA_MEM_ATTR_NS_BIT) != 0U) {
+	/*
+	 * Ensure the NS bit is set to 0. Only perform this check
+	 * for the first fragment, because the bit will be set for
+	 * all the later fragments.
+	 */
+	if (obj->desc_filled == 0U &&
+	    (obj->desc.memory_region_attributes & FFA_MEM_ATTR_NS_BIT) != 0U) {
 		WARN("%s: NS mem attributes flags MBZ.\n", __func__);
 		ret = FFA_ERROR_INVALID_PARAMETER;
 		goto err_arg;
 	}
+	/*
+	 * Ensure the NS bit is set to 1 since we only allow non-secure senders.
+	 * The specification requires that the NS bit is MBZ for
+	 * FFA_MEM_{DONATE,LEND,SHARE,RETRIEVE_REQ}, but we set the bit here
+	 * for internal bookkeeping to mark that the transaction did come
+	 * from the normal world.
+	 */
+	obj->desc.memory_region_attributes |= FFA_MEM_ATTR_NS_BIT;
 
 	/*
 	 * We don't currently support any optional flags so ensure none are
@@ -1224,7 +1274,7 @@ long spmc_ffa_mem_send(uint32_t smc_fid,
 
 	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
 		min_desc_size = sizeof(struct ffa_mtd_v1_0);
-	} else if (compatible_version(ffa_version, 1, 1)) {
+	} else if (spmc_compatible_version(ffa_version, 1, 1)) {
 		min_desc_size = sizeof(struct ffa_mtd);
 	} else {
 		WARN("%s: bad FF-A version.\n", __func__);
@@ -1339,29 +1389,125 @@ err_unlock:
 }
 
 /**
- * spmc_ffa_mem_retrieve_set_ns_bit - Set the NS bit in the response descriptor
- *				      if the caller implements a version greater
- *				      than FF-A 1.0 or if they have requested
- *				      the functionality.
- *				      TODO: We are assuming that the caller is
- *				      an SP. To support retrieval from the
- *				      normal world this function will need to be
- *				      expanded accordingly.
+ * spmc_populate_ffa_hyp_descriptor - Populate the given buffer with a descriptor
+ *                                    for retrieval by the hypervisor.
+ * @dst:         Buffer to populate hypervisor ffa_memory_region_descriptor.
+ * @orig_obj:    Object containing original ffa_memory_region_descriptor.
+ * @buf_size:    Size of the buffer to populate.
+ * @ffa_version: FF-A version of the caller.
+ * @copy_size:   Will be populated with the number of bytes copied.
+ * @desc_size:   Will be populated with the total size of the descriptor.
+ */
+static uint32_t
+spmc_populate_ffa_hyp_descriptor(void *dst, struct spmc_shmem_obj *orig_obj,
+				 size_t buf_size, uint32_t ffa_version,
+				 size_t *copy_size, size_t *desc_size)
+{
+	size_t mtd_size;
+	size_t emad_size;
+	size_t mrd_size;
+	struct ffa_emad_v1_0 hyp_emad = {0};
+	struct ffa_comp_mrd *orig_mrd;
+	size_t orig_mrd_offset;
+	size_t hyp_mrd_offset;
+	size_t mrd_copy_size;
+
+	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
+		struct ffa_mtd_v1_0 mtd = {0};
+
+		mtd_size = sizeof(mtd);
+		emad_size = sizeof(struct ffa_emad_v1_0);
+		/* The composite MRD starts immediately after our single EMAD */
+		hyp_mrd_offset = mtd_size + emad_size;
+		if (hyp_mrd_offset > buf_size) {
+			return FFA_ERROR_INVALID_PARAMETER;
+		}
+
+		mtd.sender_id = orig_obj->desc.sender_id;
+		mtd.handle = orig_obj->desc.handle;
+		mtd.emad_count = 1;
+		memcpy(dst, &mtd, mtd_size);
+	} else {
+		struct ffa_mtd mtd = {0};
+
+		mtd_size = sizeof(mtd);
+		emad_size = sizeof(struct ffa_emad_v1_0);
+		/* The composite MRD starts immediately after our single EMAD */
+		hyp_mrd_offset = mtd_size + emad_size;
+		if (hyp_mrd_offset > buf_size) {
+			return FFA_ERROR_INVALID_PARAMETER;
+		}
+
+		mtd.sender_id = orig_obj->desc.sender_id;
+		mtd.handle = orig_obj->desc.handle;
+		mtd.emad_size = emad_size;
+		mtd.emad_count = 1;
+		mtd.emad_offset = mtd_size;
+		memcpy(dst, &mtd, mtd_size);
+	}
+
+	orig_mrd = spmc_shmem_obj_get_comp_mrd(orig_obj, FFA_VERSION_COMPILED);
+	orig_mrd_offset = (uint8_t *)orig_mrd - (uint8_t *)(&orig_obj->desc);
+	mrd_size = sizeof(struct ffa_comp_mrd);
+	mrd_size += orig_mrd->address_range_count * sizeof(struct ffa_cons_mrd);
+
+	/*
+	 * Compute the hypervisor fragment shift that we add to the fragment offset
+	 * to get the actual position inside obj->desc. The composite MRD starts
+	 * at obj->desc+orig_mrd_offset but at a possibly smaller offset within
+	 * the buffer that this function returns because there is only one EMAD.
+	 */
+	orig_obj->hyp_shift = orig_mrd_offset - hyp_mrd_offset;
+
+	mrd_copy_size = MIN(mrd_size, buf_size - hyp_mrd_offset);
+	*copy_size = hyp_mrd_offset + mrd_copy_size;
+	*desc_size = hyp_mrd_offset + mrd_size;
+
+	hyp_emad.comp_mrd_offset = hyp_mrd_offset;
+	memcpy((uint8_t *)dst + mtd_size, &hyp_emad, emad_size);
+	memcpy((uint8_t *)dst + hyp_mrd_offset, orig_mrd, mrd_copy_size);
+
+	return 0;
+}
+
+/**
+ * spmc_ffa_mem_retrieve_update_ns_bit - Update the NS bit in the response descriptor
+ *					 if the caller implements a version smaller
+ *					 than FF-A 1.1 and if they have not requested
+ *					 the functionality, or the caller is the
+ *					 non-secure world.
  * @resp:       Descriptor populated in callers RX buffer.
  * @sp_ctx:     Context of the calling SP.
  */
-void spmc_ffa_mem_retrieve_set_ns_bit(struct ffa_mtd *resp,
-			 struct secure_partition_desc *sp_ctx)
+void spmc_ffa_mem_retrieve_update_ns_bit(struct ffa_mtd *resp,
+			 struct secure_partition_desc *sp_ctx,
+			 bool secure_origin)
 {
-	if (sp_ctx->ffa_version > MAKE_FFA_VERSION(1, 0) ||
-	    sp_ctx->ns_bit_requested) {
+	uint32_t ffa_version = get_partition_ffa_version(secure_origin);
+
+	if (secure_origin &&
+	    sp_ctx->ffa_version < MAKE_FFA_VERSION(1, 1) &&
+	    !sp_ctx->ns_bit_requested) {
+		resp->memory_region_attributes &= ~FFA_MEM_ATTR_NS_BIT;
+	} else if (!secure_origin) {
 		/*
-		 * Currently memory senders must reside in the normal
-		 * world, and we do not have the functionlaity to change
-		 * the state of memory dynamically. Therefore we can always set
-		 * the NS bit to 1.
+		 * The NS bit is set by the SPMC in the corresponding invocation
+		 * of the FFA_MEM_RETRIEVE_RESP ABI at the Non-secure physical
+		 * FF-A instance as follows.
 		 */
-		resp->memory_region_attributes |= FFA_MEM_ATTR_NS_BIT;
+		if (ffa_version > MAKE_FFA_VERSION(1, 0)) {
+			/*
+			 * The bit is set to b’1 if the version of the Framework
+			 * implemented by the Hypervisor is greater than v1.0
+			 */
+			resp->memory_region_attributes |= FFA_MEM_ATTR_NS_BIT;
+		} else {
+			/*
+			 * The bit is set to b’0 if the version of the Framework
+			 * implemented by the Hypervisor is v1.0
+			 */
+			resp->memory_region_attributes &= ~FFA_MEM_ATTR_NS_BIT;
+		}
 	}
 }
 
@@ -1379,7 +1525,8 @@ void spmc_ffa_mem_retrieve_set_ns_bit(struct ffa_mtd *resp,
  *                      FFA_MEM_RETRIEVE_RESP.
  *
  * Implements a subset of the FF-A FFA_MEM_RETRIEVE_REQ call.
- * Used by secure os to retrieve memory already shared by non-secure os.
+ * Used by secure os to retrieve memory already shared by non-secure os,
+ * or by the hypervisor to retrieve the memory region for a specific handle.
  * If the data does not fit in a single FFA_MEM_RETRIEVE_RESP message,
  * the client must call FFA_MEM_FRAG_RX until the full response has been
  * received.
@@ -1411,15 +1558,12 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 	struct ffa_mtd *resp;
 	const struct ffa_mtd *req;
 	struct spmc_shmem_obj *obj = NULL;
+	struct spmc_shmem_obj *req_snapshot = NULL;
+	uint64_t mem_handle;
+	bool req_has_emads;
 	struct mailbox *mbox = spmc_get_mbox_desc(secure_origin);
 	uint32_t ffa_version = get_partition_ffa_version(secure_origin);
 	struct secure_partition_desc *sp_ctx = spmc_get_current_sp_ctx();
-
-	if (!secure_origin) {
-		WARN("%s: unsupported retrieve req direction.\n", __func__);
-		return spmc_ffa_error_return(handle,
-					     FFA_ERROR_INVALID_PARAMETER);
-	}
 
 	if (address != 0U || page_count != 0U) {
 		WARN("%s: custom memory region not supported.\n", __func__);
@@ -1429,7 +1573,6 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 
 	spin_lock(&mbox->lock);
 
-	req = mbox->tx_buffer;
 	resp = mbox->rx_buffer;
 	buf_size = mbox->rxtx_page_count * FFA_PAGE_SIZE;
 
@@ -1452,13 +1595,6 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		goto err_unlock_mailbox;
 	}
 
-	if (req->emad_count == 0U) {
-		WARN("%s: unsupported attribute desc count %u.\n",
-		     __func__, obj->desc.emad_count);
-		ret = FFA_ERROR_INVALID_PARAMETER;
-		goto err_unlock_mailbox;
-	}
-
 	/* Determine the appropriate minimum descriptor size. */
 	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
 		min_desc_size = sizeof(struct ffa_mtd_v1_0);
@@ -1471,8 +1607,43 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		ret = FFA_ERROR_INVALID_PARAMETER;
 		goto err_unlock_mailbox;
 	}
+	if (total_length > buf_size) {
+		WARN("%s: invalid length %u > tx buffer size %zu\n", __func__,
+		     total_length, buf_size);
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_mailbox;
+	}
 
 	spin_lock(&spmc_shmem_obj_state.lock);
+
+	/*
+	 * Snapshot the request before validation so later reads don't depend on
+	 * mutable caller-owned TX buffer contents using memory from the shmem
+	 * datastore.
+	 */
+	req_snapshot = spmc_shmem_obj_alloc(&spmc_shmem_obj_state,
+					    round_up(total_length, 16));
+	if (req_snapshot == NULL) {
+		ret = FFA_ERROR_NO_MEMORY;
+		goto err_unlock_all;
+	}
+	memcpy(&req_snapshot->desc, mbox->tx_buffer, total_length);
+	req = &req_snapshot->desc;
+
+	/*
+	 * Validate emad_count based on caller origin:
+	 *
+	 * - Hypervisor retrieve requests do not include endpoint memory
+	 *   access descriptors.
+	 * - Secure partition retrieve requests must include them.
+	 */
+	if ((secure_origin && req->emad_count == 0U) ||
+	    (!secure_origin && req->emad_count != 0U)) {
+		WARN("%s: unsupported attribute desc count %u.\n",
+		     __func__, req->emad_count);
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_all;
+	}
 
 	obj = spmc_shmem_obj_lookup(&spmc_shmem_obj_state, req->handle);
 	if (obj == NULL) {
@@ -1541,7 +1712,8 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 	}
 
 	/* Validate the caller is a valid participant. */
-	if (!spmc_shmem_obj_validate_id(obj, sp_ctx->sp_id)) {
+	if (req->emad_count != 0U &&
+	    !spmc_shmem_obj_validate_id(obj, sp_ctx->sp_id)) {
 		WARN("%s: Invalid endpoint ID (0x%x).\n",
 			__func__, sp_ctx->sp_id);
 		ret = FFA_ERROR_INVALID_PARAMETER;
@@ -1550,14 +1722,27 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 
 	/* Validate that the provided emad offset and structure is valid.*/
 	for (size_t i = 0; i < req->emad_count; i++) {
+		uintptr_t req_base = (uintptr_t)req;
+		uintptr_t emad_start;
 		size_t emad_size;
 		struct ffa_emad_v1_0 *emad;
 
 		emad = spmc_shmem_obj_get_emad(req, i, ffa_version,
 					       &emad_size);
+		emad_start = (uintptr_t)emad;
 
-		if ((uintptr_t) emad >= (uintptr_t)
-					((uint8_t *) req + total_length)) {
+		/*
+		 * Ensure the EMAD is large enough for the fields accessed below and
+		 * lies entirely within the request buffer.
+		 * The emad_size > total_length check is required to avoid
+		 * unsigned underflow in total_length - emad_size; otherwise an
+		 * oversized EMAD can wrap the subtraction and bypass the final
+		 * bounds check.
+		 */
+		if ((emad == NULL) || (emad_size < sizeof(*emad)) ||
+		    (emad_start < req_base) ||
+		    (emad_size > total_length) ||
+		    ((emad_start - req_base) > (total_length - emad_size))) {
 			WARN("Invalid emad access.\n");
 			ret = FFA_ERROR_INVALID_PARAMETER;
 			goto err_unlock_all;
@@ -1576,13 +1761,12 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		struct ffa_emad_v1_0 *emad;
 		struct ffa_emad_v1_0 *other_emad;
 
-		emad = spmc_shmem_obj_get_emad(req, i, ffa_version,
-					       &emad_size);
+		emad = spmc_shmem_obj_get_emad(req, i, ffa_version, &emad_size);
 
 		for (size_t j = 0; j < obj->desc.emad_count; j++) {
-			other_emad = spmc_shmem_obj_get_emad(
-					&obj->desc, j, MAKE_FFA_VERSION(1, 1),
-					&emad_size);
+			other_emad = spmc_shmem_obj_get_emad(&obj->desc, j,
+							     MAKE_FFA_VERSION(1, 1),
+							     &emad_size);
 
 			if (req->emad_count &&
 			    emad->mapd.endpoint_id ==
@@ -1600,17 +1784,43 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		}
 	}
 
-	mbox->state = MAILBOX_STATE_FULL;
-
-	if (req->emad_count != 0U) {
-		obj->in_use++;
+	/*
+	 * The request has now been fully validated and only its handle and whether
+	 * it contains EMADs are needed below. Release the snapshot before building
+	 * the response so it does not overlap with any temporary descriptor needed
+	 * for FF-A version conversion.
+	 *
+	 * Freeing an object can move every later object in the datastore, so look
+	 * the transaction object up again before using it.
+	 */
+	mem_handle = req->handle;
+	req_has_emads = req->emad_count != 0U;
+	spmc_shmem_obj_free(&spmc_shmem_obj_state, req_snapshot);
+	req_snapshot = NULL;
+	obj = spmc_shmem_obj_lookup(&spmc_shmem_obj_state, mem_handle);
+	if (obj == NULL) {
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_all;
 	}
 
 	/*
 	 * If the caller is v1.0 convert the descriptor, otherwise copy
 	 * directly.
 	 */
-	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
+	if (!req_has_emads) {
+		/*
+		 * We should only get here from the hypervisor per
+		 * the checks above, but verify once again to be sure.
+		 */
+		assert(!secure_origin);
+
+		ret = spmc_populate_ffa_hyp_descriptor(resp, obj, buf_size, ffa_version,
+						       &copy_size, &out_desc_size);
+		if (ret != 0U) {
+			ERROR("%s: Failed to process descriptor.\n", __func__);
+			goto err_unlock_all;
+		}
+	} else if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
 		ret = spmc_populate_ffa_v1_0_descriptor(resp, obj, buf_size, 0,
 							&copy_size,
 							&out_desc_size);
@@ -1625,8 +1835,27 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		memcpy(resp, &obj->desc, copy_size);
 	}
 
-	/* Set the NS bit in the response if applicable. */
-	spmc_ffa_mem_retrieve_set_ns_bit(resp, sp_ctx);
+	/* Update the RX fragment state */
+	mbox->last_rx_fragment_offset = 0;
+	mbox->next_rx_fragment_offset = copy_size;
+
+	/* Update the NS bit in the response if applicable. */
+	spmc_ffa_mem_retrieve_update_ns_bit(resp, sp_ctx, secure_origin);
+
+	/*
+	 * Response conversion may allocate and free a temporary object, which can
+	 * invalidate datastore pointers. Reacquire the transaction object before
+	 * committing its state, and only commit after response generation succeeds.
+	 */
+	obj = spmc_shmem_obj_lookup(&spmc_shmem_obj_state, mem_handle);
+	if (obj == NULL) {
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_all;
+	}
+	if (req_has_emads) {
+		obj->in_use++;
+	}
+	mbox->state = MAILBOX_STATE_FULL;
 
 	spin_unlock(&spmc_shmem_obj_state.lock);
 	spin_unlock(&mbox->lock);
@@ -1635,6 +1864,9 @@ spmc_ffa_mem_retrieve_req(uint32_t smc_fid,
 		 copy_size, 0, 0, 0, 0, 0);
 
 err_unlock_all:
+	if (req_snapshot != NULL) {
+		spmc_shmem_obj_free(&spmc_shmem_obj_state, req_snapshot);
+	}
 	spin_unlock(&spmc_shmem_obj_state.lock);
 err_unlock_mailbox:
 	spin_unlock(&mbox->lock);
@@ -1674,13 +1906,7 @@ long spmc_ffa_mem_frag_rx(uint32_t smc_fid,
 	uint64_t mem_handle = handle_low | (((uint64_t)handle_high) << 32);
 	struct spmc_shmem_obj *obj;
 	uint32_t ffa_version = get_partition_ffa_version(secure_origin);
-
-	if (!secure_origin) {
-		WARN("%s: can only be called from swld.\n",
-		     __func__);
-		return spmc_ffa_error_return(handle,
-					     FFA_ERROR_INVALID_PARAMETER);
-	}
+	uint32_t actual_fragment_offset;
 
 	spin_lock(&spmc_shmem_obj_state.lock);
 
@@ -1688,6 +1914,13 @@ long spmc_ffa_mem_frag_rx(uint32_t smc_fid,
 	if (obj == NULL) {
 		WARN("%s: invalid handle, 0x%lx, not a valid handle.\n",
 		     __func__, mem_handle);
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_shmem;
+	}
+
+	if (obj->desc_filled != obj->desc_size) {
+		WARN("%s: incomplete object desc filled %zu < size %zu\n",
+		     __func__, obj->desc_filled, obj->desc_size);
 		ret = FFA_ERROR_INVALID_PARAMETER;
 		goto err_unlock_shmem;
 	}
@@ -1700,9 +1933,15 @@ long spmc_ffa_mem_frag_rx(uint32_t smc_fid,
 		goto err_unlock_shmem;
 	}
 
-	if (fragment_offset >= obj->desc_size) {
-		WARN("%s: invalid fragment_offset 0x%x >= 0x%zx\n",
-		     __func__, fragment_offset, obj->desc_size);
+	actual_fragment_offset = fragment_offset;
+	if (!secure_origin) {
+		/* Apply the hypervisor shift if the request came from NS */
+		actual_fragment_offset += obj->hyp_shift;
+	}
+
+	if (actual_fragment_offset >= obj->desc_size) {
+		WARN("%s: invalid fragment_offset 0x%x actual 0x%x >= 0x%zx\n",
+		     __func__, fragment_offset, actual_fragment_offset, obj->desc_size);
 		ret = FFA_ERROR_INVALID_PARAMETER;
 		goto err_unlock_shmem;
 	}
@@ -1721,20 +1960,45 @@ long spmc_ffa_mem_frag_rx(uint32_t smc_fid,
 		goto err_unlock_all;
 	}
 
+	if (fragment_offset != mbox->last_rx_fragment_offset &&
+	    fragment_offset != mbox->next_rx_fragment_offset) {
+		WARN("%s: invalid fragment_offset 0x%x expected 0x%x or 0x%x\n",
+		     __func__, fragment_offset, mbox->last_rx_fragment_offset,
+		     mbox->next_rx_fragment_offset);
+		ret = FFA_ERROR_INVALID_PARAMETER;
+		goto err_unlock_all;
+	}
+
 	buf_size = mbox->rxtx_page_count * FFA_PAGE_SIZE;
 
 	mbox->state = MAILBOX_STATE_FULL;
 
 	/*
-	 * If the caller is v1.0 convert the descriptor, otherwise copy
-	 * directly.
+	 * If we are handling the "Support for retrieval by hypervisor" case,
+	 * return the specially constructed single-EMAD descriptor. In all other cases,
+	 * if the caller is v1.0 convert the descriptor, otherwise copy directly.
 	 */
-	if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
+	if (!secure_origin && fragment_offset == 0U) {
+		size_t out_desc_size;
+
+		/*
+		 * The caller requested a retransmit of the initial fragment.
+		 * Rebuild it here from scratch since we do not have
+		 * it stored anywhere.
+		 */
+		ret = spmc_populate_ffa_hyp_descriptor(mbox->rx_buffer, obj,
+						       buf_size, ffa_version,
+						       &copy_size, &out_desc_size);
+		if (ret != 0U) {
+			ERROR("%s: Failed to process descriptor.\n", __func__);
+			goto err_unlock_all;
+		}
+	} else if (ffa_version == MAKE_FFA_VERSION(1, 0)) {
 		size_t out_desc_size;
 
 		ret = spmc_populate_ffa_v1_0_descriptor(mbox->rx_buffer, obj,
 							buf_size,
-							fragment_offset,
+							actual_fragment_offset,
 							&copy_size,
 							&out_desc_size);
 		if (ret != 0U) {
@@ -1742,13 +2006,16 @@ long spmc_ffa_mem_frag_rx(uint32_t smc_fid,
 			goto err_unlock_all;
 		}
 	} else {
-		full_copy_size = obj->desc_size - fragment_offset;
+		full_copy_size = obj->desc_size - actual_fragment_offset;
 		copy_size = MIN(full_copy_size, buf_size);
 
 		src = &obj->desc;
 
-		memcpy(mbox->rx_buffer, src + fragment_offset, copy_size);
+		memcpy(mbox->rx_buffer, src + actual_fragment_offset, copy_size);
 	}
+
+	mbox->last_rx_fragment_offset = fragment_offset;
+	mbox->next_rx_fragment_offset = fragment_offset + copy_size;
 
 	spin_unlock(&mbox->lock);
 	spin_unlock(&spmc_shmem_obj_state.lock);

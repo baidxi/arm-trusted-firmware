@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -23,9 +23,13 @@
 #include <lib/bootmarker_capture.h>
 #include <lib/el3_runtime/context_debug.h>
 #include <lib/el3_runtime/context_mgmt.h>
+#include <lib/extensions/pauth.h>
+#include <lib/extensions/rme.h>
 #include <lib/pmf/pmf.h>
 #include <lib/runtime_instr.h>
+#include <lib/xlat_tables/xlat_mmu_helpers.h>
 #include <plat/common/platform.h>
+#include <services/pfdi.h>
 #include <services/std_svc.h>
 
 #if ENABLE_RUNTIME_INSTRUMENTATION
@@ -49,7 +53,7 @@ static int32_t (*bl32_init)(void);
 /*****************************************************************************
  * Function used to initialise RMM if RME is enabled
  *****************************************************************************/
-#if ENABLE_RME
+#if ENABLE_RMM
 static int32_t (*rmm_init)(void);
 #endif
 
@@ -92,15 +96,17 @@ static void __init bl31_lib_init(void)
 }
 
 /*******************************************************************************
- * Setup function for BL31.
+ * BL31 is responsible for setting up the runtime services for the primary cpu
+ * before passing control to the bootloader or an Operating System. This
+ * function calls runtime_svc_init() which initializes all registered runtime
+ * services. The run time services would setup enough context for the core to
+ * switch to the next exception level. When this function returns, the core will
+ * switch to the programmed exception level via an ERET.
  ******************************************************************************/
-void bl31_setup(u_register_t arg0, u_register_t arg1, u_register_t arg2,
+void __no_pauth bl31_main(u_register_t arg0, u_register_t arg1, u_register_t arg2,
 		u_register_t arg3)
 {
-#if FEATURE_DETECTION
-	/* Detect if features enabled during compilation are supported by PE. */
-	detect_arch_features(plat_my_core_pos());
-#endif /* FEATURE_DETECTION */
+	unsigned int core_pos = plat_my_core_pos();
 
 	/* Enable early console if EARLY_CONSOLE flag is enabled */
 	plat_setup_early_console();
@@ -111,23 +117,15 @@ void bl31_setup(u_register_t arg0, u_register_t arg1, u_register_t arg2,
 	/* Perform late platform-specific setup */
 	bl31_plat_arch_setup();
 
+#if FEATURE_DETECTION
+	/* Detect if features enabled during compilation are supported by PE. */
+	detect_arch_features(core_pos);
+#endif /* FEATURE_DETECTION */
+
 	/* Prints context_memory allocated for all the security states */
 	report_ctx_memory_usage();
-}
 
-/*******************************************************************************
- * BL31 is responsible for setting up the runtime services for the primary cpu
- * before passing control to the bootloader or an Operating System. This
- * function calls runtime_svc_init() which initializes all registered runtime
- * services. The run time services would setup enough context for the core to
- * switch to the next exception level. When this function returns, the core will
- * switch to the programmed exception level via an ERET.
- ******************************************************************************/
-void bl31_main(void)
-{
-	unsigned int core_pos = plat_my_core_pos();
-
-	/* Init registers that never change for the lifetime of TF-A */
+	/* Init registers that never change for the lifetime of the core. */
 	cm_manage_extensions_el3(core_pos);
 
 	/* Init per-world context registers */
@@ -146,22 +144,23 @@ void bl31_main(void)
 	}
 #endif
 
+#if USE_GIC_DRIVER
+	/*
+	 * Initialize the GIC driver and this core's GIC interface before fully
+	 * setting up the platform. This allows early platform setup to
+	 * configure interrupts.
+	 */
+	gic_init(core_pos);
+	gic_pcpu_init(core_pos);
+	gic_cpuif_enable(core_pos);
+#endif /* USE_GIC_DRIVER */
+
 	/* Perform platform setup in BL31 */
 	bl31_platform_setup();
 
 #if USE_DSU_DRIVER
 	dsu_driver_init(&plat_dsu_data);
 #endif
-
-#if USE_GIC_DRIVER
-	/*
-	 * Initialize the GIC driver as well as per-cpu and global interfaces.
-	 * Platform has had an opportunity to initialise specifics.
-	 */
-	gic_init(core_pos);
-	gic_pcpu_init(core_pos);
-	gic_cpuif_enable(core_pos);
-#endif /* USE_GIC_DRIVER */
 
 	/* Initialise helper libraries */
 	bl31_lib_init();
@@ -206,14 +205,14 @@ void bl31_main(void)
 	 * If RME is enabled and init hook is registered, initialize RMM
 	 * in R-EL2.
 	 */
-#if ENABLE_RME
+#if ENABLE_RMM
 	if (rmm_init != NULL) {
 		INFO("BL31: Initializing RMM\n");
 
 		console_flush();
 		int32_t rc = (*rmm_init)();
 
-		if (rc == 0) {
+		if (rc != 0) {
 			WARN("BL31: RMM initialization failed\n");
 		}
 	}
@@ -240,6 +239,48 @@ void bl31_main(void)
 	console_switch_state(CONSOLE_FLAG_RUNTIME);
 }
 
+void __no_pauth bl31_warmboot(void)
+{
+	unsigned int core_pos = plat_my_core_pos();
+
+#if FEATURE_DETECTION
+	/* Detect if features enabled during compilation are supported by PE. */
+	detect_arch_features(core_pos);
+#endif /* FEATURE_DETECTION */
+
+	/* Init registers that never change for the lifetime of the core. */
+	cm_manage_extensions_el3(core_pos);
+
+	/*
+	 * At warm boot GPT data structures have already been initialized in RAM
+	 * but the sysregs for this CPU need to be initialized. Note that the GPT
+	 * accesses are controlled attributes in GPCCR and do not depend on the
+	 * SCR_EL3.C bit.
+	 */
+#if ENABLE_FEAT_RME
+	if (is_feat_rme_supported()) {
+		if (rme_gpc_enable() != 0) {
+			panic();
+		}
+	}
+#endif
+
+/* Enable DSU driver for each booting core */
+#if USE_DSU_DRIVER
+	dsu_driver_init(&plat_dsu_data);
+#endif
+
+	psci_warmboot_entrypoint(core_pos);
+
+	/*
+	 * Platform Fault Detection Interface (PFDI) Out-of-Reset (OoR) tests
+	 * are executed on secondary cores. These are triggered by the primary
+	 * core after it finishes runtime initialization, provided the PFDI
+	 * service is enabled and has registered a callback.
+	 */
+	pfdi_enable();
+}
+
 /*******************************************************************************
  * Accessor functions to help runtime services decide which image should be
  * executed after BL31. This is BL33 or the non-secure bootloader image by
@@ -254,7 +295,7 @@ void bl31_set_next_image_type(uint32_t security_state)
 	next_image_type = security_state;
 }
 
-uint32_t bl31_get_next_image_type(void)
+static uint32_t bl31_get_next_image_type(void)
 {
 	return next_image_type;
 }
@@ -313,7 +354,7 @@ void bl31_register_bl32_init(int32_t (*func)(void))
 	bl32_init = func;
 }
 
-#if ENABLE_RME
+#if ENABLE_RMM
 /*******************************************************************************
  * This function initializes the pointer to RMM init function. This is expected
  * to be called by the RMMD after it finishes all its initialization

@@ -12,6 +12,7 @@ Components
    exception-handling
    fconf/index
    firmware-update
+   firme
    measured_boot/index
    mpmm
    platform-interrupt-controller-API
@@ -20,7 +21,6 @@ Components
    sdei
    secure-partition-manager
    el3-spmc
-   secure-partition-manager-mm
    xlat-tables-lib-v2-design
    cot-binding
    realm-management-extension
@@ -29,3 +29,7 @@ Components
    ven-el3-service
    ven-el3-debugfs
    context-management-library
+   numa-per-cpu
+   cpu-service
+   bl31-lfa
+   pfdi

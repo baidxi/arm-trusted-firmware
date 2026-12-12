@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2018-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -35,7 +35,7 @@
 #if ENABLE_FEAT_FPMR
 #define SCR_FEAT_FPMR SCR_EnFPM_BIT
 #else
-#define SCR_FEAT_FPMR
+#define SCR_FEAT_FPMR (0)
 #endif
 
 #if ENABLE_FEAT_D128
@@ -54,6 +54,12 @@
 #define SCR_FEAT_SCTLR2 SCR_SCTLR2En_BIT
 #else
 #define SCR_FEAT_SCTLR2 (0)
+#endif
+
+#if ENABLE_FEAT_SRMASK
+#define SCR_FEAT_SRMASK SCR_SRMASKEn_BIT
+#else
+#define SCR_FEAT_SRMASK (0)
 #endif
 
 #if ENABLE_FEAT_TCR2
@@ -134,10 +140,46 @@
 #define SCR_FEAT_RAS (0)
 #endif
 
+#if !FAULT_INJECTION_SUPPORT
+#define SCR_FEAT_RAS_2 SCR_FIEN_BIT
+#else
+#define SCR_FEAT_RAS_2 (0)
+#endif
+
 #if ENABLE_FEAT_MEC
 #define SCR_FEAT_MEC SCR_MECEn_BIT
 #else
 #define SCR_FEAT_MEC (0)
+#endif
+
+#if ENABLE_FEAT_AIE
+#define SCR_FEAT_AIE SCR_AIEn_BIT
+#else
+#define SCR_FEAT_AIE (0)
+#endif
+
+#if ENABLE_FEAT_PFAR
+#define SCR_FEAT_PFAR SCR_PFAREn_BIT
+#else
+#define SCR_FEAT_PFAR (0)
+#endif
+
+#if ENABLE_FEAT_IDTE3
+#define SCR_FEAT_IDTE3 (SCR_TID3_BIT | SCR_TID5_BIT)
+#else
+#define SCR_FEAT_IDTE3 (0)
+#endif
+
+#if ENABLE_FEAT_HDBSS
+#define SCR_FEAT_HDBSS SCR_HDBSSEn_BIT
+#else
+#define SCR_FEAT_HDBSS (0)
+#endif
+
+#if ENABLE_FEAT_HACDBS
+#define SCR_FEAT_HACDBS SCR_HACDBSEn_BIT
+#else
+#define SCR_FEAT_HACDBS (0)
 #endif
 
 #ifndef SCR_PLAT_FEATS
@@ -181,6 +223,7 @@
 #define SCR_EL3_FEATS (								\
 	SCR_FEAT_FGT2		|						\
 	SCR_FEAT_FPMR		|						\
+	SCR_FEAT_MEC		|						\
 	SCR_FEAT_D128		|						\
 	SCR_FEAT_S1PIE		|						\
 	SCR_FEAT_SCTLR2		|						\
@@ -197,10 +240,18 @@
 	SCR_FEAT_MTE2		|						\
 	SCR_FEAT_CSV2_2		|						\
 	SCR_APK_BIT		| /* FEAT_Pauth */				\
-	SCR_FEAT_RAS		|						\
+	SCR_TERR_BIT		|						\
+	SCR_FIEN_BIT		|						\
+	SCR_FEAT_AIE		|						\
+	SCR_FEAT_PFAR		|						\
+	SCR_FEAT_IDTE3		|						\
+	SCR_FEAT_HDBSS		|						\
+	SCR_FEAT_HACDBS		|						\
+	SCR_FEAT_SRMASK		|						\
 	SCR_PLAT_FEATS)
 #define SCR_EL3_FLIPPED (							\
 	SCR_FEAT_RAS		|						\
+	SCR_FEAT_RAS_2		|						\
 	SCR_PLAT_FLIPPED)
 #define SCR_EL3_IGNORED (							\
 	SCR_API_BIT		|						\
@@ -212,7 +263,7 @@
 	SCR_NS_BIT		|						\
 	SCR_NSE_BIT		|						\
 	SCR_RES1_BITS		|						\
-	SCR_FEAT_MEC		|						\
+	SCR_EEL2_BIT		|						\
 	SCR_PLAT_IGNORED)
 CASSERT((SCR_EL3_FEATS & SCR_EL3_IGNORED) == 0, scr_feat_is_ignored);
 CASSERT((SCR_EL3_FLIPPED & SCR_EL3_FEATS) == SCR_EL3_FLIPPED, scr_flipped_not_a_feat);
@@ -280,6 +331,12 @@ CASSERT((CPTR_EL3_FLIPPED & CPTR_EL3_FEATS) == CPTR_EL3_FLIPPED, cptr_flipped_no
 #define MDCR_FEAT_TRBE (0)
 #endif
 
+#if ENABLE_FEAT_TRBE_EXC
+#define MDCR_FEAT_TRBE_EXC MDCR_TRBEE_EN_BIT
+#else
+#define MDCR_FEAT_TRBE_EXC (0)
+#endif
+
 #if ENABLE_TRF_FOR_NS
 #define MDCR_FEAT_TRF MDCR_TTRF_BIT
 #else
@@ -292,16 +349,52 @@ CASSERT((CPTR_EL3_FLIPPED & CPTR_EL3_FEATS) == CPTR_EL3_FLIPPED, cptr_flipped_no
 #define MDCR_FEAT_SPE (0)
 #endif
 
+#if ENABLE_FEAT_SPEV1P5
+#define MDCR_FEAT_SPE_EXC MDCR_PMSEE_EN_BIT
+#else
+#define MDCR_FEAT_SPE_EXC (0)
+#endif
+
+#if ENABLE_FEAT_SPEV1P5
+#define MDCR_FEAT_SPE_NVM MDCR_EnPMS4_BIT
+#else
+#define MDCR_FEAT_SPE_NVM (0)
+#endif
+
+#if ENABLE_FEAT_DEBUGV8P9
+#define MDCR_DEBUGV8P9 MDCR_EBWE_BIT
+#else
+#define MDCR_DEBUGV8P9 (0)
+#endif
+
+#if ENABLE_FEAT_EBEP
+#define MDCR_FEAT_EBEP MDCR_PMEE(MDCR_PMEE_CTRL_EL2)
+#else
+#define MDCR_FEAT_EBEP (0)
+#endif
+
+#if ENABLE_FEAT_STEP2
+#define MDCR_FEAT_STEP2 MDCR_EnSTEPOP_BIT
+#else
+#define MDCR_FEAT_STEP2 (0)
+#endif
+
 #define MDCR_EL3_FEATS (							\
+	MDCR_FEAT_STEP2		|						\
+	MDCR_DEBUGV8P9		|						\
 	MDCR_FEAT_BRBE		|						\
 	MDCR_FEAT_FGT		|						\
 	MDCR_FEAT_TRBE		|						\
 	MDCR_FEAT_TRF		|						\
 	MDCR_FEAT_SPE		|						\
+	MDCR_FEAT_SPE_NVM	|						\
+	MDCR_FEAT_SPE_EXC	|						\
+	MDCR_FEAT_EBEP		|						\
 	MDCR_TDOSA_BIT		|						\
 	MDCR_TDA_BIT		|						\
 	MDCR_EnPM2_BIT		|						\
 	MDCR_TPM_BIT		| /* FEAT_PMUv3 */				\
+	MDCR_FEAT_TRBE_EXC	|						\
 	MDCR_PLAT_FEATS)
 #define MDCR_EL3_FLIPPED (							\
 	MDCR_FEAT_FGT		|						\
@@ -311,19 +404,20 @@ CASSERT((CPTR_EL3_FLIPPED & CPTR_EL3_FEATS) == CPTR_EL3_FLIPPED, cptr_flipped_no
 	MDCR_TPM_BIT		|						\
 	MDCR_PLAT_FLIPPED)
 #define MDCR_EL3_IGNORED (							\
-	MDCR_EBWE_BIT		|						\
 	MDCR_EnPMS3_BIT		|						\
 	MDCR_EnPMSN_BIT		|						\
 	MDCR_SBRBE(2UL)		|						\
 	MDCR_MTPME_BIT		|						\
 	MDCR_NSTBE_BIT		|						\
 	MDCR_NSTB_SS_BIT	|						\
+	MDCR_PMSEE_EL3_BIT	|						\
 	MDCR_MCCD_BIT		|						\
 	MDCR_SCCD_BIT		|						\
 	MDCR_SDD_BIT		|						\
 	MDCR_SPD32(3UL)		|						\
 	MDCR_NSPB_SS_BIT	|						\
 	MDCR_NSPBE_BIT		|						\
+	MDCR_TRBEE_EL3_BIT	|						\
 	MDCR_PLAT_IGNORED)
 CASSERT((MDCR_EL3_FEATS & MDCR_EL3_IGNORED) == 0, mdcr_feat_is_ignored);
 CASSERT((MDCR_EL3_FLIPPED & MDCR_EL3_FEATS) == MDCR_EL3_FLIPPED, mdcr_flipped_not_a_feat);

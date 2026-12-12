@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -15,20 +15,6 @@
 
 #include <plat/common/platform.h>
 #include <platform_def.h>
-
-#if STM32MP13
-#define TAMP_BOOT_MODE_BACKUP_REG_ID	U(30)
-#endif
-#if STM32MP15
-#define TAMP_BOOT_MODE_BACKUP_REG_ID	U(20)
-#endif
-
-/*
- * Backup register to store fwu update information.
- * It should be writeable only by secure world, but also readable by non secure
- * (so it should be in Zone 2).
- */
-#define TAMP_BOOT_FWU_INFO_REG_ID	U(10)
 
 #if defined(IMAGE_BL2)
 #define MAP_SEC_SYSRAM	MAP_REGION_FLAT(STM32MP_SYSRAM_BASE, \
@@ -277,6 +263,11 @@ void stm32mp1_deconfigure_uart_pins(void)
 }
 #endif
 
+uintptr_t stm32_get_header_address(void)
+{
+	return STM32MP_HEADER_BASE;
+}
+
 uint32_t stm32mp_get_chip_version(void)
 {
 #if STM32MP13
@@ -481,27 +472,6 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 		 "STM32MP%s%s Rev.%s", cpu_s, pkg, cpu_r);
 }
 
-void stm32mp_print_cpuinfo(void)
-{
-	char name[STM32_SOC_NAME_SIZE];
-
-	stm32mp_get_soc_name(name);
-	NOTICE("CPU: %s\n", name);
-}
-
-void stm32mp_print_boardinfo(void)
-{
-	uint32_t board_id = 0U;
-
-	if (stm32_get_otp_value(BOARD_ID_OTP, &board_id) != 0) {
-		return;
-	}
-
-	if (board_id != 0U) {
-		stm32_display_board_info(board_id);
-	}
-}
-
 /* Return true when SoC provides a single Cortex-A7 core, and false otherwise */
 bool stm32mp_is_single_core(void)
 {
@@ -615,69 +585,12 @@ uint32_t stm32_iwdg_get_otp_config(uint32_t iwdg_inst)
 		iwdg_cfg |= IWDG_HW_ENABLED;
 	}
 
-	if ((otp_value & BIT(iwdg_inst + HW2_OTP_IWDG_FZ_STOP_POS)) != 0U) {
-		iwdg_cfg |= IWDG_DISABLE_ON_STOP;
-	}
-
-	if ((otp_value & BIT(iwdg_inst + HW2_OTP_IWDG_FZ_STANDBY_POS)) != 0U) {
-		iwdg_cfg |= IWDG_DISABLE_ON_STANDBY;
-	}
-
 	return iwdg_cfg;
 }
 
-#if defined(IMAGE_BL2)
-uint32_t stm32_iwdg_shadow_update(uint32_t iwdg_inst, uint32_t flags)
-{
-	uint32_t otp_value;
-	uint32_t otp;
-	uint32_t result;
-
-	if (stm32_get_otp_index(HW2_OTP, &otp, NULL) != 0) {
-		panic();
-	}
-
-	if (stm32_get_otp_value(HW2_OTP, &otp_value) != 0) {
-		panic();
-	}
-
-	if ((flags & IWDG_DISABLE_ON_STOP) != 0) {
-		otp_value |= BIT(iwdg_inst + HW2_OTP_IWDG_FZ_STOP_POS);
-	}
-
-	if ((flags & IWDG_DISABLE_ON_STANDBY) != 0) {
-		otp_value |= BIT(iwdg_inst + HW2_OTP_IWDG_FZ_STANDBY_POS);
-	}
-
-	result = bsec_write_otp(otp_value, otp);
-	if (result != BSEC_OK) {
-		return result;
-	}
-
-	/* Sticky lock OTP_IWDG (read and write) */
-	if ((bsec_set_sr_lock(otp) != BSEC_OK) ||
-	    (bsec_set_sw_lock(otp) != BSEC_OK)) {
-		return BSEC_LOCK_FAIL;
-	}
-
-	return BSEC_OK;
-}
-#endif
 
 bool stm32mp_is_wakeup_from_standby(void)
 {
 	/* TODO add source code to determine if platform is waking up from standby mode */
 	return false;
 }
-
-uintptr_t stm32_get_bkpr_boot_mode_addr(void)
-{
-	return tamp_bkpr(TAMP_BOOT_MODE_BACKUP_REG_ID);
-}
-
-#if PSA_FWU_SUPPORT
-uintptr_t stm32_get_bkpr_fwu_info_addr(void)
-{
-	return tamp_bkpr(TAMP_BOOT_FWU_INFO_REG_ID);
-}
-#endif /* PSA_FWU_SUPPORT */

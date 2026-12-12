@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2021-2025, Arm Limited. All rights reserved.
+# Copyright (c) 2021-2026, Arm Limited. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -130,6 +130,7 @@ subsections:
     deprecated:
       - plat/common
       - plat
+      - plat_hold_pen
 
     subsections:
       - title: Allwinner
@@ -137,6 +138,20 @@ subsections:
 
         deprecated:
           - plat/allwinner
+
+      - title: Altera
+        scope: altera
+
+        subsections:
+          - title: Agilex3
+            scope: agilex3
+
+      - title: AMD
+        scope: amd
+
+        subsections:
+          - title: Versal Gen 2
+            scope: versal2
 
       - title: AMLogic
         scope: amlogic
@@ -152,11 +167,11 @@ subsections:
           - plat/arm
 
         subsections:
+          - title: BaseV2
+            scope: basev2
+
           - title: Common
             scope: common
-
-          - title: A5DS
-            scope: a5ds
 
           - title: CSS
             scope: css
@@ -228,6 +243,12 @@ subsections:
             subsections:
               - title: RD-1 AE
                 scope: rd1ae
+
+              - title: RD-Aspen
+                scope: rdaspen
+
+                deprecated:
+                  - rdaspen/ras
 
       - title: Aspeed
         scope: aspeed
@@ -332,6 +353,13 @@ subsections:
           - title: MT8196
             scope: mt8196
 
+      - title: Nuvoton
+        scope: nuvoton
+
+        subsections:
+          - title: npcm845x
+            scope: npcm845x
+
       - title: NVIDIA
         scope: nvidia
 
@@ -413,6 +441,15 @@ subsections:
                   - title: i.MX93
                     scope: imx93
 
+                  - title: i.MX94
+                    scope: imx94
+
+                  - title: i.MX95
+                    scope: imx95
+
+                  - title: i.MX952
+                    scope: imx952
+
           - title: Layerscape
             scope: layerscape
 
@@ -465,6 +502,10 @@ subsections:
 
                         deprecated:
                           - plat/soc-lx2160
+
+                        subsections:
+                          - title: Nodebox v3
+                            scope: nbxv3
 
               - title: LS1046A
                 scope: ls1046a
@@ -522,14 +563,51 @@ subsections:
             deprecated:
               - plat/qti/sc7180
 
-          - title: SC7280
-            scope: sc7280
+          - title: SC7280 Chrome
+            scope: sc7280_chrome
 
             deprecated:
               - plat/qti/sc7280
+              - sc7280
 
           - title: MSM8916
             scope: msm8916
+
+          - title: Kodiak
+            scope: kodiak
+
+          - title: RB3Gen2
+            scope: rb3gen2
+
+          - title: Lemans
+            scope: lemans
+
+          - title: Lemans EVK
+            scope: lemans_evk
+
+          - title: Monaco
+            scope: monaco
+
+          - title: Arduino VENTUNO Q
+            scope: monza
+
+          - title: Agatti
+            scope: agatti
+
+          - title: Arduino UNO Q
+            scope: uno_q
+
+          - title: Bruin
+            scope: bruin
+
+          - title: Shikra
+            scope: shikra
+
+          - title: Shikra EVK
+            scope: shikra-evk
+
+            deprecated:
+              - shikra_evk
 
       - title: Raspberry Pi
         scope: rpi
@@ -561,6 +639,19 @@ subsections:
                 deprecated:
                   - plat/rcar3
 
+              - title: R-Car 4
+                scope: rcar4
+
+              - title: R-Car 5
+                scope: rcar5
+
+          - title: RZ
+            scope: rz
+
+            subsections:
+              - title: RZ/A
+                scope: rza
+
       - title: Rockchip
         scope: rockchip
 
@@ -571,6 +662,9 @@ subsections:
           - title: RK3288
             scope: rk3288
 
+          - title: RK3328
+            scope: rk3328
+
           - title: RK3399
             scope: rk3399
 
@@ -578,14 +672,17 @@ subsections:
               - rockchip/rk3399
               - rk3399/suspend
 
-          - title: RK3328
-            scope: rk3328
+          - title: RK3568
+            scope: rk3568
 
           - title: RK3576
             scope: rk3576
 
           - title: RK3588
             scope: rk3588
+
+          - title: RV1126B
+            scope: rv1126b
 
       - title: Socionext
         scope: socionext
@@ -637,6 +734,9 @@ subsections:
           - title: K3
             scope: k3
 
+          - title: K3 Low Power Devices
+            scope: k3low
+
             deprecated:
               - ti-k3
 
@@ -670,20 +770,6 @@ subsections:
             deprecated:
               - plat/zynqmp
               - plat/xilinx/zynqmp
-
-      - title: AMD
-        scope: amd
-
-        subsections:
-          - title: Versal Gen 2
-            scope: versal2
-
-      - title: Nuvoton
-        scope: nuvoton
-
-        subsections:
-          - title: npcm845x
-            scope: npcm845x
 
   - title: Bootloader Images
     scope: bl
@@ -754,14 +840,11 @@ subsections:
           - title: SPMD
             scope: spmd
 
-          - title: SPM MM
-            scope: spm-mm
-
-            deprecated:
-              - spm_mm
-
       - title: DRTM
         scope: drtm
+
+      - title: FIRME
+        scope: firme
 
       - title: TRNG
         scope: trng
@@ -812,6 +895,9 @@ subsections:
           - errata
           - errata_report
 
+      - title: Debug FS
+        scope: debugfs
+
       - title: EL3 Runtime
         scope: el3-runtime
 
@@ -837,6 +923,9 @@ subsections:
       - title: MPMM
         scope: mpmm
 
+      - title: Per-cpu
+        scope: per-cpu
+
       - title: PSCI
         scope: psci
 
@@ -851,6 +940,9 @@ subsections:
 
       - title: SMCCC
         scope: smccc
+
+        deprecated:
+          - smcc
 
       - title: Translation Tables
         scope: xlat
@@ -887,6 +979,9 @@ subsections:
 
       - title: Exception Handling Framework (EHF)
         scope: ehf
+
+      - title: coreboot
+        scope: coreboot
 
   - title: Drivers
 
@@ -928,13 +1023,6 @@ subsections:
       - title: I/O
         scope: io
 
-        subsections:
-          - title: MTD
-            scope: mtd
-
-            deprecated:
-              - io_mtd
-
       - title: Measured Boot
         scope: measured-boot
 
@@ -953,6 +1041,7 @@ subsections:
 
         deprecated:
           - drivers/mtd
+          - io_mtd
 
         subsections:
           - title: NAND
@@ -984,6 +1073,9 @@ subsections:
 
       - title: UFS
         scope: ufs
+
+      - title: Mentor I2C
+        scope: mentor-i2c
 
       - title: Arm
         scope: arm-drivers
@@ -1033,6 +1125,9 @@ subsections:
             deprecated:
               - drivers/arm/rss
               - rss
+
+          - title: Simple Firmware Communications Protocol (SFCP)
+            scope: sfcp
 
           - title: TZC
             scope: tzc
@@ -1244,11 +1339,26 @@ subsections:
           - title: GPIO
             scope: st-gpio
 
+          - title: NVMEM
+            scope: st-nvmem
+
+          - title: Regulator
+            scope: st-regulator
+
+          - title: Reset
+            scope: st-reset
+
+          - title: Resource Isolation Framework
+            scope: st-rif
+
           - title: SDMMC2
             scope: st-sdmmc2
 
             deprecated:
               - stm32_sdmmc2
+
+          - title: SPI
+            scope: st-spi
 
           - title: ST PMIC
             scope: st-pmic
@@ -1258,15 +1368,6 @@ subsections:
 
           - title: STPMIC1
             scope: stpmic1
-
-          - title: Regulator
-            scope: st-regulator
-
-          - title: Reset
-            scope: st-reset
-
-          - title: SPI
-            scope: st-spi
 
           - title: UART
             scope: st-uart
@@ -1286,6 +1387,15 @@ subsections:
 
           - title: Watchdog
             scope: st-iwdg
+
+      - title: Texas Instruments
+
+        subsections:
+          - title: Clock
+            scope: ti-clk
+
+            deprecated:
+              - ti/clk
 
       - title: USB
         scope: usb
@@ -1449,11 +1559,17 @@ subsections:
       - Makefile
 
     subsections:
+      - title: Nix flake
+        scope: flake
+
       - title: Git Hooks
         scope: hooks
 
         deprecated:
           - git-hooks
+
+      - title: Visual Studio Code
+        scope: vscode
 
   - title: Tools
     scope: tools
@@ -1476,6 +1592,9 @@ subsections:
 
       - title: Firmware Image Package Tool
         scope: fiptool
+
+      - title: Errata Automation
+        scope: errata-automation
 
       - title: Secure Partition Tool
         scope: sptool
@@ -1504,9 +1623,6 @@ subsections:
 
           - title: R/ZG Layout Tool
             scope: rzg-layout
-
-      - title: Transfer List Compiler
-        scope: tlc
 
       - title: Chain of Trust device tree to C source file
         scope: cot-dt2c
@@ -1538,3 +1654,9 @@ subsections:
 
       - title: zlib
         scope: zlib
+
+  - title: LLM assistant tools
+    scope: llm
+
+  - title: Tests
+    scope: tests

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025 Arm Limited. All rights reserved.
+ * Copyright (c) 2022-2026 Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier:    BSD-3-Clause
  *
@@ -23,6 +23,7 @@
 #include "drtm_remediation.h"
 #include <lib/el3_runtime/context_mgmt.h>
 #include <lib/psci/psci_lib.h>
+#include <lib/utils_def.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 #include <plat/common/platform.h>
 #include <services/drtm_svc.h>
@@ -31,6 +32,7 @@
 
 /* Structure to store DRTM features specific to the platform. */
 static drtm_features_t plat_drtm_features;
+static bool dlme_img_auth_supported;
 
 /* DRTM-formatted memory map. */
 static drtm_memory_region_descriptor_table_t *plat_drtm_mem_map;
@@ -136,6 +138,10 @@ int drtm_setup(void)
 		plat_drtm_get_tcb_hash_features());
 	ARM_DRTM_DLME_IMG_AUTH_SUPPORT(plat_drtm_features.dlme_image_auth_features,
 		plat_drtm_get_dlme_img_auth_features());
+	dlme_img_auth_supported =
+		((plat_drtm_features.dlme_image_auth_features &
+		  (ARM_DRTM_DLME_IMAGE_AUTH_SUPPORT_MASK <<
+		   ARM_DRTM_DLME_IMAGE_AUTH_SUPPORT_SHIFT)) != 0ULL);
 
 	return 0;
 }
@@ -335,6 +341,15 @@ static int drtm_dl_check_features_sanity(uint32_t val)
 	}
 
 	/**
+	 * Check if DLME image authentication (Bit[6]) is supported by platform.
+	 */
+	if (EXTRACT(DRTM_LAUNCH_FEAT_DLME_IMG_AUTH, val) == DLME_IMG_AUTH) {
+		if (!dlme_img_auth_supported) {
+			return INVALID_PARAMETERS;
+		}
+	}
+
+	/**
 	 * Check if Bits [5:3] (Memory protection type) matches with platform's
 	 * memory protection type
 	 */
@@ -387,7 +402,7 @@ static enum drtm_retc drtm_dl_check_args(uint64_t x1,
 	}
 
 	rc = mmap_add_dynamic_region_alloc_va(x1, &va_mapping, va_mapping_size,
-					      MT_MEMORY | MT_NS | MT_RO |
+					      MT_NS | MT_RO_DATA |
 					      MT_SHAREABILITY_ISH);
 	if (rc != 0) {
 		WARN("DRTM: %s: mmap_add_dynamic_region() failed rc=%d\n",
@@ -494,8 +509,16 @@ static enum drtm_retc drtm_dl_check_args(uint64_t x1,
 
 	/* Check the Normal World DCE region arguments. */
 	if (a->dce_nwd_paddr != 0) {
-		uint32_t dce_nwd_start = a->dce_nwd_paddr;
-		uint32_t dce_nwd_end = dce_nwd_start + a->dce_nwd_size;
+		uint64_t dce_nwd_start = a->dce_nwd_paddr;
+		uint64_t dce_nwd_size = a->dce_nwd_size;
+		uint64_t dce_nwd_end;
+
+		if (check_u64_overflow(dce_nwd_start, dce_nwd_size)) {
+			ERROR("DRTM: argument Normal World DCE region overflows\n");
+			return INVALID_PARAMETERS;
+		}
+
+		dce_nwd_end = dce_nwd_start + dce_nwd_size;
 
 		if (!(dce_nwd_start < dce_nwd_end)) {
 			ERROR("DRTM: argument Normal World DCE region is dicontiguous\n");
@@ -514,7 +537,7 @@ static enum drtm_retc drtm_dl_check_args(uint64_t x1,
 	 */
 	va_mapping_size = ALIGNED_UP((dlme_end - dlme_start), DRTM_PAGE_SIZE);
 	rc = mmap_add_dynamic_region_alloc_va(dlme_start, &va_mapping, va_mapping_size,
-					      MT_MEMORY | MT_NS | MT_RO |
+					      MT_NS | MT_RO_DATA |
 					      MT_SHAREABILITY_ISH);
 	if (rc != 0) {
 		ERROR("DRTM: %s: mmap_add_dynamic_region_alloc_va() failed rc=%d\n",
@@ -537,12 +560,6 @@ static enum drtm_retc drtm_dl_check_args(uint64_t x1,
 static void drtm_dl_reset_dlme_el_state(enum drtm_dlme_el dlme_el)
 {
 	uint64_t sctlr;
-
-	/*
-	 * TODO: Set PE state according to the PSCI's specification of the initial
-	 * state after CPU_ON, or to reset values if unspecified, where they exist,
-	 * or define sensible values otherwise.
-	 */
 
 	switch (dlme_el) {
 	case DLME_AT_EL1:

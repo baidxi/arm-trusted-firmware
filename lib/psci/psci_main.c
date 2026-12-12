@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -27,27 +27,37 @@ int psci_cpu_on(u_register_t target_cpu,
 		u_register_t context_id)
 
 {
-	int rc;
-	entry_point_info_t *ep;
 	unsigned int target_idx = (unsigned int)plat_core_pos_by_mpidr(target_cpu);
+
+	return psci_cpu_on_by_core_pos(target_idx, target_cpu, entrypoint,
+				       context_id);
+}
+
+/*
+ * Variant for callers that already know the linear core position. The
+ * target_cpu argument must be the MPIDR that corresponds to target_idx; it is
+ * still needed by the platform CPU_ON hook.
+ */
+int psci_cpu_on_by_core_pos(unsigned int target_idx,
+			    u_register_t target_cpu,
+			    uintptr_t entrypoint,
+			    u_register_t context_id)
+{
+	int rc;
+	entry_point_info_t ep;
 
 	/* Validate the target CPU */
 	if (!is_valid_mpidr(target_cpu)) {
 		return PSCI_E_INVALID_PARAMS;
 	}
 
-	ep = get_cpu_data_by_index(target_idx, warmboot_ep_info);
-	/* Validate the lower EL entry point and put it in the entry_point_info */
-	rc = psci_validate_entry_point(ep, entrypoint, context_id);
+	/* Validate the lower EL entry point into caller-local storage. */
+	rc = psci_validate_entry_point(&ep, entrypoint, context_id);
 	if (rc != PSCI_E_SUCCESS) {
 		return rc;
 	}
 
-	/*
-	 * To turn this cpu on, specify which power
-	 * levels need to be turned on
-	 */
-	return psci_cpu_on_start(target_cpu, ep);
+	return psci_cpu_on_start(target_idx, target_cpu, &ep);
 }
 
 unsigned int psci_version(void)
@@ -65,18 +75,9 @@ int psci_cpu_suspend(unsigned int power_state,
 	plat_local_state_t cpu_pd_state;
 	unsigned int cpu_idx = plat_my_core_pos();
 
-#if ERRATA_SME_POWER_DOWN
-	/*
-	 * If SME isn't off, attempting a real power down will only end up being
-	 * rejected. If we got called with SME on, fall back to a normal
-	 * suspend. We can't force SME off as in the event the power down is
-	 * rejected for another reason (eg GIC) we'd lose the SME context.
-	 */
-	if (is_feat_sme_supported() && read_svcr() != 0) {
-		power_state &= ~(PSTATE_TYPE_MASK << PSTATE_TYPE_SHIFT);
-		power_state &= ~(PSTATE_PWR_LVL_MASK << PSTATE_PWR_LVL_SHIFT);
-	}
-#endif /* ERRATA_SME_POWER_DOWN */
+#if PSCI_OS_INIT_MODE
+	set_cpu_data(psci_svc_cpu_data.cpu_suspend_called, true);
+#endif
 
 	/* Validate the power_state parameter */
 	rc = psci_validate_power_state(power_state, &state_info);
@@ -240,6 +241,33 @@ int psci_cpu_off(void)
 	return rc;
 }
 
+/*
+ * Return the PSCI affinity info of a CPU identified by its
+ * core index. Useful for platform code that need to query the
+ * status of a core.
+ */
+aff_info_state_t psci_get_aff_by_idx(unsigned int cpu_idx)
+{
+	/*
+	 * Generic management:
+	 * Perform cache maintanence ahead of reading the target CPU state to
+	 * ensure that the data is not stale.
+	 * There is a theoretical edge case where the cache may contain stale
+	 * data for the target CPU data - this can occur under the following
+	 * conditions:
+	 * - the target CPU is in another cluster from the current
+	 * - the target CPU was the last CPU to shutdown on its cluster
+	 * - the cluster was removed from coherency as part of the CPU shutdown
+	 *
+	 * In this case the cache maintenace that was performed as part of the
+	 * target CPUs shutdown was not seen by the current CPU's cluster. And
+	 * so the cache may contain stale data for the target CPU.
+	 */
+	flush_cpu_data_by_index(cpu_idx, psci_svc_cpu_data);
+
+	return psci_get_aff_info_state_by_idx(cpu_idx);
+}
+
 int psci_affinity_info(u_register_t target_affinity,
 		       unsigned int lowest_affinity_level)
 {
@@ -257,25 +285,7 @@ int psci_affinity_info(u_register_t target_affinity,
 	/* Calculate the cpu index of the target */
 	target_idx = (unsigned int) plat_core_pos_by_mpidr(target_affinity);
 
-	/*
-	 * Generic management:
-	 * Perform cache maintanence ahead of reading the target CPU state to
-	 * ensure that the data is not stale.
-	 * There is a theoretical edge case where the cache may contain stale
-	 * data for the target CPU data - this can occur under the following
-	 * conditions:
-	 * - the target CPU is in another cluster from the current
-	 * - the target CPU was the last CPU to shutdown on its cluster
-	 * - the cluster was removed from coherency as part of the CPU shutdown
-	 *
-	 * In this case the cache maintenace that was performed as part of the
-	 * target CPUs shutdown was not seen by the current CPU's cluster. And
-	 * so the cache may contain stale data for the target CPU.
-	 */
-	flush_cpu_data_by_index(target_idx,
-				psci_svc_cpu_data.aff_info_state);
-
-	return (int)psci_get_aff_info_state_by_idx(target_idx);
+	return (int)psci_get_aff_by_idx(target_idx);
 }
 
 int psci_migrate(u_register_t target_cpu)
@@ -284,8 +294,9 @@ int psci_migrate(u_register_t target_cpu)
 	u_register_t resident_cpu_mpidr = 0;
 
 	/* Validate the target cpu */
-	if (!is_valid_mpidr(target_cpu))
+	if (!is_valid_mpidr(target_cpu)) {
 		return PSCI_E_INVALID_PARAMS;
+	}
 
 	rc = psci_spd_migrate_info(&resident_cpu_mpidr);
 	if (rc != PSCI_TOS_UP_MIG_CAP) {
@@ -316,7 +327,7 @@ int psci_migrate(u_register_t target_cpu)
 
 int psci_migrate_info_type(void)
 {
-	u_register_t resident_cpu_mpidr;
+	u_register_t resident_cpu_mpidr = 0;
 
 	return psci_spd_migrate_info(&resident_cpu_mpidr);
 }
@@ -401,33 +412,41 @@ int psci_features(unsigned int psci_fid)
 #if PSCI_OS_INIT_MODE
 int psci_set_suspend_mode(unsigned int mode)
 {
-	if (psci_suspend_mode == mode) {
+	suspend_mode_t new_mode;
+	unsigned int this_core = plat_my_core_pos();
+
+	if ((mode != (unsigned int)PLAT_COORD) &&
+	    (mode != (unsigned int)OS_INIT)) {
+		return PSCI_E_INVALID_PARAMS;
+	}
+
+	new_mode = (suspend_mode_t)mode;
+
+	if (psci_suspend_mode == new_mode) {
 		return PSCI_E_SUCCESS;
 	}
 
-	unsigned int this_core = plat_my_core_pos();
-
-	if (mode == PLAT_COORD) {
+	if (new_mode == PLAT_COORD) {
 		/* Check if the current CPU is the last ON CPU in the system */
 		if (!psci_is_last_on_cpu_safe(this_core)) {
 			return PSCI_E_DENIED;
 		}
 	}
 
-	if (mode == OS_INIT) {
-		/*
-		 * Check if all CPUs in the system are ON or if the current
-		 * CPU is the last ON CPU in the system.
-		 */
-		if (!(psci_are_all_cpus_on_safe(this_core) ||
-		      psci_is_last_on_cpu_safe(this_core))) {
+	if (new_mode == OS_INIT) {
+		if (!psci_is_osi_entry_allowed(this_core)) {
 			return PSCI_E_DENIED;
 		}
 	}
 
-	psci_suspend_mode = mode;
+	psci_suspend_mode = new_mode;
 	psci_flush_dcache_range((uintptr_t)&psci_suspend_mode,
 				sizeof(psci_suspend_mode));
+	/*
+	 * The checks above pass whenever every other core is off, whatever
+	 * this core's history, so restart its CPU_SUSPEND history here.
+	 */
+	set_cpu_data(psci_svc_cpu_data.cpu_suspend_called, false);
 
 	return PSCI_E_SUCCESS;
 }
@@ -445,9 +464,12 @@ u_register_t psci_smc_handler(uint32_t smc_fid,
 			  void *handle,
 			  u_register_t flags)
 {
+	(void)x4;
+	(void)cookie;
+	(void)handle;
 	u_register_t ret;
 
-	if (is_caller_secure(flags)) {
+	if (!is_caller_non_secure(flags)) {
 		return (u_register_t)SMC_UNK;
 	}
 

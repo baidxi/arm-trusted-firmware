@@ -1,15 +1,21 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/102099/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-1982442/latest
+ * MinRevision: r0p0
  */
 
+#include "wa_cve_2022_23960_bhb_vector.S"
+
 #include <arch.h>
+#include <arm_impdef_regs.h>
 #include <asm_macros.S>
 #include <cpu_macros.S>
 #include <dsu_macros.S>
 #include <neoverse_n2.h>
-#include "wa_cve_2022_23960_bhb_vector.S"
 
 /* Hardware handled coherency */
 #if HW_ASSISTED_COHERENCY == 0
@@ -79,6 +85,12 @@ workaround_reset_end neoverse_n2, ERRATUM(2067956)
 
 check_erratum_ls neoverse_n2, ERRATUM(2067956), CPU_REV(0, 0)
 
+workaround_runtime_start neoverse_n2, ERRATUM(2138953), ERRATA_N2_2138953
+	sysreg_bit_set NEOVERSE_N2_CPUACTLR2_EL1, BIT(29)
+workaround_runtime_end neoverse_n2, ERRATUM(2138953)
+
+check_erratum_ls neoverse_n2, ERRATUM(2138953), CPU_REV(0, 3)
+
 workaround_reset_start neoverse_n2, ERRATUM(2138956), ERRATA_N2_2138956
 	/* Apply instruction patching sequence */
 	ldr	x0,=0x3
@@ -100,7 +112,6 @@ workaround_reset_start neoverse_n2, ERRATUM(2138956), ERRATA_N2_2138956
 workaround_reset_end neoverse_n2, ERRATUM(2138956)
 
 check_erratum_ls neoverse_n2, ERRATUM(2138956), CPU_REV(0, 0)
-
 
 workaround_reset_start neoverse_n2, ERRATUM(2138958), ERRATA_N2_2138958
 	/* Apply instruction patching sequence */
@@ -197,10 +208,23 @@ workaround_reset_end neoverse_n2, ERRATUM(2388450)
 
 check_erratum_ls neoverse_n2, ERRATUM(2388450), CPU_REV(0, 0)
 
+add_erratum_entry neoverse_n2, ERRATUM(2728475), ERRATUM_NO_EL3_WA
+
+check_erratum_custom_start neoverse_n2, ERRATUM(2728475)
+#if ERRATA_NON_ARM_INTERCONNECT
+	cpu_rev_var_ls	CPU_REV(0, 2)
+#else
+	mov	x0, #ERRATA_NOT_APPLIES
+#endif
+	ret
+check_erratum_custom_end neoverse_n2, ERRATUM(2728475)
+
 workaround_reset_start neoverse_n2, ERRATUM(2743014), ERRATA_N2_2743014
 	/* Set CPUACTLR5_EL1[56:55] to 2'b01 */
-	sysreg_bit_set NEOVERSE_N2_CPUACTLR5_EL1, NEOVERSE_N2_CPUACTLR5_EL1_BIT_55
-	sysreg_bit_clear NEOVERSE_N2_CPUACTLR5_EL1, NEOVERSE_N2_CPUACTLR5_EL1_BIT_56
+	sysreg_lazy_start NEOVERSE_N2_CPUACTLR5_EL1
+	sysreg_lazy_set NEOVERSE_N2_CPUACTLR5_EL1_BIT_55
+	sysreg_lazy_clear NEOVERSE_N2_CPUACTLR5_EL1_BIT_56
+	sysreg_lazy_commit NEOVERSE_N2_CPUACTLR5_EL1
 workaround_reset_end neoverse_n2, ERRATUM(2743014)
 
 check_erratum_ls neoverse_n2, ERRATUM(2743014), CPU_REV(0, 2)
@@ -219,12 +243,46 @@ workaround_reset_end neoverse_n2, ERRATUM(2779511)
 
 check_erratum_ls neoverse_n2, ERRATUM(2779511), CPU_REV(0, 2)
 
+/* SCTLR_EL3.IESB is set to 1 in el3_entrypoint_common */
+add_erratum_entry neoverse_n2, ERRATUM(3003140), ERRATUM_ALWAYS_CHOSEN
+check_erratum_chosen neoverse_n2, ERRATUM(3003140), ERRATUM_ALWAYS_CHOSEN
+
+/*
+ * To mitigate this workaround SCR_EL3.EA must be toggled prior to returning to
+ * a lower EL. EA bit is set to 1 here, and then el3_arch_init_common sets to 0.
+ */
+workaround_reset_start neoverse_n2, ERRATUM(3099213), ERRATA_N2_3099213
+	mrs x0, scr_el3
+	orr x0, x0, #SCR_EA_BIT
+	msr scr_el3, x0
+workaround_reset_end neoverse_n2, ERRATUM(3099213)
+
+check_erratum_chosen neoverse_n2, ERRATUM(3099213), ERRATA_N2_3099213
+
+workaround_runtime_start neoverse_n2, ERRATUM(3324339), ERRATA_N2_3324339
+	speculation_barrier
+workaround_runtime_end neoverse_n2, ERRATUM(3324339)
+
+check_erratum_ls neoverse_n2, ERRATUM(3324339), CPU_REV(0, 3)
+
 add_erratum_entry neoverse_n2, ERRATUM(3701773), ERRATA_N2_3701773
 
 check_erratum_ls neoverse_n2, ERRATUM(3701773), CPU_REV(0, 3)
 
+workaround_reset_start neoverse_n2, ERRATUM(3888123), ERRATA_N2_3888123
+	sysreg_bit_set NEOVERSE_N2_CPUACTLR2_EL1, BIT(22)
+workaround_reset_end neoverse_n2, ERRATUM(3888123)
+
+check_erratum_ls neoverse_n2, ERRATUM(3888123), CPU_REV(0, 3)
+
+workaround_reset_start neoverse_n2, ERRATUM(4302970), ERRATA_N2_4302970
+	sysreg_bit_set NEOVERSE_N2_CPUACTLR5_EL1, BIT(50)
+workaround_reset_end neoverse_n2, ERRATUM(4302970)
+
+check_erratum_ls neoverse_n2, ERRATUM(4302970), CPU_REV(0, 3)
+
 workaround_reset_start neoverse_n2, CVE(2022,23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/*
 	 * The Neoverse-N2 generic vectors are overridden to apply errata
          * mitigation on exception entry from lower ELs.
@@ -242,6 +300,21 @@ workaround_reset_end neoverse_n2, CVE(2024, 5660)
 
 check_erratum_ls neoverse_n2, CVE(2024, 5660), CPU_REV(0, 3)
 
+	/*
+	 * Instruction patch sequence to trap 'cpp rctx' instructions to EL3.
+	 * Enables mitigation for CVE-2025-0647.
+	 */
+workaround_reset_start neoverse_n2, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+#ifdef IMAGE_BL31
+	setup_instruction_patch 0 0xEE670DF3 0xFFFF0FFF 0x800002001FF
+#endif /* IMAGE_BL31 */
+workaround_reset_end neoverse_n2, CVE(2025, 647)
+
+check_erratum_chosen neoverse_n2, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+
+add_erratum_entry neoverse_n2, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen neoverse_n2, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+
 	/* -------------------------------------------
 	 * The CPU Ops reset function for Neoverse N2.
 	 * -------------------------------------------
@@ -250,11 +323,13 @@ cpu_reset_func_start neoverse_n2
 
 	/* Check if the PE implements SSBS */
 	mrs	x0, id_aa64pfr1_el1
-	tst	x0, #(ID_AA64PFR1_EL1_SSBS_MASK << ID_AA64PFR1_EL1_SSBS_SHIFT)
+	tst	x0, #MASK(ID_AA64PFR1_EL1_SSBS)
 	b.eq	1f
 
 	/* Disable speculative loads */
 	msr	SSBS, xzr
+	apply_erratum neoverse_n2, ERRATUM(3324339), ERRATA_N2_3324339
+
 1:
 	/* Force all cacheable atomic instructions to be near */
 	sysreg_bit_set NEOVERSE_N2_CPUACTLR2_EL1, NEOVERSE_N2_CPUACTLR2_EL1_BIT_2
@@ -270,6 +345,11 @@ cpu_reset_func_start neoverse_n2
 #if NEOVERSE_Nx_EXTERNAL_LLC
 	/* Some systems may have External LLC, core needs to be made aware */
 	sysreg_bit_set NEOVERSE_N2_CPUECTLR_EL1, NEOVERSE_N2_CPUECTLR_EL1_EXTLLC_BIT
+#endif
+#if NEOVERSE_N2_PREFETCHER_DISABLE
+	/* Disable region prefetcher for L2 cache perf measurement */
+	apply_erratum neoverse_n2, ERRATUM(2138953), ERRATA_N2_2138953
+	sysreg_bit_set NEOVERSE_N2_CPUECTLR_EL1, NEOVERSE_N2_CPUECTLR_EL1_PFDIS_BIT
 #endif
 cpu_reset_func_end neoverse_n2
 
@@ -290,25 +370,13 @@ func neoverse_n2_core_pwr_dwn
 	ret
 endfunc neoverse_n2_core_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides Neoverse N2 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ASCII and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.neoverse_n2_regs, "aS"
-neoverse_n2_regs:  /* The ASCII list of register names to be reported */
-	.asciz	"cpupwrctlr_el1", ""
-
-func neoverse_n2_cpu_reg_dump
-	adr	x6, neoverse_n2_regs
-	mrs	x8, NEOVERSE_N2_CPUPWRCTLR_EL1
-	ret
-endfunc neoverse_n2_cpu_reg_dump
-
+#if defined(IMAGE_BL31) && WORKAROUND_CVE_2025_0647
+declare_cpu_ops_eh neoverse_n2, NEOVERSE_N2_MIDR, \
+	neoverse_n2_reset_func, \
+	cve_2025_0647_cpp_no_gating_wa, \
+	neoverse_n2_core_pwr_dwn
+#else
 declare_cpu_ops neoverse_n2, NEOVERSE_N2_MIDR, \
 	neoverse_n2_reset_func, \
 	neoverse_n2_core_pwr_dwn
+#endif

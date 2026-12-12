@@ -28,8 +28,6 @@ ERRATA_A72_1319367	:=	1
 
 CRASH_REPORTING		:= 1
 
-NS_TIMER_SWITCH		:=	0
-
 # Split out RO data into a non-executable section
 SEPARATE_CODE_AND_RODATA :=    1
 
@@ -52,6 +50,7 @@ include lib/xlat_tables_v2/xlat_tables.mk
 PLAT_INCLUDES		+=	\
 				-I${PLAT_PATH}/include			\
 				-Idrivers/ti/ti_sci			\
+				-Iplat/ti/common			\
 
 K3_CONSOLE_SOURCES	+=	\
 				drivers/ti/uart/aarch64/16550_console.S	\

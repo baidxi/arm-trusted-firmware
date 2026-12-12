@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2024-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,6 +10,8 @@
 #include <lib/extensions/sysreg128.h>
 
 #ifndef __ASSEMBLER__
+
+#include <stdint.h>
 
 /*******************************************************************************
  * EL1 Registers:
@@ -58,10 +60,6 @@ typedef struct el1_aarch32_regs {
 } el1_aarch32_regs_t;
 
 typedef struct el1_arch_timer_regs {
-	uint64_t cntp_ctl_el0;
-	uint64_t cntp_cval_el0;
-	uint64_t cntv_ctl_el0;
-	uint64_t cntv_cval_el0;
 	uint64_t cntkctl_el1;
 } el1_arch_timer_regs_t;
 
@@ -122,16 +120,17 @@ typedef struct el1_ls64_regs {
 	uint64_t accdata_el1;
 } el1_ls64_regs_t;
 
+typedef struct el1_step2_regs {
+	uint64_t mdstepop_el1;
+} el1_step2_regs_t;
+
 typedef struct el1_sysregs {
 
 	el1_common_regs_t common;
+	el1_arch_timer_regs_t arch_timer;
 
 #if CTX_INCLUDE_AARCH32_REGS
 	el1_aarch32_regs_t el1_aarch32;
-#endif
-
-#if NS_TIMER_SWITCH
-	el1_arch_timer_regs_t arch_timer;
 #endif
 
 #if ENABLE_FEAT_MTE2
@@ -181,6 +180,11 @@ typedef struct el1_sysregs {
 #if ENABLE_FEAT_LS64_ACCDATA
 	el1_ls64_regs_t ls64;
 #endif
+
+#if ENABLE_FEAT_STEP2
+	el1_step2_regs_t step2;
+#endif
+
 } el1_sysregs_t;
 
 
@@ -197,14 +201,9 @@ typedef struct el1_sysregs {
 #define write_el1_ctx_common_sysreg128(ctx, reg, val)	((((ctx)->common).reg)	\
 							= (sysreg_t) (val))
 
-#if NS_TIMER_SWITCH
 #define read_el1_ctx_arch_timer(ctx, reg)		(((ctx)->arch_timer).reg)
 #define write_el1_ctx_arch_timer(ctx, reg, val)	((((ctx)->arch_timer).reg)	\
 							= (uint64_t) (val))
-#else
-#define read_el1_ctx_arch_timer(ctx, reg)		ULL(0)
-#define write_el1_ctx_arch_timer(ctx, reg, val)
-#endif /* NS_TIMER_SWITCH */
 
 #if CTX_INCLUDE_AARCH32_REGS
 #define read_el1_ctx_aarch32(ctx, reg)		(((ctx)->el1_aarch32).reg)
@@ -277,6 +276,15 @@ typedef struct el1_sysregs {
 #define read_el1_ctx_trf(ctx, reg)		ULL(0)
 #define write_el1_ctx_trf(ctx, reg, val)
 #endif /* ENABLE_TRF_FOR_NS */
+
+#if ENABLE_FEAT_STEP2
+#define read_el1_ctx_step2(ctx, reg)		(((ctx)->step2).reg)
+#define write_el1_ctx_step2(ctx, reg, val)	((((ctx)->step2).reg)	\
+							= (uint64_t) (val))
+#else
+#define read_el1_ctx_step2(ctx, reg)		ULL(0)
+#define write_el1_ctx_step2(ctx, reg, val)
+#endif /* ENABLE_FEAT_STEP2 */
 
 #if ENABLE_FEAT_CSV2_2
 #define read_el1_ctx_csv2_2(ctx, reg)		(((ctx)->csv2_2).reg)

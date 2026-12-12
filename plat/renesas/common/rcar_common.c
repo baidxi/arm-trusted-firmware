@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2021, Renesas Electronics Corporation. All rights reserved.
+ * Copyright (c) 2019-2026, Renesas Electronics Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,6 +10,7 @@
 #include <drivers/console.h>
 #include <lib/xlat_tables/xlat_mmu_helpers.h>
 #include <plat/common/platform.h>
+#include <rcar_private.h>
 
 #include <lib/mmio.h>
 #include <cpg_registers.h>
@@ -65,35 +66,57 @@ void plat_ea_handler(unsigned int ea_reason, uint64_t syndrome, void *cookie,
 
 #include <drivers/renesas/rcar/console/console.h>
 
-static console_t rcar_boot_console;
-static console_t rcar_runtime_console;
-
 void rcar_console_boot_init(void)
 {
-	int ret;
-
-	ret = console_rcar_register(0, 0, 0, &rcar_boot_console);
-	if (!ret)
-		panic();
-
-	console_set_scope(&rcar_boot_console, CONSOLE_FLAG_BOOT);
-}
-
-void rcar_console_boot_end(void)
-{
+	console_renesas_register(0, 0, 0, CONSOLE_FLAG_BOOT);
 }
 
 void rcar_console_runtime_init(void)
 {
-	int ret;
-
-	ret = console_rcar_register(1, 0, 0, &rcar_runtime_console);
-	if (!ret)
-		panic();
-
-	console_set_scope(&rcar_boot_console, CONSOLE_FLAG_RUNTIME);
+	console_renesas_register(1, 0, 0, CONSOLE_FLAG_RUNTIME);
 }
 
-void rcar_console_runtime_end(void)
+static uint32_t rcar_product_id(void)
 {
+	static uint32_t rcar_prod_id_num;
+	uint32_t rcar_prod_indent;
+	uint32_t product;
+
+	if (rcar_prod_id_num > 0)
+		return rcar_prod_id_num;
+
+	product = mmio_read_32(PRR) & PRR_PRODUCT_MASK;
+
+	switch (product) {
+	case PRR_PRODUCT_H3:
+		rcar_prod_id_num = PRODUCT_ID_H3;
+		break;
+	case PRR_PRODUCT_M3:
+		rcar_prod_id_num = PRODUCT_ID_M3;
+		break;
+	case PRR_PRODUCT_D3:
+		rcar_prod_id_num = PRODUCT_ID_D3;
+		break;
+	case PRR_PRODUCT_E3:
+		rcar_prod_id_num = PRODUCT_ID_E3;
+		break;
+	case PRR_PRODUCT_M3N:
+		rcar_prod_indent = mmio_read_32(RCAR_M3NM3L_IDENT);
+
+		if (rcar_prod_indent == RCAR_M3N_IDENT_VAL) {
+			rcar_prod_id_num = PRODUCT_ID_M3N;
+		} else {
+			rcar_prod_id_num = PRODUCT_ID_M3L;
+		}
+		break;
+	default:
+		break;
+	}
+
+	return rcar_prod_id_num;
+}
+
+bool is_rcar_product(uint32_t product_id)
+{
+	return rcar_product_id() == product_id;
 }

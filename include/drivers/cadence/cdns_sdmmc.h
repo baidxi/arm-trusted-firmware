@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2022, ARM Limited and Contributors. All rights reserved.
  * Copyright (c) 2022-2023, Intel Corporation. All rights reserved.
- * Copyright (c) 2024, Altera Corporation. All rights reserved.
+ * Copyright (c) 2024-2025, Altera Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -11,6 +11,8 @@
 
 #include <drivers/cadence/cdns_combo_phy.h>
 #include <drivers/mmc.h>
+
+#include <platform_def.h>
 
 #if MMC_DEVICE_TYPE == 0
 #define CONFIG_DMA_ADDR_T_64BIT			0
@@ -444,7 +446,18 @@
 #define CDMMC_DMA_MAX_BUFFER_SIZE		64*1024
 #define CDNSMMC_ADDRESS_MASK			U(0x0f)
 #define CONFIG_CDNS_DESC_COUNT			8
-#define SD_HOST_CLK				200000000
+
+/*
+ * SD card, according to SD Host Controller Simplified Specification
+ * will be using High Speed default 50MHz as we have enabled HS mode.
+ * eMMC, according to JEDEC JESD84-B51, will be using legacy default
+ * 26MHz for max compatibility.
+ */
+#if MMC_DEVICE_TYPE == 1
+#define SDEMMC_SDCLK				50000000U
+#else
+#define SDEMMC_SDCLK				26000000U
+#endif
 
 enum sd_opcode {
 	SD_GO_IDLE_STATE = 0,
@@ -532,6 +545,22 @@ enum sdmmc_device_mode {
 	EMMC_HS400es, /* High speed 200Mhz in SDR with enhanced strobe*/
 };
 
+/*
+ * Quirks describe targets whose Cadence SDHCI/combo-PHY behaviour deviates
+ * from real silicon (e.g. simulator models). They are set by the platform in
+ * struct cdns_sdmmc_params so the shared driver stays free of target-specific
+ * compile-time conditionals.
+ *
+ * Backward compatibility: quirks == 0 preserves the pre-existing full silicon
+ * PHY program/readback and card-detect path. Platforms that do not set any
+ * quirk bits (Agilex3/5 and others via EMMC_INIT_PARAMS .quirks = 0) keep
+ * unchanged behaviour. Only platforms that explicitly OR quirk bits opt in.
+ */
+/* no combo-PHY HRS04/HRS05 program/readback */
+#define CDNS_SDMMC_QUIRK_NO_PHY_INIT		BIT(0)
+/* no SRS09 card-insert line to poll */
+#define CDNS_SDMMC_QUIRK_NO_CARD_DETECT		BIT(1)
+
 struct cdns_sdmmc_params {
 	uintptr_t	reg_base;
 	uintptr_t	reg_pinmux;
@@ -539,8 +568,10 @@ struct cdns_sdmmc_params {
 	uintptr_t	desc_base;
 	size_t		desc_size;
 	int		clk_rate;
+	uint32_t	sdmclk;
 	int		bus_width;
 	unsigned int	flags;
+	uint32_t	quirks;	/* 0 = full silicon path; see CDNS_SDMMC_QUIRK_* */
 	enum sdmmc_device_mode	cdn_sdmmc_dev_mode;
 	enum mmc_device_type	cdn_sdmmc_dev_type;
 	uint32_t	combophy;

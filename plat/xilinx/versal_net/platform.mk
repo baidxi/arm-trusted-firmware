@@ -1,4 +1,4 @@
-# Copyright (c) 2018-2022, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2018-2026, Arm Limited and Contributors. All rights reserved.
 # Copyright (c) 2021-2022, Xilinx, Inc. All rights reserved.
 # Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
 #
@@ -11,6 +11,11 @@ ERRATA_A78_AE_1941500 := 1
 ERRATA_A78_AE_1951502 := 1
 ERRATA_A78_AE_2376748 := 1
 ERRATA_A78_AE_2395408 := 1
+ERRATA_A78_AE_2743229 := 1
+ERRATA_A78_AE_2779481 := 1
+ERRATA_A78_AE_3888018 := 1
+ERRATA_A78_AE_4302973 := 1
+WORKAROUND_CVE_2025_10263 := 1
 
 override PROGRAMMABLE_RESET_ADDRESS := 1
 PSCI_EXTENDED_STATE_ID := 1
@@ -18,6 +23,7 @@ SEPARATE_CODE_AND_RODATA := 1
 override RESET_TO_BL31 := 1
 PL011_GENERIC_UART := 1
 IPI_CRC_CHECK := 0
+USE_GIC_DRIVER :=	3
 GIC_ENABLE_V4_EXTN :=  0
 GICV3_SUPPORT_GIC600 := 1
 TFA_NO_PM := 0
@@ -77,7 +83,7 @@ $(eval $(call add_define,XLNX_DT_CFG))
 
 # Runtime console in default console in DEBUG build
 ifeq ($(DEBUG), 1)
-CONSOLE_RUNTIME ?= pl011
+CONSOLE_RUNTIME ?= $(VERSAL_NET_CONSOLE)
 endif
 
 # Runtime console
@@ -86,6 +92,15 @@ ifeq (${CONSOLE_RUNTIME}, $(filter ${CONSOLE_RUNTIME},pl011 pl011_0 pl011_1 dcc 
 $(eval $(call add_define_val,CONSOLE_RUNTIME,RT_CONSOLE_ID_${CONSOLE_RUNTIME}))
 else
 $(error "Please define CONSOLE_RUNTIME")
+endif
+endif
+
+# PLAT_IPI_ID_APU
+ifdef PLAT_IPI_ID_APU
+ifeq (${PLAT_IPI_ID_APU}, $(filter ${PLAT_IPI_ID_APU},2 3 4 5 6 7))
+$(eval $(call add_define,PLAT_IPI_ID_APU))
+else
+$(error "Please define proper PLAT_IPI_ID_APU")
 endif
 endif
 
@@ -98,8 +113,6 @@ PLAT_INCLUDES		:=	-Iinclude/plat/arm/common/			\
 				-I${PLAT_PATH}/include/				\
 				-Iplat/xilinx/versal/pm_service/
 
-# Include GICv3 driver files
-include drivers/arm/gic/v3/gicv3.mk
 include lib/xlat_tables_v2/xlat_tables.mk
 include lib/libfdt/libfdt.mk
 
@@ -107,18 +120,16 @@ PLAT_BL_COMMON_SOURCES	:=	\
 				drivers/arm/dcc/dcc_console.c			\
 				drivers/delay_timer/delay_timer.c		\
 				drivers/delay_timer/generic_delay_timer.c	\
-				${GICV3_SOURCES}				\
 				drivers/arm/pl011/aarch64/pl011_console.S	\
 				plat/common/aarch64/crash_console_helpers.S	\
 				plat/arm/common/arm_common.c			\
-				plat/common/plat_gicv3.c			\
 				${PLAT_PATH}/aarch64/versal_net_helpers.S	\
 				${PLAT_PATH}/aarch64/versal_net_common.c	\
 				${PLAT_PATH}/plat_topology.c                    \
 				${XLAT_TABLES_LIB_SRCS}
 
 BL31_SOURCES		+=	drivers/arm/cci/cci.c				\
-				lib/cpus/aarch64/cortex_a78_ae.S		\
+				lib/cpus/aarch64/cortex_a78ae.S		\
 				lib/cpus/aarch64/cortex_a78.S			\
 				plat/common/plat_psci_common.c
 ifeq ($(TFA_NO_PM), 0)
@@ -141,7 +152,6 @@ BL31_SOURCES		+=	plat/xilinx/common/plat_fdt.c			\
 				${PLAT_PATH}/bl31_versal_net_setup.c		\
 				common/fdt_fixup.c				\
 				common/fdt_wrappers.c				\
-				plat/common/plat_gicv3_base.c			\
 				${LIBFDT_SRCS}					\
 				${PLAT_PATH}/sip_svc_setup.c			\
 				${XLAT_TABLES_LIB_SRCS}

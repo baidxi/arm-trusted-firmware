@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: N/A
+ * SDEN: N/A
+ * MinRevision: N/A
  */
 
 #include <arch.h>
@@ -52,12 +56,6 @@ func generic_cluster_pwr_dwn
 	ret	x18
 
 endfunc generic_cluster_pwr_dwn
-
-/* ---------------------------------------------
- * Unimplemented functions.
- * ---------------------------------------------
- */
-.equ	generic_cpu_reg_dump,		0
 
 cpu_reset_func_start generic
 cpu_reset_func_end generic

@@ -13,10 +13,12 @@
 
 #include <common/debug.h>
 #include <drivers/auth/crypto_mod.h>
-#include <drivers/measured_boot/event_log/event_log.h>
+#include <event_measure.h>
+#include <event_print.h>
+#include <lib/xlat_tables/xlat_tables_v2.h>
+
 #include "drtm_main.h"
 #include "drtm_measurements.h"
-#include <lib/xlat_tables/xlat_tables_v2.h>
 
 /* Event Log buffer */
 static uint8_t drtm_event_log[PLAT_DRTM_EVENT_LOG_MAX_SIZE];
@@ -40,23 +42,25 @@ static int drtm_event_log_measure_and_record(uintptr_t data_base,
 					     unsigned int pcr)
 {
 	int rc;
-	unsigned char hash_data[CRYPTO_MD_MAX_SIZE];
-	event_log_metadata_t metadata = {0};
-
-	metadata.name = event_name;
-	metadata.pcr = pcr;
+	unsigned char hash_data[MAX_TPML_BUFFER_SIZE];
+	size_t event_data_size =
+		(event_name != NULL) ? (strlen(event_name) + 1U) : 0U;
 
 	/*
 	 * Measure the payloads requested by D-CRTM and DCE components
 	 * Hash algorithm decided by the Event Log driver at build-time
 	 */
-	rc = event_log_measure(data_base, data_size, hash_data);
+	rc = event_log_measure(data_base, data_size, hash_data,
+			       sizeof(hash_data));
 	if (rc != 0) {
 		return rc;
 	}
 
-	/* Record the mesasurement in the EventLog buffer */
-	rc = event_log_record(hash_data, event_type, &metadata);
+	/* Record the measurement in the EventLog buffer */
+	rc = event_log_write_pcr_event2(pcr, event_type,
+					(const tpml_digest_values *)hash_data,
+					(const uint8_t *)event_name,
+					event_data_size);
 	if (rc != 0) {
 		return rc;
 	}
@@ -76,8 +80,25 @@ static int drtm_event_log_measure_and_record(uintptr_t data_base,
 static void drtm_event_log_init(uint8_t *event_log_start,
 				uint8_t *event_log_finish)
 {
-	event_log_buf_init(event_log_start, event_log_finish);
-	event_log_write_specid_event();
+	int rc;
+	tpm_alg_id algorithms[] = {
+		TPM_ALG_ID,
+	};
+
+	rc = event_log_init_and_reg(
+		drtm_event_log, drtm_event_log + PLAT_DRTM_EVENT_LOG_MAX_SIZE,
+		0U, crypto_mod_tcg_hash);
+	if (rc < 0) {
+		ERROR("Failed to initialize event log (%d).\n", rc);
+		panic();
+	}
+
+	rc = event_log_write_header(algorithms, ARRAY_SIZE(algorithms), 0, NULL,
+				    0);
+	if (rc < 0) {
+		ERROR("Failed to write event log header (%d).\n", rc);
+		panic();
+	}
 }
 
 enum drtm_retc drtm_take_measurements(const struct_drtm_dl_args *a)

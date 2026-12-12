@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2023-2026, ARM Limited and Contributors. All rights reserved.
  *
  * The power management unit (PMU) is designed for controlling power resources.
  * The PMU is dedicated for managing the power of the whole chip.
@@ -20,6 +20,7 @@
 
 #include <cpus_on_fixed_addr.h>
 #include <plat_private.h>
+#include <rk3568_clk.h>
 #include <soc.h>
 
 /*
@@ -31,6 +32,11 @@ DECLARE_BAKERY_LOCK(rockchip_pd_lock);
 static uint32_t grf_ddr_con3;
 static struct psram_data_t *psram_sleep_cfg =
 	(struct psram_data_t *)&sys_sleep_flag_sram;
+static uint64_t boot_cpu_save[4];
+/* define in .data section */
+static uint32_t need_en_crypto = 1;
+
+static int cpus_power_domain_off(uint32_t cpu_id, uint32_t pd_cfg);
 
 /*
  * These are wrapper macros to the powe domain Bakery Lock API.
@@ -177,7 +183,8 @@ static void pmu_pd_powerdown_config(void)
 	mmio_write_32(PMU_BASE + PMU_NOC_AUTO_CON0, 0xffffffff);
 	mmio_write_32(PMU_BASE + PMU_NOC_AUTO_CON1, 0x00070007);
 
-	mmio_write_32(PMU_BASE + PMU_VOL_GATE_SFTCON, WRITE_MASK_SET(BIT(VD_NPU_ENA)));
+	mmio_write_32(PMU_BASE + PMU_VOL_GATE_SFTCON,
+		      WRITE_MASK_SET(BIT(VD_GPU_ENA) | BIT(VD_NPU_ENA)));
 
 	mmio_write_32(PMU_BASE + PMU_PWR_CON, WRITE_MASK_CLR(BIT(PWRDN_BYPASS)));
 	mmio_write_32(PMU_BASE + PMU_PWR_CON, WRITE_MASK_CLR(BIT(BUS_BYPASS)));
@@ -361,7 +368,6 @@ static void pmu_reinit(void)
 	mmio_write_32(PMU_BASE + PMU_BUS_IDLE_CON1, 0xffff0000);
 
 	mmio_write_32(PMU_BASE + PMU_PWR_GATE_CON, 0xffff0000);
-	mmio_write_32(PMU_BASE + PMU_VOL_GATE_SFTCON, 0xffff0000);
 	mmio_write_32(PMU_BASE + PMU_CRU_PWR_CON, 0xffff0000);
 
 	mmio_write_32(PMU_BASE + PMU_PLLPD_CON, 0xffff0000);
@@ -376,16 +382,48 @@ void rockchip_plat_mmu_el3(void)
 
 int rockchip_soc_cores_pwr_dm_suspend(void)
 {
+	uint32_t cpu_id = plat_my_core_pos();
+
+	assert(cpu_id < PLATFORM_CORE_COUNT);
+
+	/*
+	 * The GIC CPU interface has already been disabled by
+	 * rockchip_pwr_domain_suspend(), so the core can only be woken by the
+	 * PMU's auto power-management logic. Enable it with interrupt wakeup
+	 * enabled and record where the core should resume, otherwise the core
+	 * enters WFI with no wakeup source and never comes back.
+	 */
+	cpuson_flags[cpu_id] = PMU_CPU_AUTO_PWRDN;
+	cpuson_entry_point[cpu_id] = plat_get_sec_entrypoint();
+	flush_dcache_range((uintptr_t)cpuson_flags, sizeof(cpuson_flags));
+	flush_dcache_range((uintptr_t)cpuson_entry_point,
+			   sizeof(cpuson_entry_point));
+	dsb();
+
+	cpus_power_domain_off(cpu_id, core_pwr_wfi_int);
+
 	return 0;
 }
 
 int rockchip_soc_cores_pwr_dm_resume(void)
 {
+	uint32_t cpu_id = plat_my_core_pos();
+	uint32_t offset, idx;
+
+	assert(cpu_id < PLATFORM_CORE_COUNT);
+
+	/* Disable core_pm */
+	idx = cpu_id / 2;
+	offset = (cpu_id % 2) << 3;
+	mmio_write_32(PMU_BASE + PMU_CPUAPM_CON(idx),
+		      BITS_WITH_WMASK(0, 0xf, offset));
+
 	return 0;
 }
 
 int rockchip_soc_sys_pwr_dm_suspend(void)
 {
+	pvtplls_suspend();
 	psram_sleep_cfg->pm_flag = 0;
 	flush_dcache_range((uintptr_t)&(psram_sleep_cfg->pm_flag),
 			   sizeof(uint32_t));
@@ -396,6 +434,7 @@ int rockchip_soc_sys_pwr_dm_suspend(void)
 
 int rockchip_soc_sys_pwr_dm_resume(void)
 {
+	pvtplls_resume();
 	pmu_reinit();
 	plat_rockchip_gic_cpuif_enable();
 	psram_sleep_cfg->pm_flag = PM_WARM_BOOT_BIT;
@@ -495,6 +534,66 @@ static void nonboot_cpus_off(void)
 	do {
 		tmp = mmio_read_32(PMU_BASE + PMU_CLUSTER_PWR_ST);
 	} while ((tmp & 0xe) != 0xe);
+}
+
+void rockchip_cpu_reset_early(u_register_t arg0, u_register_t arg1,
+			      u_register_t arg2, u_register_t arg3)
+{
+	if (need_en_crypto == 0)
+		 return;
+
+	/* check the crypto function had been enabled or not */
+	if ((mmio_read_32(PMUSGRF_BASE + PMUSGRF_SOC_CON(1)) & BIT(9)) != 0) {
+		/* save x0~x3 */
+		boot_cpu_save[0] = arg0;
+		boot_cpu_save[1] = arg1;
+		boot_cpu_save[2] = arg2;
+		boot_cpu_save[3] = arg3;
+
+		/* enable the crypto function */
+		mmio_write_32(PMUSGRF_BASE + PMUSGRF_SOC_CON(1), WMSK_BIT(9));
+
+		/*
+		 * remap
+		 * 2'b00: Boot from boot-rom.
+		 * 2'b01: Boot from pmu mem.
+		 * 2'b10: Boot from sys mem.
+		 */
+		mmio_write_32(PMUSGRF_BASE + PMUSGRF_SOC_CON(1), 0x18000800);
+		psram_sleep_cfg->pm_flag = PM_WARM_BOOT_BIT;
+		cpuson_flags[0] = PMU_CPU_HOTPLUG;
+		cpuson_entry_point[0] = (uintptr_t)BL31_BASE;
+		dsb();
+
+		/* Must reset core0 to enable the crypto function.
+		 * Core0 will boot from pmu_sram and jump to BL31_BASE.
+		 */
+		write_rmr_el3(RMR_EL3_RR_BIT | RMR_EL3_AA64_BIT);
+		while (1) {
+			isb();
+			wfi();
+		}
+	} else {
+		need_en_crypto = 0;
+
+		/*
+		 * remap
+		 * 2'b00: Boot from boot-rom.
+		 * 2'b01: Boot from pmu mem.
+		 * 2'b10: Boot from sys mem.
+		 */
+		mmio_write_32(PMUSGRF_BASE + PMUSGRF_SOC_CON(1), 0x18000000);
+
+		/*
+		 * the crypto function has been enabled,
+		 * restore the x0~x3.
+		 */
+		__asm__ volatile ("ldr	x20, [%0]\n"
+				  "ldr	x21, [%0, 0x8]\n"
+				  "ldr	x22, [%0, 0x10]\n"
+				  "ldr	x23, [%0, 0x18]\n"
+				  : : "r" (&boot_cpu_save[0]));
+	}
 }
 
 void plat_rockchip_pmu_init(void)

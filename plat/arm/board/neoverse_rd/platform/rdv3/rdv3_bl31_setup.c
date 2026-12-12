@@ -1,19 +1,20 @@
 /*
- * Copyright (c) 2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <common/debug.h>
 #include <drivers/arm/gic600_multichip.h>
-#include <drivers/arm/rse_comms.h>
+#include <drivers/arm/sfcp.h>
 #include <drivers/arm/smmu_v3.h>
-
+#include <lib/per_cpu/per_cpu.h>
 #include <plat/arm/common/plat_arm.h>
 #include <plat/common/platform.h>
+
+#include <nrd_css_fw_def3.h>
 #include <nrd_plat.h>
 #include <nrd_variant.h>
-#include <rdv3_rse_comms.h>
 
 #define RT_OWNER 0
 
@@ -23,6 +24,21 @@
  * message communication
  */
 #define NRD_RGIC2LGIC_MESSREG_HNI_BASE		UL(0x5FFF0000)
+
+#if (PLATFORM_NODE_COUNT > 1)
+/*
+ * NUMA node related information for a platform could be populated in by any
+ * means. This could come in via device tree, transfer list or could even be
+ * hardcoded. For rdv3cfg2, this is statically defined at the moment.
+ */
+const uintptr_t per_cpu_nodes_base[] = {
+	(uintptr_t)PER_CPU_START,
+	(uintptr_t)NRD_REMOTE_CHIP_MEM_OFFSET(1),
+	(uintptr_t)NRD_REMOTE_CHIP_MEM_OFFSET(2),
+	(uintptr_t)NRD_REMOTE_CHIP_MEM_OFFSET(3)
+
+};
+#endif
 
 #if (NRD_PLATFORM_VARIANT == 2)
 static const mmap_region_t rdv3mc_dynamic_mmap[] = {
@@ -112,10 +128,12 @@ static struct gic600_multichip_data rdv3mc_multichip_data __init = {
 #endif
 	}
 };
+#endif /* NRD_PLATFORM_VARIANT == 2 */
 
 static uintptr_t rdv3mc_multichip_gicr_frames[] = {
 	/* Chip 0's GICR Base */
 	PLAT_ARM_GICR_BASE,
+#if (NRD_PLATFORM_VARIANT == 2)
 #if NRD_CHIP_COUNT > 1
 	/* Chip 1's GICR BASE */
 	PLAT_ARM_GICR_BASE + NRD_REMOTE_CHIP_MEM_OFFSET(1),
@@ -128,12 +146,46 @@ static uintptr_t rdv3mc_multichip_gicr_frames[] = {
 	/* Chip 3's GICR BASE */
 	PLAT_ARM_GICR_BASE + NRD_REMOTE_CHIP_MEM_OFFSET(3),
 #endif
+#endif /* NRD_PLATFORM_VARIANT == 2 */
 	UL(0)	/* Zero Termination */
 };
-#endif /* NRD_PLATFORM_VARIANT == 2 */
+
+void __init bl31_plat_arch_setup(void)
+{
+#if (NRD_PLATFORM_VARIANT == 2)
+#if (PLATFORM_NODE_COUNT > 1)
+	int ret;
+#endif
+	arm_bl31_plat_arch_setup();
+#if (PLATFORM_NODE_COUNT > 1)
+	/* Add mmap for all remote chips */
+	for (int i = 1; i < ARRAY_SIZE(per_cpu_nodes_base); i++) {
+		ret = mmap_add_dynamic_region(
+		NRD_REMOTE_CHIP_MEM_OFFSET(i),
+		NRD_REMOTE_CHIP_MEM_OFFSET(i),
+		NRD_CSS_PAGE_ALIGN_CEIL((PER_CPU_END - PER_CPU_START)),
+		MT_MEMORY | MT_RW | EL3_PAS);
+		if (ret != 0) {
+			ERROR("Failed to add per-cpu mmap (ret=%d)", ret);
+			panic();
+		}
+	}
+#endif
+
+#if (NRD_PLATFORM_VARIANT == 2)
+	if (plat_arm_nrd_get_multi_chip_mode()) {
+		gic600_multichip_init(&rdv3mc_multichip_data);
+	}
+#endif
+
+#endif
+	gic_set_gicr_frames(rdv3mc_multichip_gicr_frames);
+}
 
 void bl31_platform_setup(void)
 {
+	enum sfcp_error_t sfcp_err;
+
 	/*
 	 * Perform SMMUv3 GPT configuration for the GPC SMMU present in system
 	 * control block on RD-V3 platforms. This SMMUv3 initialization is
@@ -170,15 +222,13 @@ void bl31_platform_setup(void)
 				panic();
 			}
 		}
-
-		plat_arm_override_gicr_frames(
-			rdv3mc_multichip_gicr_frames);
-		gic600_multichip_init(&rdv3mc_multichip_data);
 	}
 #endif /* NRD_PLATFORM_VARIANT == 2 */
 	nrd_bl31_common_platform_setup();
 
-	if (plat_rse_comms_init() != 0) {
+	/* Initialize SFCP for communications between AP and RSE */
+	sfcp_err = sfcp_init();
+	if (sfcp_err != SFCP_ERROR_SUCCESS) {
 		WARN("Failed initializing AP-RSE comms.\n");
 	}
 }

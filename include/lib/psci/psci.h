@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2023, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -182,6 +182,7 @@
 
 #ifndef __ASSEMBLER__
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Function to help build the psci capabilities bitfield */
@@ -296,7 +297,7 @@ typedef struct psci_power_state {
  * It is populated in the per-cpu data array. In return we get a guarantee that
  * this information will not reside on a cache line shared with another cpu.
  ******************************************************************************/
-typedef struct psci_cpu_data {
+struct __packed __aligned(CACHE_WRITEBACK_GRANULE) psci_cpu_data {
 	/* State as seen by PSCI Affinity Info API */
 	aff_info_state_t aff_info_state;
 
@@ -308,7 +309,24 @@ typedef struct psci_cpu_data {
 
 	/* The local power state of this CPU */
 	plat_local_state_t local_state;
-} psci_cpu_data_t;
+#if PSCI_OS_INIT_MODE
+	bool cpu_suspend_called;
+#endif
+	/* pad up to a cache line */
+	uint8_t _padding[CACHE_WRITEBACK_GRANULE -
+#if PSCI_OS_INIT_MODE
+			 sizeof(bool) -
+#endif
+			 (sizeof(aff_info_state_t) + sizeof(unsigned int) +
+			  sizeof(plat_local_state_t))];
+};
+
+/*
+ * Sanity check that the struct will fit alone within a cache line. Otherwise
+ * CMOs might affect other memory and have unexpected consequences.
+ */
+CASSERT(sizeof(struct psci_cpu_data) == CACHE_WRITEBACK_GRANULE,
+	psci_cpu_data_bigger_than_cache_line);
 
 /*******************************************************************************
  * Structure populated by platform specific code to export routines which
@@ -340,7 +358,7 @@ typedef struct plat_psci_ops {
 	int (*validate_ns_entrypoint)(uintptr_t ns_entrypoint);
 	void (*get_sys_suspend_power_state)(
 				    psci_power_state_t *req_state);
-	int (*get_pwr_lvl_state_idx)(plat_local_state_t pwr_domain_state,
+	unsigned int (*get_pwr_lvl_state_idx)(plat_local_state_t pwr_domain_state,
 				    int pwrlvl);
 	int (*translate_power_state_by_mpidr)(u_register_t mpidr,
 				    unsigned int power_state,
@@ -360,6 +378,10 @@ unsigned int psci_version(void);
 int psci_cpu_on(u_register_t target_cpu,
 		uintptr_t entrypoint,
 		u_register_t context_id);
+int psci_cpu_on_by_core_pos(unsigned int target_idx,
+			    u_register_t target_cpu,
+			    uintptr_t entrypoint,
+			    u_register_t context_id);
 int psci_cpu_suspend(unsigned int power_state,
 		     uintptr_t entrypoint,
 		     u_register_t context_id);
@@ -367,6 +389,7 @@ int psci_system_suspend(uintptr_t entrypoint, u_register_t context_id);
 int psci_cpu_off(void);
 int psci_affinity_info(u_register_t target_affinity,
 		       unsigned int lowest_affinity_level);
+aff_info_state_t psci_get_aff_by_idx(unsigned int cpu_idx);
 int psci_migrate(u_register_t target_cpu);
 int psci_migrate_info_type(void);
 u_register_t psci_migrate_info_up_cpu(void);

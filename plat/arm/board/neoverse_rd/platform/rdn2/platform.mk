@@ -10,7 +10,7 @@ ifneq ($(NRD_PLATFORM_VARIANT),\
 	set to ${NRD_PLATFORM_VARIANT}.")
 endif
 
-$(eval $(call CREATE_SEQ,SEQ,4))
+$(call CREATE_SEQ,SEQ,4)
 ifneq ($(NRD_CHIP_COUNT),$(filter $(NRD_CHIP_COUNT),$(SEQ)))
  $(error  "Chip count for RD-N2-MC should be either $(SEQ) \
  currently it is set to ${NRD_CHIP_COUNT}.")
@@ -34,6 +34,9 @@ RDN2_BASE		=	plat/arm/board/neoverse_rd/platform/rdn2
 
 PLAT_INCLUDES		+=	-I${NRD_COMMON_BASE}/include/nrd2/	\
 				-I${RDN2_BASE}/include/
+
+ARM_ARCH_MAJOR		:=	9
+ARM_ARCH_MINOR		:=	0
 
 NRD_CPU_SOURCES		:=	lib/cpus/aarch64/neoverse_n2.S \
 				lib/cpus/aarch64/neoverse_v2.S
@@ -70,11 +73,9 @@ BL31_SOURCES	+=	drivers/arm/gic/v3/gic600_multichip.c
 BL31_CFLAGS		+=	-DPLAT_XLAT_TABLES_DYNAMIC
 endif
 
-ifeq (${ENABLE_FEAT_RAS}-${HANDLE_EA_EL3_FIRST_NS},1-1)
+ifeq (${HANDLE_EA_EL3_FIRST_NS},1)
 BL31_SOURCES		+=	${RDN2_BASE}/rdn2_ras.c			\
-				${NRD_COMMON_BASE}/ras/nrd_ras_common.c	\
-				${NRD_COMMON_BASE}/ras/nrd_ras_sram.c	\
-				${NRD_COMMON_BASE}/ras/nrd_ras_cpu.c
+				${NRD_COMMON_BASE}/ras/nrd_ras_common.c
 endif
 
 # Add the FDT_SOURCES and options for Dynamic Config
@@ -136,5 +137,5 @@ ERRATA_N2_2376738	:=	1
 ERRATA_N2_2388450	:=	1
 ERRATA_N2_2743014	:=	1
 ERRATA_N2_2743089	:=	1
-ERRATA_N2_2728475	:=	1
 ERRATA_N2_2779511	:=	1
+WORKAROUND_CVE_2025_10263 :=	1

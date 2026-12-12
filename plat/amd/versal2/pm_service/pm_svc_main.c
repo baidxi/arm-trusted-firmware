@@ -1,12 +1,12 @@
 /*
  * Copyright (c) 2019-2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 /*
- * Top-level SMC handler for Versal2 power management calls and
+ * Top-level SMC handler for Versal Gen 2 power management calls and
  * IPI setup functions for communication with PMC.
  */
 
@@ -15,12 +15,14 @@
 
 #include "../drivers/arm/gic/v3/gicv3_private.h"
 
+#include <common/ep_info.h>
 #include <common/runtime_svc.h>
 #include <drivers/arm/gicv3.h>
 #include <lib/psci/psci.h>
 #include <plat/arm/common/plat_arm.h>
 #include <plat/common/platform.h>
 
+#include <plat_pm_common.h>
 #include <plat_private.h>
 #include "pm_api_sys.h"
 #include "pm_client.h"
@@ -63,7 +65,6 @@
 
 /* 1 sec of wait timeout for secondary core down */
 #define PWRDWN_WAIT_TIMEOUT	(1000U)
-DEFINE_RENAME_SYSREG_RW_FUNCS(icc_asgi1r_el1, S3_0_C12_C11_6)
 
 /* pm_up = true - UP, pm_up = false - DOWN */
 static bool pm_up;
@@ -77,13 +78,23 @@ bool pm_pwrdwn_req_status(void)
 
 static void notify_os(void)
 {
-	plat_ic_raise_ns_sgi((int)sgi, read_mpidr_el1());
+	plat_ic_raise_ns_sgi((int32_t)sgi, read_mpidr_el1());
 }
 
 static uint64_t cpu_pwrdwn_req_handler(uint32_t id, uint32_t flags,
 				       void *handle, void *cookie)
 {
 	uint32_t cpu_id = plat_my_core_pos();
+
+	/*
+	 * Typecasting to void to intentionally retain the variable and
+	 * avoid MISRA violation for unused parameters. These parameters
+	 * are required by the interrupt handler function signature.
+	 */
+	(void)id;
+	(void)flags;
+	(void)handle;
+	(void)cookie;
 
 	VERBOSE("Powering down CPU %d\n", cpu_id);
 
@@ -102,23 +113,23 @@ static uint64_t cpu_pwrdwn_req_handler(uint32_t id, uint32_t flags,
  */
 static void raise_pwr_down_interrupt(u_register_t mpidr)
 {
-	plat_ic_raise_el3_sgi((int)CPU_PWR_DOWN_REQ_INTR, mpidr);
+	plat_ic_raise_el3_sgi((int32_t)CPU_PWR_DOWN_REQ_INTR, mpidr);
 }
 
 void request_cpu_pwrdwn(void)
 {
-	int ret;
+	int32_t ret;
 
 	VERBOSE("CPU power down request received\n");
 
 	/* Send powerdown request to online secondary core(s) */
-	ret = psci_stop_other_cores(plat_my_core_pos(), (unsigned int)PWRDWN_WAIT_TIMEOUT, raise_pwr_down_interrupt);
-	if (ret != (int)PSCI_E_SUCCESS) {
+	ret = psci_stop_other_cores(plat_my_core_pos(), (uint32_t)PWRDWN_WAIT_TIMEOUT, raise_pwr_down_interrupt);
+	if (ret != (int32_t)PSCI_E_SUCCESS) {
 		ERROR("Failed to powerdown secondary core(s)\n");
 	}
 
 	/* Clear IPI IRQ */
-	pm_ipi_irq_clear(primary_proc);
+	pm_ipi_irq_clear();
 
 	/* Deactivate IPI IRQ */
 	plat_ic_end_of_interrupt(PLAT_VERSAL_IPI_IRQ);
@@ -131,18 +142,27 @@ static uint64_t ipi_fiq_handler(uint32_t id, uint32_t flags, void *handle,
 	enum pm_ret_status ret;
 	uint32_t ipi_status, i;
 
+	/*
+	 * Typecasting to void to intentionally retain the variable and
+	 * avoid MISRA violation for unused parameters. These parameters
+	 * are required by the interrupt handler function signature.
+	 */
+	(void)flags;
+	(void)handle;
+	(void)cookie;
+
 	VERBOSE("Received IPI FIQ from firmware\n");
 
 	console_flush();
 	(void)plat_ic_acknowledge_interrupt();
 
 	/* Check status register for each IPI except PMC */
-	for (i = IPI_ID_APU; i <= IPI_ID_5; i++) {
+	for (i = IPI_ID_0; i <= IPI_ID_5; i++) {
 		ipi_status = ipi_mb_enquire_status(IPI_ID_APU, i);
 
 		/* If any agent other than PMC has generated IPI FIQ then send SGI to mbox driver */
 		if ((ipi_status & (uint32_t)IPI_MB_STATUS_RECV_PENDING) > (uint32_t) 0) {
-			plat_ic_raise_ns_sgi((int)MBOX_SGI_SHARED_IPI, read_mpidr_el1());
+			plat_ic_raise_ns_sgi((int32_t)MBOX_SGI_SHARED_IPI, read_mpidr_el1());
 			break;
 		}
 	}
@@ -199,12 +219,12 @@ static uint64_t ipi_fiq_handler(uint32_t id, uint32_t flags, void *handle,
 		}
 		break;
 	case (uint32_t) PM_RET_ERROR_INVALID_CRC:
-		pm_ipi_irq_clear(primary_proc);
+		pm_ipi_irq_clear();
 		WARN("Invalid CRC in the payload\n");
 		break;
 
 	default:
-		pm_ipi_irq_clear(primary_proc);
+		pm_ipi_irq_clear();
 		WARN("Invalid IPI payload\n");
 		break;
 	}
@@ -270,9 +290,16 @@ end:
  */
 int32_t pm_setup(void)
 {
+	const struct pm_proc *proc;
 	int32_t ret = 0;
 
-	pm_ipi_init(primary_proc);
+	/*
+	 * Resolve the active pm_proc table once based on the runtime topology
+	 * set by init_topology_from_dt().
+	 */
+	pm_client_init();
+
+	pm_ipi_init();
 	pm_up = true;
 	pwrdwn_req_received = false;
 
@@ -288,7 +315,7 @@ int32_t pm_setup(void)
 	 * Even if we were wrong, it would not enable the IRQ in
 	 * the GIC.
 	 */
-	pm_ipi_irq_enable(primary_proc);
+	pm_ipi_irq_enable();
 
 	ret = request_intr_type_el3(PLAT_VERSAL_IPI_IRQ, ipi_fiq_handler);
 	if (ret != 0) {
@@ -298,11 +325,19 @@ int32_t pm_setup(void)
 	gicd_write_irouter(gicv3_driver_data->gicd_base, PLAT_VERSAL_IPI_IRQ, MODE);
 
 	/* Register for idle callback during force power down/restart */
-	ret = (int32_t)pm_register_notifier(primary_proc->node_id, EVENT_CPU_PWRDWN,
-				   0x0U, 0x1U, SECURE_FLAG);
-	if (ret != 0) {
-		WARN("BL31: registering idle callback for restart/force power down failed\n");
+	proc = pm_get_proc(0U);
+	if (proc != NULL) {
+		ret = (int32_t)pm_register_notifier(proc->node_id, EVENT_CPU_PWRDWN,
+						    0x0U, 0x1U, (uint32_t)SECURE);
+		if (ret != 0) {
+			WARN("BL31: registering idle callback for restart/force power down failed\n");
+		}
+	} else {
+		WARN("BL31: Failed to get primary proc\n");
 	}
+
+	NOTICE("Reset scope via PM_SYSTEM_SHUTDOWN will be deprecated.\n");
+	NOTICE("Use PSCI SYSTEM_RESET or SYSTEM_RESET2 instead.\n");
 
 	return ret;
 }
@@ -312,7 +347,7 @@ int32_t pm_setup(void)
  * @api_id: identifier for the API being called.
  * @pm_arg: pointer to the argument data for the API call.
  * @handle: Pointer to caller's context structure.
- * @security_flag: SECURE_FLAG or NON_SECURE_FLAG.
+ * @security_flag: SECURE or NON_SECURE.
  *
  * These EEMI APIs performs CPU specific power management tasks.
  * These EEMI APIs are invoked either from PSCI or from debugfs in kernel.
@@ -324,29 +359,16 @@ int32_t pm_setup(void)
  * Return: If EEMI API found then, uintptr_t type address, else 0.
  *
  */
-static uintptr_t eemi_psci_debugfs_handler(uint32_t api_id, uint32_t *pm_arg,
+static uintptr_t eemi_psci_debugfs_handler(uint32_t api_id, const uint32_t *pm_arg,
 					   void *handle, uint32_t security_flag)
 {
 	enum pm_ret_status ret;
+	uint32_t api_val = api_id & API_ID_MASK;
 
-	switch (api_id) {
-
-	case (uint32_t)PM_SELF_SUSPEND:
-		ret = pm_self_suspend(pm_arg[0], pm_arg[1], pm_arg[2],
-				      pm_arg[3], security_flag);
-		SMC_RET1(handle, (u_register_t)ret);
+	switch (api_val) {
 
 	case (uint32_t)PM_FORCE_POWERDOWN:
 		ret = pm_force_powerdown(pm_arg[0], (uint8_t)pm_arg[1], security_flag);
-		SMC_RET1(handle, (u_register_t)ret);
-
-	case (uint32_t)PM_REQ_SUSPEND:
-		ret = pm_req_suspend(pm_arg[0], (uint8_t)pm_arg[1], pm_arg[2],
-				     pm_arg[3], security_flag);
-		SMC_RET1(handle, (u_register_t)ret);
-
-	case (uint32_t)PM_ABORT_SUSPEND:
-		ret = pm_abort_suspend(pm_arg[0], security_flag);
 		SMC_RET1(handle, (u_register_t)ret);
 
 	case (uint32_t)PM_SYSTEM_SHUTDOWN:
@@ -359,11 +381,33 @@ static uintptr_t eemi_psci_debugfs_handler(uint32_t api_id, uint32_t *pm_arg,
 }
 
 /**
+ * tfa_clear_pm_state() - Reset TF-A-specific PM state.
+ *
+ * Reset TF-A-specific state that may have been modified, such as during a
+ * kexec-based kernel reload. Reset the SGI number, the latched power down
+ * request and the shutdown scope to its default value.
+ *
+ * Return: Returns status, either success or error+reason.
+ */
+static enum pm_ret_status tfa_clear_pm_state(void)
+{
+	/* Reset SGI number to default value (INVALID_SGI). */
+	sgi = (uint32_t)INVALID_SGI;
+
+	/* Reset power down request to default value (false). */
+	pwrdwn_req_received = false;
+
+	/* Reset the shutdown scope to its default value (system). */
+	return pm_system_shutdown(XPM_SHUTDOWN_TYPE_SETSCOPE_ONLY,
+				  XPM_SHUTDOWN_SUBTYPE_RST_SYSTEM, 0U);
+}
+
+/**
  * TF_A_specific_handler() - SMC handler for TF-A specific functionality.
  * @api_id: identifier for the API being called.
  * @pm_arg: pointer to the argument data for the API call.
  * @handle: Pointer to caller's context structure.
- * @security_flag: SECURE_FLAG or NON_SECURE_FLAG.
+ * @security_flag: SECURE or NON_SECURE.
  *
  * These EEMI calls performs functionality that does not require
  * IPI transaction. The handler ends in TF-A and returns requested data to
@@ -372,7 +416,7 @@ static uintptr_t eemi_psci_debugfs_handler(uint32_t api_id, uint32_t *pm_arg,
  * Return: If TF-A specific API found then, uintptr_t type address, else 0
  *
  */
-static uintptr_t TF_A_specific_handler(uint32_t api_id, uint32_t *pm_arg,
+static uintptr_t TF_A_specific_handler(uint32_t api_id, const uint32_t *pm_arg,
 				       void *handle, uint32_t security_flag)
 {
 	switch (api_id) {
@@ -382,7 +426,7 @@ static uintptr_t TF_A_specific_handler(uint32_t api_id, uint32_t *pm_arg,
 		enum pm_ret_status ret;
 		uint32_t result[PAYLOAD_ARG_CNT] = {0U};
 
-		ret = eemi_feature_check(pm_arg[0], result);
+		ret = tfa_api_feature_check(pm_arg[0], result);
 		SMC_RET1(handle, (uint64_t)ret | ((uint64_t)result[0] << 32U));
 	}
 
@@ -417,6 +461,15 @@ static uintptr_t TF_A_specific_handler(uint32_t api_id, uint32_t *pm_arg,
 		SMC_RET1(handle, ((uint64_t)PM_RET_SUCCESS) |
 			 (((uint64_t)TZ_VERSION) << 32U));
 
+	case TF_A_CLEAR_PM_STATE:
+	{
+		enum pm_ret_status ret;
+
+		ret = tfa_clear_pm_state();
+
+		SMC_RET1(handle, (uint64_t)ret);
+	}
+
 	default:
 		return (uintptr_t)0U;
 	}
@@ -427,7 +480,7 @@ static uintptr_t TF_A_specific_handler(uint32_t api_id, uint32_t *pm_arg,
  * @api_id: identifier for the API being called.
  * @pm_arg: pointer to the argument data for the API call.
  * @handle: Pointer to caller's context structure.
- * @security_flag: SECURE_FLAG or NON_SECURE_FLAG.
+ * @security_flag: SECURE or NON_SECURE.
  *
  * EEMI - Embedded Energy Management Interface is AMD-Xilinx proprietary
  * protocol to allow communication between power management controller and
@@ -452,7 +505,7 @@ static uintptr_t eemi_api_handler(uint32_t api_id, const uint32_t *pm_arg,
 			 pm_arg[0], pm_arg[1], pm_arg[2], pm_arg[3],
 			 pm_arg[4], pm_arg[5]);
 
-	ret = pm_ipi_send_sync(primary_proc, payload, (uint32_t *)buf,
+	ret = pm_ipi_send_sync(payload, (uint32_t *)buf,
 			       RET_PAYLOAD_ARG_CNT);
 
 	SMC_RET4(handle, (uint64_t)ret | ((uint64_t)buf[0] << 32U),
@@ -470,7 +523,7 @@ static uintptr_t eemi_api_handler(uint32_t api_id, const uint32_t *pm_arg,
  * @x4: Unused.
  * @cookie: Unused.
  * @handle: Pointer to caller's context structure.
- * @flags: SECURE_FLAG or NON_SECURE_FLAG.
+ * @flags: SECURE or NON_SECURE.
  *
  * Return: Unused.
  *
@@ -487,10 +540,17 @@ uint64_t pm_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2, uint64_t x3,
 {
 	uintptr_t ret;
 	uint32_t pm_arg[PAYLOAD_ARG_CNT] = {0};
-	uint32_t security_flag = NON_SECURE_FLAG;
+	uint32_t security_flag = (uint32_t)NON_SECURE;
 	uint32_t api_id;
-	bool status = false, status_tmp = false;
-	uint64_t x[4] = {x1, x2, x3, x4};
+	volatile bool status = false, status_tmp = false;
+	const uint64_t x[4] = {x1, x2, x3, x4};
+
+	/*
+	 * The cookie parameter is propagated to platform SMC handler
+	 * for future use and hence typecasting the same to avoid the
+	 * MISRA violation.
+	 */
+	(void)cookie;
 
 	/* Handle case where PM wasn't initialized properly */
 	if (pm_up == false) {
@@ -505,13 +565,18 @@ uint64_t pm_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2, uint64_t x3,
 	 */
 	SECURE_REDUNDANT_CALL(status, status_tmp, is_caller_secure, flags);
 	if ((status != false) && (status_tmp != false)) {
-		security_flag = SECURE_FLAG;
+		security_flag = (uint32_t)SECURE;
 	}
 
 	if ((smc_fid & FUNCID_NUM_MASK) == PASS_THROUGH_FW_CMD_ID) {
 		api_id = lower_32_bits(x[0]);
 
 		EXTRACT_ARGS(pm_arg, x);
+
+		ret = eemi_psci_debugfs_handler(api_id, pm_arg, handle, (uint32_t)flags);
+		if (ret !=  (uintptr_t)0) {
+			return ret;
+		}
 
 		return eemi_api_handler(api_id, pm_arg, handle, security_flag);
 	}
@@ -524,14 +589,7 @@ uint64_t pm_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2, uint64_t x3,
 	(void)(x4);
 	api_id = smc_fid & FUNCID_NUM_MASK;
 
-	ret = eemi_psci_debugfs_handler(api_id, pm_arg, handle, (uint32_t)flags);
-	if (ret !=  (uintptr_t)0)
-		goto error;
-
 	ret = TF_A_specific_handler(api_id, pm_arg, handle, security_flag);
-	if (ret !=  (uintptr_t)0)
-		goto error;
 
-error:
 	return ret;
 }

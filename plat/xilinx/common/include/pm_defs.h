@@ -38,6 +38,7 @@
 #define PM_GET_CALLBACK_DATA		0xa01U
 #define PM_GET_TRUSTZONE_VERSION	0xa03U
 #define TF_A_PM_REGISTER_SGI		0xa04U
+#define TF_A_CLEAR_PM_STATE		0xa05U
 
 /* PM API Versions */
 #define PM_API_BASE_VERSION		1U
@@ -46,6 +47,15 @@
 /* Loader API ids */
 #define PM_LOAD_PDI			0x701U
 #define PM_LOAD_GET_HANDOFF_PARAMS	0x70BU
+/*
+ * Query the runtime transfer list (tlbin partition) load address.
+ * Defined by the PLM loader module (xilloader).
+ */
+#define PM_GET_TLBIN_LOAD_ADDR		0x716U
+
+/* Boot mode id */
+#define CRP_BOOT_MODE_REG_NODE          0x30000001U
+#define CRP_BOOT_MODE_REG_OFFSET        0x200U
 
 /* System shutdown macros */
 #define	XPM_SHUTDOWN_TYPE_SHUTDOWN	0U
@@ -95,8 +105,11 @@ enum {
 	IOCTL_GET_LAST_RESET_REASON = 23,
 	/* AI engine NPI ISR clear */
 	IOCTL_AIE_ISR_CLEAR = 24,
+	IOCTL_READ_REG = 28U,
 	IOCTL_UFS_TXRX_CFGRDY_GET = 40,
 	IOCTL_UFS_SRAM_CSR_SEL = 41,
+	/* Max IOCTL IDs representable in uint32_t[2] bitmap (2 x 32 bits = 64) */
+	IOCTL_MAX_ID = 64,
 };
 
 /**
@@ -259,5 +272,20 @@ enum pm_query_id {
 	XPM_QID_CLOCK_GET_NUM_CLOCKS,
 	XPM_QID_CLOCK_GET_MAX_DIVISOR,
 	XPM_QID_PLD_GET_PARENT,
+};
+
+enum pm_boot_mode_ids {
+	BOOT_MODE_INVALID = 0x000000FFU,
+	BOOT_MODES_MASK = 0x0000000FU,
+	QSPI_MODE_24BIT = 0x00000001U,
+	QSPI_MODE_32BIT = 0x00000002U,
+	SD_MODE = 0x00000003U, /* sd 0 */
+	SD_MODE1 = 0x00000005U, /* sd 1 */
+	EMMC_MODE = 0x00000006U,
+	USB_MODE = 0x00000007U,
+	OSPI_MODE = 0x00000008U,
+	SELECTMAP_MODE = 0x0000000AU,
+	SD1_LSHFT_MODE = 0x0000000EU, /* SD1 Level shifter */
+	JTAG_MODE = 0x00000000U,
 };
 #endif /* PM_DEFS_H */

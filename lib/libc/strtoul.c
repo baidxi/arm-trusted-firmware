@@ -98,8 +98,7 @@ unsigned long strtoul(const char *nptr, char **endptr, int base)
 			any = -1;
 		else {
 			any = 1;
-			acc *= base;
-			acc += c;
+			acc = acc * (unsigned)base + (unsigned)c;
 		}
 	}
 	if (any < 0) {

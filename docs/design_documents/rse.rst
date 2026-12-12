@@ -158,6 +158,13 @@ encoding follows the PSA client protocol described in the
 restricted to the static handle use case therefore only the ``psa_call`` API is
 implemented.
 
+The RSE ``psa_call`` implementation can return ``PSA_OPERATION_INCOMPLETE``
+when the transport has not received the service response yet. RSE service
+wrapper APIs that provide blocking helper semantics are expected to retry the
+same ``psa_call`` until a final PSA status is returned. Callers should only need
+to handle ``PSA_OPERATION_INCOMPLETE`` for APIs that explicitly document
+non-blocking behaviour.
+
 
 Software and API layers
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -766,27 +773,6 @@ counters used on an Arm CCA platform:
 - ``Non-volatile counter for secure firmware.``
 - ``Non-volatile counter for non-secure firmware.``
 
-Public Key API
-^^^^^^^^^^^^^^
-
-AP/RSE interface for reading the ROTPK is as follows.
-
-Defined here:
-
-- ``include/lib/psa/rse_platform_api.h``
-
-.. code-block:: c
-
-    psa_status_t rse_platform_key_read(enum rse_key_id_builtin_t key,
-            uint8_t *data, size_t data_size, size_t *data_length)
-
-Through this service, we can read any of the 3 ROTPKs used on an
-Arm CCA platform:
-
-- ``ROTPK for CCA firmware (BL2, BL31, RMM).``
-- ``ROTPK for secure firmware.``
-- ``ROTPK for non-secure firmware.``
-
 Get entropy API
 ^^^^^^^^^^^^^^^
 
@@ -810,12 +796,12 @@ References
 .. [3] https://trustedfirmware-m.readthedocs.io/projects/tf-m-extras/en/latest/partitions/measured_boot_integration_guide.html
 .. [4] https://trustedfirmware-m.readthedocs.io/projects/tf-m-extras/en/latest/partitions/delegated_attestation/delegated_attest_integration_guide.html
 .. [5] https://trustedfirmware-m.readthedocs.io/en/latest/platform/arm/rse/rse_key_management.html
-.. [6] https://developer.arm.com/-/media/Files/pdf/PlatformSecurityArchitecture/Architect/DEN0063-PSA_Firmware_Framework-1.0.0-2.pdf?revision=2d1429fa-4b5b-461a-a60e-4ef3d8f7f4b4&hash=3BFD6F3E687F324672F18E5BE9F08EDC48087C93
+.. [6] https://developer.arm.com/documentation/den0063
 .. [7] https://developer.arm.com/documentation/DEN0096/A_a/?lang=en
 .. [8] https://trustedfirmware-m.readthedocs.io/projects/tf-m-extras/en/latest/partitions/dice_protection_environment/dice_protection_environment.html
 
 --------------
 
-*Copyright (c) 2023-2024, Arm Limited. All rights reserved.*
+*Copyright (c) 2023-2026, Arm Limited. All rights reserved.*
 *Copyright (c) 2024, Linaro Limited. All rights reserved.*
 *Copyright (c) 2025, STMicroelectronics - All Rights Reserved*

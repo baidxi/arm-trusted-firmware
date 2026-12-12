@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -19,7 +19,7 @@
  * -------------------------------------------------
  */
 func qti_kryo4_gold_reset_func
-#if IMAGE_BL31 && WORKAROUND_CVE_2017_5715
+#if defined(IMAGE_BL31) && WORKAROUND_CVE_2017_5715
 	adr	x0, wa_cve_2017_5715_bpiall_vbar
 	msr	vbar_el3, x0
 	isb
@@ -41,23 +41,6 @@ func qti_kryo4_gold_cluster_pwr_dwn
 	ret
 endfunc qti_kryo4_gold_cluster_pwr_dwn
 
-/* ---------------------------------------------
- * This function provides kryo4_gold specific
- * register information for crash reporting.
- * It needs to return with x6 pointing to
- * a list of register names in ASCII and
- * x8 - x15 having values of registers to be
- * reported.
- * ---------------------------------------------
- */
-.section .rodata.qti_kryo4_gold_regs, "aS"
-qti_kryo4_gold_regs:  /* The ASCII list of register names to be reported */
-	.asciz	""
-
-func qti_kryo4_gold_cpu_reg_dump
-	adr	x6, qti_kryo4_gold_regs
-	ret
-endfunc qti_kryo4_gold_cpu_reg_dump
 
 declare_cpu_ops	qti_kryo4_gold, QTI_KRYO4_GOLD_MIDR,	\
 		qti_kryo4_gold_reset_func,		\

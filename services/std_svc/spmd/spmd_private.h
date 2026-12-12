@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2019-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -71,13 +71,21 @@ typedef struct spmd_spm_core_context {
 #define SPMD_FWK_MSG_FFA_VERSION_REQ		U(0x8)
 #define SPMD_FWK_MSG_FFA_VERSION_RESP		U(0x9)
 
+/* Define LSP framework message for SP live activation flow. */
+#define LSP_FWK_MSG_START_LIVE_ACTIVATION_REQ	U(0xC)
+#define LSP_FWK_MSG_START_LIVE_ACTIVATION_RESP	U(0xD)
+#define LSP_FWK_MSG_FINISH_LIVE_ACTIVATION_REQ	U(0xE)
+#define LSP_FWK_MSG_FINISH_LIVE_ACTIVATION_RESP	U(0xF)
+
 /* Function to build SPMD to SPMC message */
-void spmd_build_spmc_message(gp_regs_t *gpregs, uint8_t target,
-			     unsigned long long message);
+void spmd_build_spmc_message(gp_regs_t *gpregs, uint8_t target_func,
+			     unsigned long long x3_payload,
+			     unsigned long long x4_payload);
 
 /* Functions used to enter/exit SPMC synchronously */
-uint64_t spmd_spm_core_sync_entry(spmd_spm_core_context_t *ctx);
+uint64_t spmd_spm_core_sync_entry(spmd_spm_core_context_t *spmc_ctx);
 __dead2 void spmd_spm_core_sync_exit(uint64_t rc);
+void spmd_setup_context(unsigned int core_id);
 
 bool is_spmd_logical_sp_dir_req_in_progress(const spmd_spm_core_context_t *ctx);
 
@@ -112,7 +120,7 @@ bool spmd_check_address_in_binary_image(uint64_t address);
  *  0 = success
  *  otherwise it returns a negative value
  */
-int plat_spmd_handle_group0_interrupt(uint32_t id);
+int plat_spmd_handle_group0_interrupt(uint32_t intid);
 
 uint64_t spmd_ffa_error_return(void *handle, int error_code);
 

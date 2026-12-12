@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2025, ARM Limited and Contributors. All rights reserved.
+# Copyright (c) 2025-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -101,10 +101,8 @@ ERRATA_A53_1530924		:=	1
 
 ERRATA_A72_1319367		:=	1
 
-ENABLE_PLAT_COMPAT		:=	0
 MULTI_CONSOLE_API		:=	1
 CTX_INCLUDE_EL2_REGS		:=	0
-GICV2_G0_FOR_EL3		:=	1
 CTX_INCLUDE_AARCH32_REGS	:=	0
 
 # Do not enable SVE
@@ -112,4 +110,4 @@ ENABLE_SVE_FOR_NS		:=	0
 
 WORKAROUND_CVE_2017_5715	:=	0
 
-$(eval $(call add_define,PLAT_EXTRA_LD_SCRIPT))
+PLAT_EXTRA_LD_SCRIPT	:=	1

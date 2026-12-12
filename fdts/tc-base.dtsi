@@ -1,14 +1,26 @@
 /*
- * Copyright (c) 2020-2024, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+#define MHU_TX_COMPAT			"arm,mhuv3"
+#define MHU_TX_INT_NAME			""
+
+#define MHU_RX_COMPAT			"arm,mhuv3"
+#define MHU_OFFSET			0x10000
+#define MHU_MBOX_CELLS			3
+#define MHU_RX_INT_NAME			"combined"
+
 /* If SCMI power domain control is enabled */
 #if TC_SCMI_PD_CTRL_EN
-#define GPU_SCMI_PD_IDX		(PLAT_MAX_CPUS_PER_CLUSTER + 1)
-#define DPU_SCMI_PD_IDX		(PLAT_MAX_CPUS_PER_CLUSTER + 2)
+#define GPU_SCMI_PD_IDX			0
 #endif /* TC_SCMI_PD_CTRL_EN */
+
+#if TARGET_FLAVOUR_FVP
+#define DPU_ADDR			4000000000
+#define DPU_IRQ				579
+#endif
 
 /* Use SCMI controlled clocks */
 #if TC_DPU_USE_SCMI_CLK
@@ -44,6 +56,29 @@
 
 	aliases {
 		serial0 = &os_uart;
+	};
+
+	reserved_memory: reserved-memory {
+		#address-cells = <2>;
+		#size-cells    = <2>;
+		ranges;
+
+		/* your two protected regions now go here: */
+		gpu_protected: gpu-protected@ff0000000 {
+			compatible = "arm,dma-buf-reserved";
+			reg = <0x0f 0xf0000000 0x0 0x08000000>;
+		};
+		mali_protected0: mali-protected@ff8000000 {
+			compatible = "mali-reserved";
+			no-map;
+			reg = <0x0f 0xf8000000 0x0 0x00800000>;
+		};
+	};
+
+	dma_buf: dma-buf {
+		protected {
+			memory-region = <&gpu_protected>;
+		};
 	};
 
 	cpus {
@@ -200,7 +235,7 @@
 		device_type = "memory";
 		reg = <0x0 TC_NS_DRAM1_BASE 0x0 TC_NS_DRAM1_SIZE>,
 		      <HI(PLAT_ARM_DRAM2_BASE) LO(PLAT_ARM_DRAM2_BASE)
-		       HI(TC_NS_DRAM2_SIZE) LO(TC_NS_DRAM2_SIZE)>;
+		       HI(PLAT_ARM_DRAM2_SIZE) LO(PLAT_ARM_DRAM2_SIZE)>;
 	};
 
 	psci {
@@ -342,7 +377,7 @@
 	os_uart: serial@2a400000 {
 		compatible = "arm,pl011", "arm,primecell";
 		reg = <0x0 0x2A400000 0x0 UART_OFFSET>;
-		interrupts = <GIC_SPI 63 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupts = <GIC_SPI UART_AP_NS_IRQ IRQ_TYPE_LEVEL_HIGH 0>;
 		clocks = <&soc_uartclk>, <&soc_refclk>;
 		clock-names = "uartclk", "apb_pclk";
 		status = "okay";
@@ -439,6 +474,11 @@
 		clock-names = "mclk", "apb_pclk";
 	};
 
+	gpu_protected_memory_allocator0: protected-memory-allocator@0 {
+		compatible = "arm,protected-memory-allocator";
+		memory-region = <&mali_protected0>;
+	};
+
 	gpu_clk: gpu_clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -456,11 +496,11 @@
 		reg = <0x0 0x2d000000 0x0 0x200000>;
 		clocks = <&gpu_core_clk>;
 		clock-names = "shadercores";
+		protected-memory-allocator = <&gpu_protected_memory_allocator0>;
 #if TC_SCMI_PD_CTRL_EN
 		power-domains = <&scmi_devpd GPU_SCMI_PD_IDX>;
 		scmi-perf-domain = <3>;
 #endif /* TC_SCMI_PD_CTRL_EN */
-
 		pbha {
 			int-id-override = <0 0x22>, <2 0x23>, <4 0x23>, <7 0x22>,
 					  <8 0x22>, <9 0x22>, <10 0x22>, <11 0x22>,
@@ -569,41 +609,49 @@
 
 	ete0 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU0>;
 	};
 
 	ete1 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU1>;
 	};
 
 	ete2 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU2>;
 	};
 
 	ete3 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU3>;
 	};
 
 	ete4 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU4>;
 	};
 
 	ete5 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU5>;
 	};
 
 	ete6 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU6>;
 	};
 
 	ete7 {
 		compatible = "arm,embedded-trace-extension";
+		arm,coresight-loses-context-with-cpu;
 		cpu = <&CPU7>;
 	};
 
@@ -642,5 +690,118 @@
 	arm_ffa {
 		compatible = "arm,ffa";
 		method = "smc";
+	};
+};
+
+/ {
+	cpus {
+		CPU2:cpu@200 {
+			clocks = <&scmi_dvfs 1>;
+			capacity-dmips-mhz = <MID_CAPACITY>;
+		};
+
+		CPU3:cpu@300 {
+			clocks = <&scmi_dvfs 1>;
+			capacity-dmips-mhz = <MID_CAPACITY>;
+		};
+
+		CPU6:cpu@600 {
+			clocks = <&scmi_dvfs 2>;
+			capacity-dmips-mhz = <BIG_CAPACITY>;
+		};
+
+		CPU7:cpu@700 {
+			clocks = <&scmi_dvfs 2>;
+			capacity-dmips-mhz = <BIG_CAPACITY>;
+		};
+	};
+
+	rse_mbox_db_rx: mhu@RSE_MHU_RX_ADDR {
+		compatible = MHU_RX_COMPAT;
+		reg = <0x0 ADDRESSIFY(RSE_MHU_RX_ADDR) 0x0 MHU_OFFSET>;
+		clocks = <&soc_refclk>;
+		clock-names = "apb_pclk";
+		#mbox-cells = <MHU_MBOX_CELLS>;
+		interrupts = <GIC_SPI 313 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = MHU_RX_INT_NAME;
+#if TARGET_FLAVOUR_FPGA
+		status = "disabled";
+#endif
+	};
+
+	rse_mbox_db_tx: mhu@RSE_MHU_TX_ADDR {
+		compatible = MHU_TX_COMPAT;
+		reg = <0x0 ADDRESSIFY(RSE_MHU_TX_ADDR) 0x0 MHU_OFFSET>;
+		clocks = <&soc_refclk>;
+		clock-names = "apb_pclk";
+		#mbox-cells = <MHU_MBOX_CELLS>;
+		interrupt-names = MHU_TX_INT_NAME;
+#if TARGET_FLAVOUR_FPGA
+		status = "disabled";
+#endif
+	};
+
+	gic: interrupt-controller@GIC_CTRL_ADDR {
+		ppi-partitions {
+			ppi_partition_little: interrupt-partition-0 {
+				affinity = <&CPU0>, <&CPU1>;
+			};
+
+			ppi_partition_mid: interrupt-partition-1 {
+				affinity = <&CPU2>, <&CPU3>, <&CPU4>, <&CPU5>;
+			};
+
+			ppi_partition_big: interrupt-partition-2 {
+				affinity = <&CPU6>, <&CPU7>;
+			};
+		};
+	};
+
+	sram: sram@6000000 {
+		cpu_scp_scmi_p2a: scp-shmem@80 {
+			compatible = "arm,scmi-shmem";
+			reg = <0x80 0x80>;
+		};
+	};
+
+	firmware {
+		scmi {
+			mboxes = <&mbox_db_tx 0 0 0 &mbox_db_rx 0 0 0 &mbox_db_rx 0 0 1>;
+			shmem = <&cpu_scp_scmi_a2p &cpu_scp_scmi_p2a>;
+		};
+
+		rse {
+			compatible = "arm,rse";
+			mbox-names = "tx", "rx";
+			mboxes = <&rse_mbox_db_tx 0 0 0>, <&rse_mbox_db_rx 0 0 0>;
+#if TARGET_FLAVOUR_FPGA
+			status = "disabled";
+#endif
+		};
+	};
+
+	dsu-pmu {
+		compatible = "arm,dsu-pmu";
+		cpus = <&CPU0>, <&CPU1>, <&CPU2>, <&CPU3>, <&CPU4>, <&CPU5>, <&CPU6>, <&CPU7>;
+	};
+
+	cs-pmu@0 {
+		compatible = "arm,coresight-pmu";
+		reg = <0x0 MCN_PMU_ADDR(0) 0x0 0xffc>;
+	};
+
+	cs-pmu@1 {
+		compatible = "arm,coresight-pmu";
+		reg = <0x0 MCN_PMU_ADDR(1) 0x0 0xffc>;
+	};
+
+	cs-pmu@2 {
+		compatible = "arm,coresight-pmu";
+		reg = <0x0 MCN_PMU_ADDR(2) 0x0 0xffc>;
+	};
+
+	cs-pmu@3 {
+		compatible = "arm,coresight-pmu";
+		reg = <0x0 MCN_PMU_ADDR(3) 0x0 0xffc>;
 	};
 };

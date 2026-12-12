@@ -1,17 +1,16 @@
 /*
- * Copyright (c) 2023-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <assert.h>
+#include <errno.h>
 
+#include <drivers/st/stm32_iwdg.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 
 #include <platform_def.h>
-
-#define BKPR_FWU_INFO	48U
-#define BKPR_BOOT_MODE	96U
 
 #if defined(IMAGE_BL31)
 /* BL31 only uses the first half of the SYSRAM */
@@ -30,7 +29,23 @@
 					MT_EXECUTE_NEVER)
 #endif
 
-#if STM32MP_DDR_FIP_IO_STORAGE
+#if STM32MP_USB_PROGRAMMER && !STM32MP21
+#define MAP_SYSRAM_MEM	MAP_REGION_FLAT(STM32MP_SYSRAM_MEM_BASE, \
+					STM32MP_SYSRAM_MEM_SIZE, \
+					MT_MEMORY | \
+					MT_RW | \
+					MT_SECURE | \
+					MT_EXECUTE_NEVER)
+
+#define MAP_SYSRAM_DEV	MAP_REGION_FLAT(STM32MP_SYSRAM_DEVICE_BASE, \
+					STM32MP_SYSRAM_DEVICE_SIZE, \
+					MT_DEVICE | \
+					MT_RW | \
+					MT_SECURE | \
+					MT_EXECUTE_NEVER)
+#endif /* STM32MP_USB_PROGRAMMER && !STM32MP21 */
+
+#if STM32MP_DDR_FIP_IO_STORAGE || TRUSTED_BOARD_BOOT
 #define MAP_SRAM1	MAP_REGION_FLAT(SRAM1_BASE, \
 					SRAM1_SIZE_FOR_TFA, \
 					MT_MEMORY | \
@@ -48,8 +63,13 @@
 
 #if defined(IMAGE_BL2)
 static const mmap_region_t stm32mp2_mmap[] = {
+#if STM32MP_USB_PROGRAMMER && !STM32MP21
+	MAP_SYSRAM_MEM,
+	MAP_SYSRAM_DEV,
+#else /* !STM32MP_USB_PROGRAMMER || STM32MP21 */
 	MAP_SYSRAM,
-#if STM32MP_DDR_FIP_IO_STORAGE
+#endif /* STM32MP_USB_PROGRAMMER && !STM32MP21 */
+#if STM32MP_DDR_FIP_IO_STORAGE || TRUSTED_BOARD_BOOT
 	MAP_SRAM1,
 #endif
 	MAP_DEVICE,
@@ -63,6 +83,8 @@ static const mmap_region_t stm32mp2_mmap[] = {
 	{0}
 };
 #endif
+
+static uint8_t saved_header[STM32MP_HEADER_SIZE] __maybe_unused;
 
 void configure_mmu(void)
 {
@@ -130,8 +152,10 @@ static const uintptr_t stm32mp2_uart_addresses[STM32MP_NB_OF_UART] = {
 	UART5_BASE,
 	USART6_BASE,
 	UART7_BASE,
+#if STM32MP25
 	UART8_BASE,
 	UART9_BASE,
+#endif /* STM32MP25 */
 };
 
 uintptr_t get_uart_address(uint32_t instance_nb)
@@ -144,6 +168,22 @@ uintptr_t get_uart_address(uint32_t instance_nb)
 	return stm32mp2_uart_addresses[instance_nb - 1U];
 }
 #endif
+
+void stm32_save_header(void)
+{
+#if STM32MP_USB_PROGRAMMER && TRUSTED_BOARD_BOOT
+	memcpy(&saved_header, (uint8_t *)STM32MP_HEADER_BASE, STM32MP_HEADER_SIZE);
+#endif /* STM32MP_USB_PROGRAMMER && TRUSTED_BOARD_BOOT */
+}
+
+uintptr_t stm32_get_header_address(void)
+{
+#if STM32MP_USB_PROGRAMMER && TRUSTED_BOARD_BOOT
+	return (uintptr_t)&saved_header;
+#else
+	return STM32MP_HEADER_BASE;
+#endif /* STM32MP_USB_PROGRAMMER && TRUSTED_BOARD_BOOT */
+}
 
 uint32_t stm32mp_get_chip_version(void)
 {
@@ -199,6 +239,83 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 
 	/* MPUs Part Numbers */
 	switch (get_part_number()) {
+#if STM32MP21
+	case STM32MP211A_PART_NB:
+		cpu_s = "211A";
+		break;
+	case STM32MP211C_PART_NB:
+		cpu_s = "211C";
+		break;
+	case STM32MP211D_PART_NB:
+		cpu_s = "211D";
+		break;
+	case STM32MP211F_PART_NB:
+		cpu_s = "211F";
+		break;
+	case STM32MP213A_PART_NB:
+		cpu_s = "213A";
+		break;
+	case STM32MP213C_PART_NB:
+		cpu_s = "213C";
+		break;
+	case STM32MP213D_PART_NB:
+		cpu_s = "213D";
+		break;
+	case STM32MP213F_PART_NB:
+		cpu_s = "213F";
+		break;
+	case STM32MP215A_PART_NB:
+		cpu_s = "215A";
+		break;
+	case STM32MP215C_PART_NB:
+		cpu_s = "215C";
+		break;
+	case STM32MP215D_PART_NB:
+		cpu_s = "215D";
+		break;
+	case STM32MP215F_PART_NB:
+		cpu_s = "215F";
+		break;
+#endif /* STM32MP21 */
+#if STM32MP23
+	case STM32MP231A_PART_NB:
+		cpu_s = "231A";
+		break;
+	case STM32MP231C_PART_NB:
+		cpu_s = "231C";
+		break;
+	case STM32MP231D_PART_NB:
+		cpu_s = "231D";
+		break;
+	case STM32MP231F_PART_NB:
+		cpu_s = "231F";
+		break;
+	case STM32MP233A_PART_NB:
+		cpu_s = "233A";
+		break;
+	case STM32MP233C_PART_NB:
+		cpu_s = "233C";
+		break;
+	case STM32MP233D_PART_NB:
+		cpu_s = "233D";
+		break;
+	case STM32MP233F_PART_NB:
+		cpu_s = "233F";
+		break;
+	case STM32MP235A_PART_NB:
+		cpu_s = "235A";
+		break;
+	case STM32MP235C_PART_NB:
+		cpu_s = "235C";
+		break;
+	case STM32MP235D_PART_NB:
+		cpu_s = "235D";
+		break;
+	case STM32MP235F_PART_NB:
+		cpu_s = "235F";
+		break;
+#endif /* STM32MP23 */
+#if STM32MP25
 	case STM32MP251A_PART_NB:
 		cpu_s = "251A";
 		break;
@@ -247,6 +364,7 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 	case STM32MP257F_PART_NB:
 		cpu_s = "257F";
 		break;
+#endif /* STM32MP25 */
 	default:
 		cpu_s = "????";
 		break;
@@ -254,6 +372,38 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 
 	/* Package */
 	switch (get_cpu_package()) {
+#if STM32MP21
+	case STM32MP21_PKG_CUSTOM:
+		pkg = "XX";
+		break;
+	case STM32MP21_PKG_AL_VFBGA361:
+		pkg = "AL";
+		break;
+	case STM32MP21_PKG_AN_VFBGA273:
+		pkg = "AN";
+		break;
+	case STM32MP21_PKG_AO_VFBGA225:
+		pkg = "AO";
+		break;
+	case STM32MP21_PKG_AM_TFBGA289:
+		pkg = "AM";
+		break;
+#endif /* STM32MP21 */
+#if STM32MP23
+	case STM32MP23_PKG_CUSTOM:
+		pkg = "XX";
+		break;
+	case STM32MP23_PKG_AL_VFBGA361:
+		pkg = "AL";
+		break;
+	case STM32MP23_PKG_AK_VFBGA424:
+		pkg = "AK";
+		break;
+	case STM32MP23_PKG_AJ_TFBGA361:
+		pkg = "AJ";
+		break;
+#endif /* STM32MP23 */
+#if STM32MP25
 	case STM32MP25_PKG_CUSTOM:
 		pkg = "XX";
 		break;
@@ -266,6 +416,7 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 	case STM32MP25_PKG_AI_TFBGA436:
 		pkg = "AI";
 		break;
+#endif /* STM32MP25 */
 	default:
 		pkg = "??";
 		break;
@@ -297,25 +448,144 @@ void stm32mp_get_soc_name(char name[STM32_SOC_NAME_SIZE])
 		 "STM32MP%s%s Rev.%s", cpu_s, pkg, cpu_r);
 }
 
-void stm32mp_print_cpuinfo(void)
+/* Return true when SoC provides a single Cortex-A35 core, and false otherwise */
+bool stm32mp_is_single_core(void)
 {
-	char name[STM32_SOC_NAME_SIZE];
+#if STM32MP21
+	return true;
+#else /* STM32MP21 */
+	bool single_core = false;
 
-	stm32mp_get_soc_name(name);
-	NOTICE("CPU: %s\n", name);
+	switch (get_part_number()) {
+#if STM32MP23
+	case STM32MP231A_PART_NB:
+	case STM32MP231C_PART_NB:
+	case STM32MP231D_PART_NB:
+	case STM32MP231F_PART_NB:
+#endif /* STM32MP23 */
+#if STM32MP25
+	case STM32MP251A_PART_NB:
+	case STM32MP251C_PART_NB:
+	case STM32MP251D_PART_NB:
+	case STM32MP251F_PART_NB:
+#endif /* STM32MP25 */
+		single_core = true;
+		break;
+	default:
+		break;
+	}
+
+	return single_core;
+#endif /* STM32MP21 */
 }
 
-void stm32mp_print_boardinfo(void)
+/* Return true when device is in closed state */
+uint32_t stm32mp_check_closed_device(void)
 {
-	uint32_t board_id = 0U;
+	static uint32_t otp_idx;
+	static uint32_t otp_len;
+	uint32_t otp_val;
+	uint32_t status = STM32MP_CHIP_SEC_CLOSED;
 
-	if (stm32_get_otp_value(BOARD_ID_OTP, &board_id) != 0) {
-		return;
+	if (otp_len == 0U) {
+		if (stm32_get_otp_index(LIFECYCLE2_OTP, &otp_idx, &otp_len) != 0) {
+			panic();
+		}
+
+		if (otp_len != __WORD_BIT) {
+			panic();
+		}
 	}
 
-	if (board_id != 0U) {
-		stm32_display_board_info(board_id);
+	if (stm32_get_otp_value_from_idx(otp_idx, &otp_val) != 0) {
+		panic();
 	}
+
+	if (!stm32_is_bsec_closed() ||
+	    ((otp_val & SECURE_BOOT_CLOSED_SECURE) == 0U)) {
+		status = STM32MP_CHIP_SEC_OPEN;
+	}
+
+	return status;
+}
+
+/* Return true when device supports secure boot */
+bool stm32mp_is_auth_supported(void)
+{
+	bool supported = false;
+
+	switch (get_part_number()) {
+#if STM32MP21
+	case STM32MP211C_PART_NB:
+	case STM32MP211F_PART_NB:
+	case STM32MP213C_PART_NB:
+	case STM32MP213F_PART_NB:
+	case STM32MP215C_PART_NB:
+	case STM32MP215F_PART_NB:
+#endif /* STM32MP21 */
+#if STM32MP23
+	case STM32MP231C_PART_NB:
+	case STM32MP231F_PART_NB:
+	case STM32MP233C_PART_NB:
+	case STM32MP233F_PART_NB:
+	case STM32MP235C_PART_NB:
+	case STM32MP235F_PART_NB:
+#endif /* STM32MP23 */
+#if STM32MP25
+	case STM32MP251C_PART_NB:
+	case STM32MP251F_PART_NB:
+	case STM32MP253C_PART_NB:
+	case STM32MP253F_PART_NB:
+	case STM32MP255C_PART_NB:
+	case STM32MP255F_PART_NB:
+	case STM32MP257C_PART_NB:
+	case STM32MP257F_PART_NB:
+#endif /* STM32MP25 */
+		supported = true;
+		break;
+	default:
+		break;
+	}
+
+	return supported;
+}
+
+uint32_t stm32_iwdg_get_instance(uintptr_t base)
+{
+	uint32_t instance = UINT32_MAX;
+
+	switch (base) {
+	case IWDG1_BASE:
+		instance = IWDG1_INST;
+		break;
+	case IWDG2_BASE:
+		instance = IWDG2_INST;
+		break;
+	default:
+		break;
+	}
+
+	if (instance == UINT32_MAX) {
+		panic();
+	}
+
+	return instance;
+}
+
+uint32_t stm32_iwdg_get_otp_config(uint32_t iwdg_inst)
+{
+	uint32_t iwdg_cfg = 0U;
+	uint32_t otp_value;
+
+	if (stm32_get_otp_value(HCONF1_OTP, &otp_value) != 0U) {
+		panic();
+	}
+
+	if ((otp_value & HCONF1_OTP_IWDG_HW_MASK(iwdg_inst)) != 0U) {
+		iwdg_cfg |= IWDG_HW_ENABLED;
+	}
+
+	return iwdg_cfg;
 }
 
 bool stm32mp_is_wakeup_from_standby(void)
@@ -324,17 +594,65 @@ bool stm32mp_is_wakeup_from_standby(void)
 	return false;
 }
 
-uintptr_t stm32_get_bkpr_boot_mode_addr(void)
+int stm32_risaf_get_instance(uintptr_t base)
 {
-	return tamp_bkpr(BKPR_BOOT_MODE);
+	switch (base) {
+	case RISAF2_BASE:
+		return (int)RISAF2_INST;
+	case RISAF4_BASE:
+		return (int)RISAF4_INST;
+	default:
+		return -ENODEV;
+	}
 }
 
-#if PSA_FWU_SUPPORT
-uintptr_t stm32_get_bkpr_fwu_info_addr(void)
+uintptr_t stm32_risaf_get_base(int instance)
 {
-	return tamp_bkpr(BKPR_FWU_INFO);
+	switch (instance) {
+	case RISAF2_INST:
+		return (uintptr_t)RISAF2_BASE;
+	case RISAF4_INST:
+		return (uintptr_t)RISAF4_BASE;
+	default:
+		return 0U;
+	}
 }
-#endif /* PSA_FWU_SUPPORT */
+
+int stm32_risaf_get_max_region(int instance)
+{
+	switch (instance) {
+	case RISAF2_INST:
+		return (int)RISAF2_MAX_REGION;
+	case RISAF4_INST:
+		return (int)RISAF4_MAX_REGION;
+	default:
+		return 0;
+	}
+}
+
+uintptr_t stm32_risaf_get_memory_base(int instance)
+{
+	switch (instance) {
+	case RISAF2_INST:
+		return (uintptr_t)STM32MP_OSPI_MM_BASE;
+	case RISAF4_INST:
+		return (uintptr_t)STM32MP_DDR_BASE;
+	default:
+		return 0U;
+	}
+}
+
+size_t stm32_risaf_get_memory_size(int instance)
+{
+	switch (instance) {
+	case RISAF2_INST:
+		return STM32MP_OSPI_MM_SIZE;
+	case RISAF4_INST:
+		return dt_get_ddr_size();
+	default:
+		return 0U;
+	}
+}
 
 uintptr_t stm32_ddrdbg_get_base(void)
 {

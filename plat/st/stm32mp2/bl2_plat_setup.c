@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -14,8 +14,13 @@
 #include <drivers/clk.h>
 #include <drivers/mmc.h>
 #include <drivers/st/regulator_fixed.h>
+#include <drivers/st/stm32_hash.h>
+#include <drivers/st/stm32_iwdg.h>
+#include <drivers/st/stm32_rifsc.h>
+#include <drivers/st/stm32_rng.h>
 #include <drivers/st/stm32mp2_ddr_helpers.h>
 #include <drivers/st/stm32mp2_ram.h>
+#include <drivers/st/stm32mp2_risaf.h>
 #include <drivers/st/stm32mp_pmic2.h>
 #include <drivers/st/stm32mp_risab_regs.h>
 #include <lib/fconf/fconf.h>
@@ -31,16 +36,31 @@
 
 #define BOOT_CTX_ADDR	0x0e000020UL
 
+IMPORT_SYM(uintptr_t, __BSS_START__, BSS_START)
+IMPORT_SYM(uintptr_t, __BSS_END__, BSS_END)
+IMPORT_SYM(uintptr_t, __DATA_START__, DATA_START)
+IMPORT_SYM(uintptr_t, __DATA_END__, DATA_END)
+
+static bool cold_boot;
+
 static void print_reset_reason(void)
 {
-	uint32_t rstsr = mmio_read_32(stm32mp_rcc_base() + RCC_C1BOOTRSTSCLRR);
-	const char *reason_str = "Unidentified";
+	uintptr_t rcc_base = stm32mp_rcc_base();
+	uint32_t rstsr = mmio_read_32(rcc_base + RCC_C1BOOTRSTSCLRR);
+	const char *boot_str;
+	const char *reason_str;
 
 #if !STM32MP21
 	if ((rstsr & RCC_C1BOOTRSTSCLRR_C1P1RSTF) != 0U) {
 		INFO("CA35 processor core 1 reset\n");
 	}
 #endif /* !STM32MP21 */
+
+	if (cold_boot) {
+		boot_str = " Cold boot.";
+	} else {
+		boot_str = " Warm boot.";
+	}
 
 	if ((rstsr & RCC_C1BOOTRSTSCLRR_PADRSTF) == 0U) {
 		if ((rstsr & RCC_C1BOOTRSTSCLRR_STBYC1RSTF) != 0U) {
@@ -66,22 +86,23 @@ static void print_reset_reason(void)
 			reason_str = "Clock failure on HSE";
 		} else if ((rstsr & RCC_C1BOOTRSTSCLRR_IWDGXSYSRSTF) != 0U) {
 			reason_str = "IWDG system reset (iwdgX_out_rst)";
-		} else if ((rstsr & RCC_C1BOOTRSTSCLRR_PADRSTF) != 0U) {
-			reason_str = "Pin reset from NRST";
 		} else {
-			reason_str = "Unidentified";
+			reason_str = "Pin reset from NRST";
 		}
 	}
 
-	INFO("Reset reason: %s (0x%x)\n", reason_str, rstsr);
+	NOTICE("Reset reason: %s (0x%x).%s\n",
+	       reason_str, rstsr, boot_str);
 }
 
-void bl2_el3_early_platform_setup(u_register_t arg0 __unused,
+void bl2_early_platform_setup2(u_register_t arg0 __unused,
 				  u_register_t arg1 __unused,
 				  u_register_t arg2 __unused,
 				  u_register_t arg3 __unused)
 {
 	stm32mp_save_boot_ctx_address(BOOT_CTX_ADDR);
+
+	stm32_save_header();
 }
 
 void bl2_platform_setup(void)
@@ -91,6 +112,10 @@ void bl2_platform_setup(void)
 	ret = stm32mp2_ddr_probe();
 	if (ret != 0) {
 		ERROR("DDR probe: error %d\n", ret);
+		panic();
+	}
+
+	if (stm32mp2_risaf_init() < 0) {
 		panic();
 	}
 
@@ -129,6 +154,8 @@ static void reset_backup_domain(void)
 
 	/* Reset backup domain on cold boot cases */
 	if ((mmio_read_32(rcc_base + RCC_BDCR) & RCC_BDCR_RTCCKEN) == 0U) {
+		cold_boot = true;
+
 		mmio_setbits_32(rcc_base + RCC_BDCR, RCC_BDCR_VSWRST);
 
 		while ((mmio_read_32(rcc_base + RCC_BDCR) & RCC_BDCR_VSWRST) == 0U) {
@@ -139,7 +166,40 @@ static void reset_backup_domain(void)
 	}
 }
 
-void bl2_el3_plat_arch_setup(void)
+static void authentication_check(boot_api_context_t *boot_context)
+{
+#if TRUSTED_BOARD_BOOT && DYN_DISABLE_AUTH && !STM32MP21
+	bool auth = false;
+
+	if (boot_context->auth_status == BOOT_API_CTX_AUTH_FAILED) {
+		goto end;
+	}
+
+	if (stm32mp_check_closed_device() != STM32MP_CHIP_SEC_CLOSED) {
+		void *pk_ptr = NULL;
+		unsigned int len = 0U;
+		unsigned int flags = 0U;
+		int rc;
+
+		if (stm32_hash_register() != 0) {
+			ERROR("%s: HASH register fail\n", __func__);
+			return;
+		}
+
+		rc = plat_get_rotpk_info(NULL, &pk_ptr, &len, &flags);
+		if ((rc != -EINVAL) && ((flags & ROTPK_NOT_DEPLOYED) == 0)) {
+			auth = true;
+		}
+	} else {
+		auth = true;
+	}
+end:
+	NOTICE("Bootrom authentication %s\n", auth ? "succeeded" : "failed");
+
+#endif /* TRUSTED_BOARD_BOOT && DYN_DISABLE_AUTH && !STM32MP21 */
+}
+
+void bl2_plat_arch_setup(void)
 {
 	const char *board_model;
 	boot_api_context_t *boot_context =
@@ -172,7 +232,7 @@ void bl2_el3_plat_arch_setup(void)
 		panic();
 	}
 
-#if STM32MP_DDR_FIP_IO_STORAGE
+#if STM32MP_DDR_FIP_IO_STORAGE || TRUSTED_BOARD_BOOT
 	/*
 	 * RISAB3 setup (dedicated for SRAM1)
 	 *
@@ -181,9 +241,21 @@ void bl2_el3_plat_arch_setup(void)
 	 * DDR firmwares are saved there before being loaded in DDRPHY memory.
 	 */
 	mmio_write_32(RISAB3_BASE + RISAB_CR, RISAB_CR_SRWIAD);
-#endif
+#endif /* STM32MP_DDR_FIP_IO_STORAGE || TRUSTED_BOARD_BOOT */
 
-	stm32_save_boot_info(boot_context);
+	if (stm32_tamp_nvram_init() < 0) {
+		panic();
+	}
+
+	if (stm32_iwdg_init() < 0) {
+		panic();
+	}
+
+	stm32_iwdg_refresh();
+
+	if (stm32_save_boot_info(boot_context) != 0) {
+		panic();
+	}
 
 	if (stm32mp_uart_console_setup() != 0) {
 		goto skip_console_init;
@@ -200,7 +272,23 @@ void bl2_el3_plat_arch_setup(void)
 
 	print_reset_reason();
 
+	if (boot_context->auth_status != BOOT_API_CTX_AUTH_NO) {
+		authentication_check(boot_context);
+	}
+
 skip_console_init:
+#if !TRUSTED_BOARD_BOOT
+	if (stm32mp_check_closed_device() == STM32MP_CHIP_SEC_CLOSED) {
+		/* Closed chip mandates authentication */
+		ERROR("Secure chip: TRUSTED_BOARD_BOOT must be enabled\n");
+		panic();
+	}
+#endif
+
+	if (stm32_rng_init() != 0) {
+		panic();
+	}
+
 	if (fixed_regulator_register() != 0) {
 		panic();
 	}
@@ -210,6 +298,21 @@ skip_console_init:
 	}
 
 	fconf_populate("TB_FW", STM32MP_DTB_BASE);
+
+#if STM32MP_USB_PROGRAMMER
+#if STM32MP21
+	stm32_rifsc_ip_configure(STM32MP21_RIMU_OTG_HS, STM32MP21_RIFSC_OTG_HS_ID,
+				 RIFSC_USB_BOOT_OTG_HS_RIMC_CONF);
+#endif /* STM32MP21 */
+#if STM32MP23
+	stm32_rifsc_ip_configure(STM32MP2_RIMU_USB3DR, STM32MP23_RIFSC_USB3DR_ID,
+				 RIFSC_USB_BOOT_USB3DR_RIMC_CONF);
+#endif /* STM32MP23 */
+#if STM32MP25
+	stm32_rifsc_ip_configure(STM32MP2_RIMU_USB3DR, STM32MP25_RIFSC_USB3DR_ID,
+				 RIFSC_USB_BOOT_USB3DR_RIMC_CONF);
+#endif /* STM32MP25 */
+#endif /* STM32MP_USB_PROGRAMMER */
 
 	/*
 	 * RISAB5 setup (dedicated for RETRAM)
@@ -221,7 +324,31 @@ skip_console_init:
 	 */
 	mmio_write_32(RISAB5_BASE + RISAB_CR, RISAB_CR_SRWIAD);
 
+	if (stm32mp2_pwr_init_io_domains() != 0) {
+		panic();
+	}
+
 	stm32mp_io_setup();
+}
+
+static void prepare_encryption(void)
+{
+	uint8_t mkey[RISAF_KEY_SIZE_IN_BYTES];
+
+	/* Generate RISAF encryption key from RNG */
+	if (stm32_rng_read(mkey, RISAF_KEY_SIZE_IN_BYTES) != 0) {
+		panic();
+	}
+
+	if (stm32mp2_risaf_write_encryption_key(RISAF4_INST, mkey) != 0) {
+		panic();
+	}
+
+#if STM32MP21
+	if (stm32mp2_risaf_write_mce_key(RISAF4_INST, mkey) != 0) {
+		panic();
+	}
+#endif /* STM32MP21 */
 }
 
 /*******************************************************************************
@@ -242,6 +369,8 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 		BL33_IMAGE_ID,
 		HW_CONFIG_ID,
 	};
+	uint32_t otp_idx __maybe_unused;
+	uint32_t otp_len __maybe_unused;
 
 	assert(bl_mem_params != NULL);
 
@@ -260,6 +389,11 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 
 	switch (image_id) {
 	case FW_CONFIG_ID:
+		if ((stm32mp_check_closed_device() == STM32MP_CHIP_SEC_CLOSED) ||
+		    stm32mp_is_auth_supported()) {
+			prepare_encryption();
+		}
+
 		/* Set global DTB info for fixed fw_config information */
 		set_config_info(STM32MP_FW_CONFIG_BASE, ~0UL, STM32MP_FW_CONFIG_MAX_SIZE,
 				FW_CONFIG_ID);
@@ -267,6 +401,12 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 
 		/* Iterate through all the fw config IDs */
 		for (i = 0U; i < ARRAY_SIZE(image_ids); i++) {
+			/* HW_CONFIG is optional */
+			if ((image_ids[i] == HW_CONFIG_ID) &&
+			    (dyn_cfg_dtb_info_get_index(image_ids[i]) == FCONF_INVALID_IDX)) {
+				continue;
+			}
+
 			bl_mem_params = get_bl_mem_params_node(image_ids[i]);
 			assert(bl_mem_params != NULL);
 
@@ -311,6 +451,23 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 			}
 		}
 
+#ifndef DECRYPTION_SUPPORT_none
+		/* Load encryption key info before DT is unmapped */
+		err = stm32_get_enc_key_otp_idx_len(&otp_idx, &otp_len);
+		if (err != 0) {
+			panic();
+		}
+#endif
+
+#if PSA_FWU_SUPPORT
+		/* This must be done before the device tree unmapped */
+		err = stm32_fwu_set_boot_idx();
+		if (err != 0) {
+			ERROR("FWU: Failed to set boot index\n");
+			panic();
+		}
+#endif /* PSA_FWU_SUPPORT */
+
 		/*
 		 * After this step, the BL2 device tree area will be overwritten
 		 * with BL31 binary, no other data should be read from BL2 DT.
@@ -341,16 +498,24 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 		}
 		break;
 
-	case BL33_IMAGE_ID:
-#if PSA_FWU_SUPPORT
-		stm32_fwu_set_boot_idx();
-#endif /* PSA_FWU_SUPPORT */
-		break;
-
 	default:
 		/* Do nothing in default case */
 		break;
 	}
 
 	return err;
+}
+
+void bl2_plat_prepare_exit(void)
+{
+	/*
+	 * The cache has just been disabled by the caller function.
+	 * The flush of the data sections should then be done at the beginning
+	 * of this function before accessing data that have not been flushed.
+	 * This is the case for the storage data, or the timer ops for example.
+	 */
+	flush_dcache_range(BSS_START, BSS_END - BSS_START);
+	flush_dcache_range(DATA_START, DATA_END - DATA_START);
+
+	stm32mp_io_exit();
 }

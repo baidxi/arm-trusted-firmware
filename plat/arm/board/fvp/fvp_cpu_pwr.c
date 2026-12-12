@@ -1,10 +1,10 @@
 /*
- * Copyright (c) 2024, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2024-2026, ARM Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#if __aarch64__
+#ifdef __aarch64__
 
 #include <aem_generic.h>
 #include <arch_helpers.h>
@@ -13,7 +13,7 @@
 #include <cortex_a57.h>
 #include <cortex_a72.h>
 #include <cortex_a73.h>
-#include <cortex_a78_ae.h>
+#include <cortex_a78ae.h>
 #include <drivers/arm/fvp/fvp_cpu_pwr.h>
 #include <lib/utils_def.h>
 #include <neoverse_e1.h>
@@ -28,7 +28,7 @@ bool check_cpupwrctrl_el1_is_available(void)
 		CORTEX_A57_MIDR,
 		CORTEX_A72_MIDR,
 		CORTEX_A73_MIDR,
-		CORTEX_A78_AE_MIDR,
+		CORTEX_A78AE_MIDR,
 		NEOVERSE_E1_MIDR
 	};
 	unsigned int midr = (unsigned int)read_midr();

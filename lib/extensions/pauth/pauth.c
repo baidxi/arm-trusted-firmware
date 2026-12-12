@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2025-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -13,18 +13,14 @@ extern uint64_t bl1_apiakey[2];
 
 void __no_pauth pauth_init_enable_el3(void)
 {
-	if (is_feat_pauth_supported()) {
-		pauth_init();
-		pauth_enable_el3();
-	}
+	pauth_init();
+	pauth_enable_el3();
 }
 
 void __no_pauth pauth_init_enable_el1(void)
 {
-	if (is_feat_pauth_supported()) {
-		pauth_init();
-		pauth_enable_el1();
-	}
+	pauth_init();
+	pauth_enable_el1();
 }
 
 void pauth_init(void)
@@ -37,18 +33,22 @@ void pauth_init(void)
 	write_apiakeylo_el1(key_lo);
 	write_apiakeyhi_el1(key_hi);
 
-#if IMAGE_BL31
-	set_cpu_data(apiakey[0], key_lo);
-	set_cpu_data(apiakey[1], key_hi);
-
+#if defined(IMAGE_BL31)
 	/*
-	 * In the warmboot entrypoint, cpu_data may have been written before
-	 * data caching was enabled. Flush the caches so nothing stale is read.
+	 * In the warmboot entrypoint, cpu_data may have been used before data
+	 * caching was enabled.  Flush the caches so nothing stale is
+	 * overwritten.
 	 */
 #if !(HW_ASSISTED_COHERENCY || WARMBOOT_ENABLE_DCACHE_EARLY)
 	flush_cpu_data(apiakey);
 #endif
-#elif IMAGE_BL1
+	set_cpu_data(apiakey[0], key_lo);
+	set_cpu_data(apiakey[1], key_hi);
+
+#if !(HW_ASSISTED_COHERENCY || WARMBOOT_ENABLE_DCACHE_EARLY)
+	flush_cpu_data(apiakey);
+#endif
+#elif defined(IMAGE_BL1)
 	bl1_apiakey[0] = key_lo;
 	bl1_apiakey[1] = key_hi;
 #endif

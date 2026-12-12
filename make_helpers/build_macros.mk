@@ -1,14 +1,8 @@
 #
-# Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-
-# Report an error if the eval make function is not available.
-$(eval eval_available := T)
-ifneq (${eval_available},T)
-    $(error This makefile only works with a Make program that supports $$(eval))
-endif
 
 # A user defined function to recursively search for a filename below a directory
 #    $1 is the directory root of the recursive search (blank for current directory).
@@ -29,17 +23,42 @@ define default_zeros
 	$(foreach var,$1,$(eval $(call default_zero,$(var))))
 endef
 
-# Convenience function for setting a variable to 1 if not previously set
-# $(eval $(call default_one,FOO))
-define default_one
-	$(eval $(1) ?= 1)
+# Convenience function for setting a list of variables to 1 if not set on the
+# commandline
+# $(eval $(call set_ones,FOO BAR))
+define set_ones
+	$(foreach var,$1,$(eval $(var) := 1))
 endef
 
-# Convenience function for setting a list of variables to 1 if not previously set
-# $(eval $(call default_ones,FOO BAR))
-define default_ones
-	$(foreach var,$1,$(eval $(call default_one,$(var))))
+# Convenience function for setting CRYPTO_SUPPORT per component based on build flags
+# and set MBEDTLS_LIB based on CRYPTO_SUPPORT
+# $(eval $(call set_crypto_support,NEED_AUTH,NEED_HASH))
+#   $(1) = NEED_AUTH, determines need for authentication verification support
+#   $(2) = NEED_HASH, determines need for hash calculation support
+# CRYPTO_SUPPORT is set to 0 (default), 1 (authentication only), 2 (hash only), or
+# 3 (both) based on what support is required.
+define set_crypto_support
+	ifeq ($($1)-$($2),1-1)
+		CRYPTO_SUPPORT := 3
+	else ifeq ($($2),1)
+		CRYPTO_SUPPORT := 2
+	else ifeq ($($1),1)
+		CRYPTO_SUPPORT := 1
+	else
+		CRYPTO_SUPPORT := 0
+	endif
+	MBEDCRYPTO_LIB ?= $(BUILD_PLAT)/mbedtls-install/lib/libmbedcrypto.a
+	CRYPTO_LIB := $(if $(filter-out 0,$(CRYPTO_SUPPORT)),$(MBEDCRYPTO_LIB),)
 endef
+
+# Convenience function for creating a build definition
+# $(call make_define,FOO) will have:
+# -DFOO if $(FOO) is empty; -DFOO=$(FOO) otherwise
+make_define = -D$(1)$(if $($(1)),=$($(1)))
+
+# Convenience function for creating multiple build definitions
+# For BL1, BL1_CPPFLAGS += $(call make_defines,FOO BOO)
+make_defines = $(foreach def,$(1),$(call make_define,$(def)))
 
 # Convenience function for adding build definitions
 # $(eval $(call add_define,FOO)) will have:
@@ -71,7 +90,7 @@ endef
 # Convenience function for verifying options have boolean values
 # $(eval $(call assert_booleans,FOO BOO)) will assert FOO and BOO for 0 or 1 values
 define assert_booleans
-    $(foreach bool,$1,$(eval $(call assert_boolean,$(bool))))
+    $(foreach bool,$1,$(call assert_boolean,$(bool)))
 endef
 
 0-9 := 0 1 2 3 4 5 6 7 8 9
@@ -87,12 +106,18 @@ endef
 # Convenience function for verifying options have numeric values
 # $(eval $(call assert_numerics,FOO BOO)) will assert FOO and BOO contain numeric values
 define assert_numerics
-    $(foreach num,$1,$(eval $(call assert_numeric,$(num))))
+    $(foreach num,$1,$(call assert_numeric,$(num)))
 endef
 
-# Convenience function to check for a given linker option. An call to
-# $(call ld_option, --no-XYZ) will return --no-XYZ if supported by the linker
-ld_option = $(shell $($(ARCH)-ld) $(1) -Wl,--version >/dev/null 2>&1 || $($(ARCH)-ld) $(1) -v >/dev/null 2>&1 && echo $(1))
+# Convenience function to check for a given linker option. A call to
+# $(call ld_option, --no-XYZ) will return --no-XYZ if supported by the linker,
+# prefixed appropriately for the linker in use
+ld_option = $(call toolchain-ld-option,$(ARCH),$(1))
+
+# Convenience function to add a prefix to a linker flag if necessary. Useful
+# when the flag is known to be supported and it just needs to be prefixed
+# correctly.
+ld_prefix = $(toolchain-ld-prefix-$($(ARCH)-ld-id))
 
 # Convenience function to check for a given compiler option. A call to
 # $(call cc_option, --no-XYZ) will return --no-XYZ if supported by the compiler
@@ -168,6 +193,7 @@ define TOOL_ADD_PAYLOAD
 ifneq ($(5),)
     $(4)FIP_ARGS += $(2) $(5)
     $(if $(3),$(4)CRT_DEPS += $(1))
+    $(if $(3),$(4)FIP_DEPS += $(5))
 else
     $(4)FIP_ARGS += $(2) $(1)
     $(if $(3),$(4)CRT_DEPS += $(3))
@@ -318,9 +344,9 @@ $(eval OBJS := $(patsubst %.c,$(1)/$(2)/%.o,$(SRCS)))
 $(eval DST := $(1)/$(2)/$(2)$(.exe))
 $(eval $(foreach src,$(SRCS),$(call MAKE_TOOL_C,$(1),$(src),$(2),$(3))))
 
-$(DST): $(OBJS) $(filter-out %.d,$(MAKEFILE_LIST))
+$(DST): $(OBJS) $(filter-out %.d,$(MAKEFILE_LIST)) | $(1)
 	$$(s)echo "  HOSTLD  $$@"
-	$$(q)$(host-cc) $${OBJS} -o $$@ $($(3)_LDFLAGS)
+	$$(q)$(host-ld) $$(OBJS) -o $$@ $$(HOSTLDFLAGS) $($(3)_LDFLAGS)
 	$$(s)echo
 	$$(s)echo "Built $$@ successfully"
 	$$(s)echo
@@ -333,14 +359,15 @@ endef
 #   $(2) = source file (%.c)
 #   $(3) = library name
 #   $(4) = uppercase name of the library
+#   $(5) = optional list of cflags that needed to be removed
 define MAKE_C_LIB
 $(eval OBJ := $(1)/$(patsubst %.c,%.o,$(notdir $(2))))
 $(eval DEP := $(patsubst %.o,%.d,$(OBJ)))
 $(eval LIB := $(notdir $(1)))
 
-$(OBJ): $(2) $(filter-out %.d,$(MAKEFILE_LIST)) | $$$$(@D)/
+$(OBJ): $(2) $(config-header) $(filter-out %.d,$(MAKEFILE_LIST)) | $(build-message-header) $$$$(@D)/
 	$$(s)echo "  CC      $$<"
-	$$(q)$($(ARCH)-cc) $$($(LIB)_CFLAGS) $$(TF_CFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
+	$$(q)$($(ARCH)-cc) $$(LIB$(4)_CFLAGS) $$(filter-out $(5),$$(TF_CFLAGS)) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
 
 -include $(DEP)
 
@@ -355,9 +382,9 @@ define MAKE_S_LIB
 $(eval OBJ := $(1)/$(patsubst %.S,%.o,$(notdir $(2))))
 $(eval DEP := $(patsubst %.o,%.d,$(OBJ)))
 
-$(OBJ): $(2) $(filter-out %.d,$(MAKEFILE_LIST)) | $$$$(@D)/
+$(OBJ): $(2) $(config-header) $(filter-out %.d,$(MAKEFILE_LIST)) | $(build-message-header) $$$$(@D)/
 	$$(s)echo "  AS      $$<"
-	$$(q)$($(ARCH)-as) -x assembler-with-cpp $$(TF_CFLAGS) $$(ASFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
+	$$(q)$($(ARCH)-cc) -x assembler-with-cpp $$(TF_CFLAGS) $$(LIB$(4)_ASFLAGS) $$(ASFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
 
 -include $(DEP)
 
@@ -379,9 +406,9 @@ $(eval BL_INCLUDE_DIRS := $($(4)_INCLUDE_DIRS))
 $(eval BL_CPPFLAGS := $($(4)_CPPFLAGS) $(addprefix -D,$(BL_DEFINES)) $(addprefix -I,$(BL_INCLUDE_DIRS)))
 $(eval BL_CFLAGS := $($(4)_CFLAGS))
 
-$(OBJ): $(2) $(filter-out %.d,$(MAKEFILE_LIST)) | $$$$(@D)/
+$(OBJ): $(2) $(config-header) $(filter-out %.d,$(MAKEFILE_LIST)) | $(build-message-header) $$$$(@D)/ $(BL_INCLUDE_DIRS:%=%/)
 	$$(s)echo "  CC      $$<"
-	$$(q)$($(ARCH)-cc) $$(LTO_CFLAGS) $$(TF_CFLAGS) $(BL_CPPFLAGS) $(BL_CFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
+	$$(q)$($(ARCH)-cc) $$(LTO_CFLAGS) $$(TF_CFLAGS) $(BL_CPPFLAGS) $(BL_CFLAGS)  $$(BL_FLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
 
 -include $(DEP)
 
@@ -403,9 +430,9 @@ $(eval BL_INCLUDE_DIRS := $($(4)_INCLUDE_DIRS))
 $(eval BL_CPPFLAGS := $($(4)_CPPFLAGS) $(addprefix -D,$(BL_DEFINES)) $(addprefix -I,$(BL_INCLUDE_DIRS)))
 $(eval BL_ASFLAGS := $($(4)_ASFLAGS))
 
-$(OBJ): $(2) $(filter-out %.d,$(MAKEFILE_LIST)) | $$$$(@D)/
+$(OBJ): $(2) $(config-header) $(filter-out %.d,$(MAKEFILE_LIST)) | $(build-message-header) $$$$(@D)/ $(BL_INCLUDE_DIRS:%=%/)
 	$$(s)echo "  AS      $$<"
-	$$(q)$($(ARCH)-as) -x assembler-with-cpp $$(TF_CFLAGS) $$(ASFLAGS) $(BL_CPPFLAGS) $(BL_ASFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
+	$$(q)$($(ARCH)-cc) -x assembler-with-cpp $$(TF_CFLAGS) $$(ASFLAGS) $(BL_CPPFLAGS) $(BL_ASFLAGS) $(call MAKE_DEP,$(DEP),$(OBJ)) -c $$< -o $$@
 
 -include $(DEP)
 
@@ -421,9 +448,9 @@ $(eval OUT := $(1))
 $(eval SRC := $(2))
 $(eval DEP := $(3))
 $(eval CUSTOM_FLAGS := $(4))
-$(OUT): $(SRC) $(filter-out %.d,$(MAKEFILE_LIST)) | $$$$(@D)/
+$(OUT): $(SRC) $(config-header) $(filter-out %.d,$(MAKEFILE_LIST)) | $(build-message-header) $$$$(@D)/
 	$$(s)echo "  CPP     $$<"
-	$$(q)$($(ARCH)-cpp) -E -P -x assembler-with-cpp $$(TF_CFLAGS) $(CUSTOM_FLAGS) $(call MAKE_DEP,$(DEP),$(OUT)) -o $$@ $$<
+	$$(q)$($(ARCH)-cc) -E -P -x assembler-with-cpp $$(TF_CFLAGS) $(CUSTOM_FLAGS) $(call MAKE_DEP,$(DEP),$(OUT)) -o $$@ $$<
 endef
 
 # MAKE_LD generate the linker script using the C preprocessor
@@ -440,6 +467,8 @@ $(eval BL_INCLUDE_DIRS := $($(4)_INCLUDE_DIRS))
 $(eval BL_CPPFLAGS := $($(4)_CPPFLAGS) $(addprefix -D,$(BL_DEFINES)) $(addprefix -I,$(BL_INCLUDE_DIRS)))
 $(eval FLAGS := -D__LINKER__ $(BL_CPPFLAGS))
 
+$(1): | $(BL_INCLUDE_DIRS:%=%/)
+
 $(eval $(call MAKE_PRE,$(1),$(2),$(DEP),$(FLAGS)))
 -include $(DEP)
 
@@ -450,10 +479,11 @@ endef
 #   $(2) = list of source files
 #   $(3) = name of the library
 #   $(4) = uppercase name of the library
+#   $(5) = optional list of cflags that needed to be removed
 define MAKE_LIB_OBJS
         $(eval C_OBJS := $(filter %.c,$(2)))
         $(eval REMAIN := $(filter-out %.c,$(2)))
-        $(eval $(foreach obj,$(C_OBJS),$(call MAKE_C_LIB,$(1),$(obj),$(3),$(4))))
+        $(eval $(foreach obj,$(C_OBJS),$(call MAKE_C_LIB,$(1),$(obj),$(3),$(4),$(5))))
 
         $(eval S_OBJS := $(filter %.S,$(REMAIN)))
         $(eval REMAIN := $(filter-out %.S,$(REMAIN)))
@@ -494,6 +524,7 @@ endef
 # MAKE_LIB macro defines the targets and options to build each BL image.
 # Arguments:
 #   $(1) = Library name
+#   $(2) = Optinal list of cflags needed to removed
 define MAKE_LIB
         $(eval BL         := $(call uppercase,$(1)))
         $(eval BUILD_DIR  := ${BUILD_PLAT}/lib$(1))
@@ -502,7 +533,7 @@ define MAKE_LIB
         $(eval SOURCES    := $(LIB$(BL)_SRCS))
         $(eval OBJS       := $(addprefix $(BUILD_DIR)/,$(call SOURCES_TO_OBJS,$(SOURCES))))
 
-$(eval $(call MAKE_LIB_OBJS,$(BUILD_DIR),$(SOURCES),$(1),$(BL)))
+$(call MAKE_LIB_OBJS,$(BUILD_DIR),$(SOURCES),$(1),$(BL),$(2))
 
 libraries: ${LIB_DIR}/lib$(1).a
 ifeq ($($(ARCH)-ld-id),arm-link)
@@ -533,10 +564,6 @@ define linker_script_path
         $(patsubst %.S,$(BUILD_DIR)/%,$(1))
 endef
 
-ifeq ($(USE_ROMLIB),1)
-WRAPPER_FLAGS := @${BUILD_PLAT}/romlib/romlib.ldflags
-endif
-
 # MAKE_BL macro defines the targets and options to build each BL image.
 # Arguments:
 #   $(1) = BL stage
@@ -561,8 +588,9 @@ define MAKE_BL
 
         $(eval LINKER_SCRIPT_SOURCES := $($(BL)_LINKER_SCRIPT_SOURCES))
         $(eval LINKER_SCRIPTS := $(call linker_script_path,$(LINKER_SCRIPT_SOURCES)))
+        $(eval GNU_LINKER_ARGS := $(call ld_prefix,-Map=$(MAPFILE)) $(foreach script,$(LINKER_SCRIPTS) $(DEFAULT_LINKER_SCRIPT), $(call ld_prefix,--script $(script))))
 
-$(eval $(call MAKE_OBJS,$(BUILD_DIR),$(SOURCES),$(1),$(BL)))
+$(call MAKE_OBJS,$(BUILD_DIR),$(SOURCES),$(1),$(BL))
 
 # Generate targets to preprocess each required linker script
 $(eval $(foreach source,$(DEFAULT_LINKER_SCRIPT_SOURCE) $(LINKER_SCRIPT_SOURCES), \
@@ -586,14 +614,12 @@ ifeq ($($(ARCH)-ld-id),arm-link)
 		--predefine=$(call escape-shell,-DTF_CFLAGS=$(TF_CFLAGS)) \
 		--map --list="$(MAPFILE)" --scatter=${PLAT_DIR}/scat/${1}.scat \
 		$(LDPATHS) $(LIBWRAPPER) $(LDLIBS) $(BL_LIBS) $(OBJS)
-else ifeq ($($(ARCH)-ld-id),gnu-gcc)
-	$$(q)$($(ARCH)-ld) -o $$@ $$(TF_LDFLAGS) $$(LDFLAGS) $$(WRAPPER_FLAGS) $(BL_LDFLAGS) -Wl,-Map=$(MAPFILE) \
-		$(addprefix -Wl$(comma)--script$(comma),$(LINKER_SCRIPTS)) -Wl,--script,$(DEFAULT_LINKER_SCRIPT) \
-		$(OBJS) $(LDPATHS) $(LIBWRAPPER) $(LDLIBS) $(BL_LIBS)
 else
-	$$(q)$($(ARCH)-ld) -o $$@ $$(TF_LDFLAGS) $$(LDFLAGS) $$(WRAPPER_FLAGS) $(BL_LDFLAGS) -Map=$(MAPFILE) \
-		$(addprefix -T ,$(LINKER_SCRIPTS)) --script $(DEFAULT_LINKER_SCRIPT) \
-		$(OBJS) $(LDPATHS) $(LIBWRAPPER) $(LDLIBS) $(BL_LIBS)
+	$$(q)$($(ARCH)-ld) -o $$@ $$(TF_LDFLAGS) $$(LDFLAGS) $(BL_LDFLAGS) \
+		$(GNU_LINKER_ARGS) $(LDPATHS) \
+		$(call ld_prefix,--start-group) \
+			$(OBJS) $(LIBWRAPPER) $(LDLIBS) $(BL_LIBS) \
+		$(call ld_prefix,--end-group)
 endif
 ifeq ($(DISABLE_BIN_GENERATION),1)
 	$(s)echo

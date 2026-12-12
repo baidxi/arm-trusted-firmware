@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -23,12 +23,12 @@
  */
 static inline void psci_spin_lock_cpu(unsigned int idx)
 {
-	spin_lock(&psci_cpu_pd_nodes[idx].cpu_lock);
+	spin_lock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
 }
 
 static inline void psci_spin_unlock_cpu(unsigned int idx)
 {
-	spin_unlock(&psci_cpu_pd_nodes[idx].cpu_lock);
+	spin_unlock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
 }
 
 /*******************************************************************************
@@ -37,11 +37,13 @@ static inline void psci_spin_unlock_cpu(unsigned int idx)
  ******************************************************************************/
 static int cpu_on_validate_state(aff_info_state_t aff_state)
 {
-	if (aff_state == AFF_STATE_ON)
+	if (aff_state == AFF_STATE_ON) {
 		return PSCI_E_ALREADY_ON;
+	}
 
-	if (aff_state == AFF_STATE_ON_PENDING)
+	if (aff_state == AFF_STATE_ON_PENDING) {
 		return PSCI_E_ON_PENDING;
+	}
 
 	assert(aff_state == AFF_STATE_OFF);
 	return PSCI_E_SUCCESS;
@@ -57,12 +59,16 @@ static int cpu_on_validate_state(aff_info_state_t aff_state)
  * The state of all the relevant power domains are changed after calling the
  * platform handler as it can return error.
  ******************************************************************************/
-int psci_cpu_on_start(u_register_t target_cpu,
+int psci_cpu_on_start(unsigned int target_idx, u_register_t target_cpu,
 		      const entry_point_info_t *ep)
 {
 	int rc;
 	aff_info_state_t target_aff_state;
-	unsigned int target_idx = (unsigned int)plat_core_pos_by_mpidr(target_cpu);
+	entry_point_info_t *target_ep;
+
+	if (target_idx >= PLATFORM_CORE_COUNT) {
+		return PSCI_E_INVALID_PARAMS;
+	}
 
 	/*
 	 * This function must only be called on platforms where the
@@ -90,11 +96,18 @@ int psci_cpu_on_start(u_register_t target_cpu,
 	 * target CPUs shutdown was not seen by the current CPU's cluster. And
 	 * so the cache may contain stale data for the target CPU.
 	 */
-	flush_cpu_data_by_index(target_idx,
-				psci_svc_cpu_data.aff_info_state);
+	flush_cpu_data_by_index(target_idx, psci_svc_cpu_data);
 	rc = cpu_on_validate_state(psci_get_aff_info_state_by_idx(target_idx));
-	if (rc != PSCI_E_SUCCESS)
+	if (rc != PSCI_E_SUCCESS) {
 		goto on_exit;
+	}
+
+	/*
+	 * This caller owns the successful CPU_ON request. Publish its entry
+	 * state while the target CPU lock excludes later ON_PENDING callers.
+	 */
+	target_ep = get_cpu_data_by_index(target_idx, warmboot_ep_info);
+	*target_ep = *ep;
 
 	/*
 	 * Call the cpu on handler registered by the Secure Payload Dispatcher
@@ -111,8 +124,7 @@ int psci_cpu_on_start(u_register_t target_cpu,
 	 * turned OFF.
 	 */
 	psci_set_aff_info_state_by_idx(target_idx, AFF_STATE_ON_PENDING);
-	flush_cpu_data_by_index(target_idx,
-				psci_svc_cpu_data.aff_info_state);
+	flush_cpu_data_by_index(target_idx, psci_svc_cpu_data);
 
 	/*
 	 * The cache line invalidation by the target CPU after setting the
@@ -124,8 +136,7 @@ int psci_cpu_on_start(u_register_t target_cpu,
 	if (target_aff_state != AFF_STATE_ON_PENDING) {
 		assert(target_aff_state == AFF_STATE_OFF);
 		psci_set_aff_info_state_by_idx(target_idx, AFF_STATE_ON_PENDING);
-		flush_cpu_data_by_index(target_idx,
-					psci_svc_cpu_data.aff_info_state);
+		flush_cpu_data_by_index(target_idx, psci_svc_cpu_data);
 
 		assert(psci_get_aff_info_state_by_idx(target_idx) ==
 		       AFF_STATE_ON_PENDING);
@@ -145,8 +156,7 @@ int psci_cpu_on_start(u_register_t target_cpu,
 	if (rc != PSCI_E_SUCCESS) {
 		/* Restore the state on error. */
 		psci_set_aff_info_state_by_idx(target_idx, AFF_STATE_OFF);
-		flush_cpu_data_by_index(target_idx,
-					psci_svc_cpu_data.aff_info_state);
+		flush_cpu_data_by_index(target_idx, psci_svc_cpu_data);
 	}
 
 on_exit:
@@ -176,6 +186,16 @@ void psci_cpu_on_finish(unsigned int cpu_idx, const psci_power_state_t *state_in
 	psci_do_pwrup_cache_maintenance();
 #endif
 
+#if USE_GIC_DRIVER
+	/*
+	 * Set up this core's GIC interface, with caching on, before the late
+	 * platform setup so that it has a chance to configure interrupts. The
+	 * GIC provides a hook to set itself up early.
+	 */
+	gic_pcpu_init(cpu_idx);
+	gic_cpuif_enable(cpu_idx);
+#endif /* USE_GIC_DRIVER */
+
 	/*
 	 * Plat. management: Perform any platform specific actions which
 	 * can only be done with the cpu and the cluster guaranteed to
@@ -184,12 +204,6 @@ void psci_cpu_on_finish(unsigned int cpu_idx, const psci_power_state_t *state_in
 	if (psci_plat_pm_ops->pwr_domain_on_finish_late != NULL) {
 		psci_plat_pm_ops->pwr_domain_on_finish_late(state_info);
 	}
-
-#if USE_GIC_DRIVER
-	/* GIC init after platform has had a say with MMU on */
-	gic_pcpu_init(cpu_idx);
-	gic_cpuif_enable(cpu_idx);
-#endif /* USE_GIC_DRIVER */
 
 	/*
 	 * All the platform specific actions for turning this cpu
@@ -222,5 +236,5 @@ void psci_cpu_on_finish(unsigned int cpu_idx, const psci_power_state_t *state_in
 
 	/* Populate the mpidr field within the cpu node array */
 	/* This needs to be done only once */
-	psci_cpu_pd_nodes[cpu_idx].mpidr = read_mpidr() & MPIDR_AFFINITY_MASK;
+	PER_CPU_BY_INDEX(psci_cpu_pd_nodes, cpu_idx)->mpidr = read_mpidr() & MPIDR_AFFINITY_MASK;
 }

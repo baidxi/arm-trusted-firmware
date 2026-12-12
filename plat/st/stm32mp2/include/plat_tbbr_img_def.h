@@ -52,4 +52,3 @@
 #endif
 
 #endif /* PLAT_TBBR_IMG_DEF_H */
-

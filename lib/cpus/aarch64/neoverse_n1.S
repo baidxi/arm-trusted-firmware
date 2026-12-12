@@ -1,11 +1,17 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/100616/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-885747/latest
+ * MinRevision: r3p1
  */
 
 #include <arch.h>
+#include <arm_impdef_regs.h>
 #include <asm_macros.S>
+#include <bl31/sync_handle.h>
 #include <cpuamu.h>
 #include <cpu_macros.S>
 #include <dsu_macros.S>
@@ -22,13 +28,20 @@
 #error "Neoverse-N1 supports only AArch64. Compile with CTX_INCLUDE_AARCH32_REGS=0"
 #endif
 
-	.global neoverse_n1_errata_ic_trap_handler
-
 #if WORKAROUND_CVE_2022_23960
 	wa_cve_2022_23960_bhb_vector_table NEOVERSE_N1_BHB_LOOP_COUNT, neoverse_n1
 #endif /* WORKAROUND_CVE_2022_23960 */
 
 cpu_reset_prologue neoverse_n1
+
+workaround_reset_start neoverse_n1, ERRATUM(925373), ERRATA_N1_925373
+	sysreg_lazy_start NEOVERSE_N1_CPUACTLR3_EL1
+	sysreg_lazy_set BIT(33)
+	sysreg_lazy_set BIT(34)
+	sysreg_lazy_commit NEOVERSE_N1_CPUACTLR3_EL1
+workaround_reset_end neoverse_n1, ERRATUM(925373)
+
+check_erratum_ls neoverse_n1, ERRATUM(925373), CPU_REV(0, 0)
 
 workaround_reset_start neoverse_n1, ERRATUM(936184), ERRATA_DSU_936184
 	errata_dsu_936184_wa_impl
@@ -68,8 +81,10 @@ workaround_reset_end neoverse_n1, ERRATUM(1130799)
 check_erratum_ls neoverse_n1, ERRATUM(1130799), CPU_REV(2, 0)
 
 workaround_reset_start neoverse_n1, ERRATUM(1165347), ERRATA_N1_1165347
-	sysreg_bit_set NEOVERSE_N1_CPUACTLR2_EL1, NEOVERSE_N1_CPUACTLR2_EL1_BIT_0
-	sysreg_bit_set NEOVERSE_N1_CPUACTLR2_EL1, NEOVERSE_N1_CPUACTLR2_EL1_BIT_15
+	sysreg_lazy_start NEOVERSE_N1_CPUACTLR2_EL1
+	sysreg_lazy_set NEOVERSE_N1_CPUACTLR2_EL1_BIT_0
+	sysreg_lazy_set NEOVERSE_N1_CPUACTLR2_EL1_BIT_15
+	sysreg_lazy_commit NEOVERSE_N1_CPUACTLR2_EL1
 workaround_reset_end neoverse_n1, ERRATUM(1165347)
 
 check_erratum_ls neoverse_n1, ERRATUM(1165347), CPU_REV(2, 0)
@@ -131,6 +146,12 @@ workaround_reset_end neoverse_n1, ERRATUM(1542419)
 
 check_erratum_range neoverse_n1, ERRATUM(1542419), CPU_REV(3, 0), CPU_REV(4, 0)
 
+workaround_reset_start neoverse_n1, ERRATUM(1791580), ERRATA_N1_1791580
+	sysreg_bit_set NEOVERSE_N1_CPUACTLR2_EL1, BIT(2)
+workaround_reset_end neoverse_n1, ERRATUM(1791580)
+
+check_erratum_ls neoverse_n1, ERRATUM(1791580), CPU_REV(4, 0)
+
 workaround_reset_start neoverse_n1, ERRATUM(1868343), ERRATA_N1_1868343
 	sysreg_bit_set NEOVERSE_N1_CPUACTLR_EL1, NEOVERSE_N1_CPUACTLR_EL1_BIT_13
 workaround_reset_end neoverse_n1, ERRATUM(1868343)
@@ -174,8 +195,20 @@ workaround_runtime_end neoverse_n1, ERRATUM(2743102)
 
 check_erratum_ls neoverse_n1, ERRATUM(2743102), CPU_REV(4, 1)
 
+workaround_runtime_start  neoverse_n1, ERRATUM(3324349), ERRATA_N1_3324349
+	isb
+workaround_runtime_end neoverse_n1, ERRATUM(3324349)
+
+check_erratum_ls neoverse_n1, ERRATUM(3324349), CPU_REV(4, 1)
+
+workaround_reset_start neoverse_n1, ERRATUM(3888013), ERRATA_N1_3888013
+	sysreg_bit_set NEOVERSE_N1_CPUACTLR2_EL1, BIT(22)
+workaround_reset_end neoverse_n1, ERRATUM(3888013)
+
+check_erratum_chosen neoverse_n1, ERRATUM(3888013), ERRATA_N1_3888013
+
 workaround_reset_start neoverse_n1, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/*
 	 * The Neoverse-N1 generic vectors are overridden to apply errata
 	 * mitigation on exception entry from lower ELs.
@@ -185,6 +218,9 @@ workaround_reset_start neoverse_n1, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
 workaround_reset_end neoverse_n1, CVE(2022, 23960)
 
 check_erratum_chosen neoverse_n1, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
+
+add_erratum_entry neoverse_n1, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen neoverse_n1, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
 
 /* --------------------------------------------------
  * Disable speculative loads if Neoverse N1 supports
@@ -196,11 +232,12 @@ check_erratum_chosen neoverse_n1, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
 func neoverse_n1_disable_speculative_loads
 	/* Check if the PE implements SSBS */
 	mrs	x0, id_aa64pfr1_el1
-	tst	x0, #(ID_AA64PFR1_EL1_SSBS_MASK << ID_AA64PFR1_EL1_SSBS_SHIFT)
+	tst	x0, #MASK(ID_AA64PFR1_EL1_SSBS)
 	b.eq	1f
 
 	/* Disable speculative loads */
 	msr	SSBS, xzr
+	apply_erratum neoverse_n1, ERRATUM(3324349), ERRATA_N1_3324349
 
 1:
 	ret
@@ -249,48 +286,27 @@ endfunc neoverse_n1_core_pwr_dwn
 /*
  * Handle trap of EL0 IC IVAU instructions to EL3 by executing a TLB
  * inner-shareable invalidation to an arbitrary address followed by a DSB.
- *
- * x1: Exception Syndrome
  */
 func neoverse_n1_errata_ic_trap_handler
-	cmp	x1, #NEOVERSE_N1_EC_IC_TRAP
-	b.ne	1f
 	tlbi	vae3is, xzr
 	dsb	sy
 
-	# Skip the IC instruction itself
-	mrs     x3, elr_el3
-	add     x3, x3, #4
-	msr     elr_el3, x3
+#if WORKAROUND_CVE_2025_10263
+	/*
+	 * Perform workaround for CVE-2025-10263
+	 *
+	 * This is sort of a special case where we don't use the workaround
+	 * function because N1 will always need to apply it so there's no
+	 * need to perform a check and incur the additional overhead.
+	 */
+	tlbi	vale3is, xzr
+	dsb	ish
+#endif /* WORKAROUND_CVE_2025_10263 */
 
-	ldp	x0, x1, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X0]
-	ldp	x2, x3, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X2]
-	ldp	x4, x5, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_X4]
-	ldr	x30, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_LR]
-
-	exception_return
-1:
+	mov	x0, #TRAP_RET_CONTINUE
 	ret
 endfunc neoverse_n1_errata_ic_trap_handler
 
-	/* ---------------------------------------------
-	 * This function provides neoverse_n1 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.neoverse_n1_regs, "aS"
-neoverse_n1_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
-
-func neoverse_n1_cpu_reg_dump
-	adr	x6, neoverse_n1_regs
-	mrs	x8, NEOVERSE_N1_CPUECTLR_EL1
-	ret
-endfunc neoverse_n1_cpu_reg_dump
 
 declare_cpu_ops_eh neoverse_n1, NEOVERSE_N1_MIDR, \
 	neoverse_n1_reset_func, \

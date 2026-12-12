@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -11,10 +11,10 @@
 
 #include <plat_ipi.h>
 
-/* versal2 ipi configuration table */
-static const struct ipi_config ipi_table[IPI_ID_MAX] = {
-	/* A78 IPI */
-	[IPI_ID_APU] = {
+/* Versal Gen 2 ipi configuration table */
+static const struct ipi_config versal2_ipi_table[IPI_ID_MAX] = {
+	/* IPI0 IPI */
+	[IPI_ID_0] = {
 		.ipi_bit_mask = IPI0_TRIG_BIT,
 		.ipi_reg_base = IPI0_REG_BASE,
 		.secure_only = 0,
@@ -27,15 +27,15 @@ static const struct ipi_config ipi_table[IPI_ID_MAX] = {
 		.secure_only = IPI_SECURE_MASK,
 	},
 
-	/* RPU0 IPI */
-	[IPI_ID_RPU0] = {
+	/* IPI1 IPI */
+	[IPI_ID_1] = {
 		.ipi_bit_mask = IPI1_TRIG_BIT,
 		.ipi_reg_base = IPI1_REG_BASE,
 		.secure_only = 0,
 	},
 
-	/* RPU1 IPI */
-	[IPI_ID_RPU1] = {
+	/* IPI2 IPI */
+	[IPI_ID_2] = {
 		.ipi_bit_mask = IPI2_TRIG_BIT,
 		.ipi_reg_base = IPI2_REG_BASE,
 		.secure_only = 0,
@@ -120,9 +120,10 @@ static const struct ipi_config ipi_table[IPI_ID_MAX] = {
 };
 
 /**
- * soc_ipi_config_table_init() - Initialize versal2 IPI configuration data.
+ * soc_ipi_config_table_init() - Initialize Versal Gen 2 IPI configuration data.
  */
 void soc_ipi_config_table_init(void)
 {
-	ipi_config_table_init(ipi_table, ARRAY_SIZE(ipi_table));
+	ipi_config_table_init(versal2_ipi_table,
+			      (uint32_t)ARRAY_SIZE(versal2_ipi_table));
 }

@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2015-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -137,6 +138,8 @@ enum ddr_type {
 #if STM32MP13
 /* 512 Octets reserved for header */
 #define STM32MP_HEADER_RESERVED_SIZE	U(0x200)
+#define STM32MP_HEADER_BASE		(SRAM3_BASE + SRAM3_SIZE -	\
+					 STM32MP_HEADER_RESERVED_SIZE)
 
 #define STM32MP_BINARY_BASE		STM32MP_SEC_SYSRAM_BASE
 
@@ -146,6 +149,8 @@ enum ddr_type {
 #define STM32MP_PARAM_LOAD_SIZE		U(0x00002400)	/* 9 KB for param */
 /* 256 Octets reserved for header */
 #define STM32MP_HEADER_SIZE		U(0x00000100)
+#define STM32MP_HEADER_BASE		(STM32MP_SEC_SYSRAM_BASE +	\
+					 STM32MP_PARAM_LOAD_SIZE)
 /* round_up(STM32MP_PARAM_LOAD_SIZE + STM32MP_HEADER_SIZE, PAGE_SIZE) */
 #define STM32MP_HEADER_RESERVED_SIZE	U(0x3000)
 
@@ -179,6 +184,10 @@ enum ddr_type {
  #endif
 #endif
 
+#if ARM_LINUX_KERNEL_AS_BL33
+#define STM32MP_BL33_BASE		(STM32MP_DDR_BASE + U(0x8000))
+#define STM32MP_BL33_MAX_SIZE		U(0x5FF8000)
+#else /* ARM_LINUX_KERNEL_AS_BL33 */
 #if STM32MP13
 #define STM32MP_BL33_BASE		STM32MP_DDR_BASE
 #endif
@@ -186,6 +195,7 @@ enum ddr_type {
 #define STM32MP_BL33_BASE		(STM32MP_DDR_BASE + U(0x100000))
 #endif
 #define STM32MP_BL33_MAX_SIZE		U(0x400000)
+#endif /* ARM_LINUX_KERNEL_AS_BL33 */
 
 /* Define location for the MTD scratch buffer */
 #if STM32MP13
@@ -523,16 +533,12 @@ enum ddr_type {
  * STM32MP1 TAMP
  ******************************************************************************/
 #define TAMP_BASE			U(0x5C00A000)
-#define TAMP_BKP_REGISTER_BASE		(TAMP_BASE + U(0x100))
 #define TAMP_BKP_REG_CLK		RTCAPB
 #define TAMP_COUNTR			U(0x40)
 
-#if !(defined(__LINKER__) || defined(__ASSEMBLER__))
-static inline uintptr_t tamp_bkpr(uint32_t idx)
-{
-	return TAMP_BKP_REGISTER_BASE + (idx << 2);
-}
-#endif
+/* TAMP BACKUP REGISTER */
+#define PLAT_NB_NVMEM_DEVS		U(1)
+#define MAX_TAMP_BACKUP_REGS_ZONES	U(3)
 
 /*******************************************************************************
  * STM32MP1 USB
@@ -548,6 +554,14 @@ static inline uintptr_t tamp_bkpr(uint32_t idx)
  * STM32MP1 DDRPHYC
  ******************************************************************************/
 #define DDRPHYC_BASE			U(0x5A004000)
+
+/*******************************************************************************
+ * STM32MP1 MCE
+ ******************************************************************************/
+#if STM32MP13
+#define MCE_BASE			U(0x58001000)
+#define MCE_KEY_SIZE_IN_BYTES		U(16)
+#endif
 
 /*******************************************************************************
  * STM32MP1 IWDG
@@ -647,6 +661,7 @@ static inline uintptr_t tamp_bkpr(uint32_t idx)
 #define DT_RCC_SEC_CLK_COMPAT		"st,stm32mp1-rcc-secure"
 #endif
 #define DT_SDMMC2_COMPAT		"st,stm32-sdmmc2"
+#define DT_TAMP_NVRAM_COMPAT		"st,stm32mp15-tamp-nvram"
 #define DT_UART_COMPAT			"st,stm32h7-uart"
 
 #endif /* STM32MP1_DEF_H */

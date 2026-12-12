@@ -1,7 +1,7 @@
 #
 # Copyright (c) 2019-2020, ARM Limited and Contributors. All rights reserved.
 # Copyright (c) 2019-2023, Intel Corporation. All rights reserved.
-# Copyright (c) 2024-2025, Altera Corporation. All rights reserved.
+# Copyright (c) 2024-2026, Altera Corporation. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -38,6 +38,7 @@ PLAT_BL_COMMON_SOURCES	:=	\
 			plat/intel/soc/common/drivers/ddr/ddr.c			\
 			plat/intel/soc/common/drivers/nand/nand.c			\
 			plat/intel/soc/common/lib/sha/sha.c				\
+			plat/intel/soc/common/lib/utils/alignment_utils.c \
 			plat/intel/soc/common/socfpga_delay_timer.c	\
 			plat/intel/soc/common/socfpga_dt.c
 
@@ -81,8 +82,6 @@ BL2_SOURCES		+=	\
 		plat/intel/soc/common/drivers/wdt/watchdog.c
 
 include lib/zlib/zlib.mk
-PLAT_INCLUDES	+=	-Ilib/zlib
-BL2_SOURCES	+=	$(ZLIB_SOURCES)
 
 BL31_SOURCES	+=	\
 		drivers/arm/cci/cci.c					\
@@ -110,10 +109,11 @@ HW_ASSISTED_COHERENCY := 1
 USE_COHERENT_MEM := 0
 CTX_INCLUDE_AARCH32_REGS := 0
 ERRATA_A55_1530923 := 1
+WORKAROUND_CVE_2025_10263 := 1
 
 # Don't have the Linux kernel as a BL33 image by default
 ARM_LINUX_KERNEL_AS_BL33	:=	0
-$(eval $(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33))
+$(call assert_boolean,ARM_LINUX_KERNEL_AS_BL33)
 $(eval $(call add_define,ARM_LINUX_KERNEL_AS_BL33))
 $(eval $(call add_define,ARM_PRELOADED_DTB_BASE))
 
@@ -122,23 +122,28 @@ SOCFPGA_BOOT_SOURCE_SDMMC		?=	0
 SOCFPGA_BOOT_SOURCE_QSPI		?=	0
 SOCFPGA_BOOT_SOURCE_NAND		?=	0
 
-$(eval $(call assert_booleans,\
+$(call assert_booleans,\
 	$(sort \
 		SOCFPGA_BOOT_SOURCE_SDMMC \
 		SOCFPGA_BOOT_SOURCE_QSPI \
 		SOCFPGA_BOOT_SOURCE_NAND \
-)))
-$(eval $(call add_defines,\
+))
+$(call add_defines,\
 	$(sort \
 		SOCFPGA_BOOT_SOURCE_SDMMC \
 		SOCFPGA_BOOT_SOURCE_QSPI \
 		SOCFPGA_BOOT_SOURCE_NAND \
-)))
+))
 
 # Configs for VAB Authentication
 SOCFPGA_SECURE_VAB_AUTH  := 	0
-$(eval $(call assert_boolean,SOCFPGA_SECURE_VAB_AUTH))
+$(call assert_boolean,SOCFPGA_SECURE_VAB_AUTH)
 $(eval $(call add_define,SOCFPGA_SECURE_VAB_AUTH))
+
+# Configs for UART0/1 Configuration
+SOCFPGA_UART_CONFIG  := 	0
+$(call assert_boolean,SOCFPGA_UART_CONFIG)
+$(eval $(call add_define,SOCFPGA_UART_CONFIG))
 
 PROGRAMMABLE_RESET_ADDRESS	:= 0
 RESET_TO_BL2			:= 1

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2023, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -111,29 +111,13 @@
 	 */
 	.macro exception_return
 	eret
-#if ENABLE_FEAT_SB
+	/* fallback to the old slower variant for FEAT_STATE_CHECKED */
+#if ENABLE_FEAT_SB == 1
 	sb
 #else
 	dsb	nsh
 	isb
 #endif
-	.endm
-#endif
-
-	/* Macro for error synchronization */
-	.macro synchronize_errors
-	/* Complete any stores that may return an abort */
-	dsb	sy
-	/* Synchronise the CPU context with the completion of the dsb */
-	isb
-	.endm
-
-#if (ARM_ARCH_MAJOR == 7)
-	/* ARMv7 does not support stl instruction */
-	.macro stl _reg, _write_lock
-	dmb
-	str	\_reg, \_write_lock
-	dsb
 	.endm
 #endif
 

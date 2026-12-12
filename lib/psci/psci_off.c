@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2023, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -12,6 +12,7 @@
 #include <arch_helpers.h>
 #include <common/debug.h>
 #include <drivers/arm/gic.h>
+#include <lib/el3_runtime/pubsub_events.h>
 #include <lib/pmf/pmf.h>
 #include <lib/runtime_instr.h>
 #include <plat/common/platform.h>
@@ -25,8 +26,9 @@ static void psci_set_power_off_state(psci_power_state_t *state_info)
 {
 	unsigned int lvl;
 
-	for (lvl = PSCI_CPU_PWR_LVL; lvl <= PLAT_MAX_PWR_LVL; lvl++)
+	for (lvl = PSCI_CPU_PWR_LVL; lvl <= PLAT_MAX_PWR_LVL; lvl++) {
 		state_info->pwr_domain_state[lvl] = PLAT_MAX_OFF_STATE;
+	}
 }
 
 /******************************************************************************
@@ -94,8 +96,9 @@ int psci_do_cpu_off(unsigned int end_pwrlvl)
 	 */
 	if ((psci_spd_pm != NULL) && (psci_spd_pm->svc_off != NULL)) {
 		rc = psci_spd_pm->svc_off(0);
-		if (rc != PSCI_E_SUCCESS)
+		if (rc != PSCI_E_SUCCESS) {
 			goto off_exit;
+		}
 	}
 
 	/*
@@ -111,6 +114,18 @@ int psci_do_cpu_off(unsigned int end_pwrlvl)
 #if ENABLE_PSCI_STAT
 	/* Update the last cpu for each level till end_pwrlvl */
 	psci_stats_update_pwr_down(idx, end_pwrlvl, &state_info);
+#endif
+
+	PUBLISH_EVENT(psci_cpu_off_start);
+
+#if PSCI_OS_INIT_MODE
+	/*
+	 * PSCI (DEN0022F.b) 5.21.2 permits a core that is off through CPU_OFF
+	 * whatever it did before, and it has booted again when next turned on.
+	 * Clear its record before the power down cache maintenance, so the
+	 * write is not lost.
+	 */
+	set_cpu_data(psci_svc_cpu_data.cpu_suspend_called, false);
 #endif
 
 	/*
@@ -155,10 +170,10 @@ off_exit:
 		 * update to the affinity info state prior to cache line
 		 * invalidation.
 		 */
-		psci_flush_cpu_data(psci_svc_cpu_data.aff_info_state);
+		psci_flush_cpu_data(psci_svc_cpu_data);
 		psci_set_aff_info_state(AFF_STATE_OFF);
 		psci_dsbish();
-		psci_inv_cpu_data(psci_svc_cpu_data.aff_info_state);
+		psci_inv_cpu_data(psci_svc_cpu_data);
 
 #if ENABLE_RUNTIME_INSTRUMENTATION
 		/*

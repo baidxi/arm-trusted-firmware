@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -68,7 +68,7 @@ uint64_t pci_smc_handler(uint32_t smc_fid,
 		}
 		break;
 	case SMC_PCI_READ: {
-		uint32_t ret;
+		uint32_t ret = 0U;
 
 		if (validate_rw_addr_sz(x1, x2, x3) != SMC_PCI_CALL_SUCCESS) {
 			SMC_RET2(handle, SMC_PCI_CALL_INVAL_PARAM, 0U);
@@ -102,6 +102,9 @@ uint64_t pci_smc_handler(uint32_t smc_fid,
 		    SMC_RET3(handle, SMC_PCI_CALL_INVAL_PARAM, 0U, 0U);
 		}
 		ret = pci_get_bus_for_seg(x1, &start_end_bus, &nseg);
+		if (ret != SMC_PCI_CALL_SUCCESS) {
+			SMC_RET3(handle, ret, 0U, 0U);
+		}
 		SMC_RET3(handle, ret, start_end_bus, nseg);
 		break;
 	}

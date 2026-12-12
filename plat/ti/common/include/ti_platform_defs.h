@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2018, ARM Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -17,7 +17,7 @@
  ******************************************************************************/
 
 /* Size of cacheable stack */
-#if IMAGE_BL31
+#if defined(IMAGE_BL31) || defined(IMAGE_BL1)
 #define PLATFORM_STACK_SIZE		0x800
 #else
 #define PLATFORM_STACK_SIZE		0x1000
@@ -61,7 +61,7 @@
  * defined as default for our platform.
  */
 #define BL31_BASE	UL(0x00000000) /* PIE remapped on fly */
-#define BL31_SIZE	UL(0x00020000) /* 128k */
+#define BL31_SIZE	UL(0x00040000) /* 256k */
 #define BL31_LIMIT	(BL31_BASE + BL31_SIZE)
 
 /*
@@ -70,7 +70,11 @@
  * used, choose the smallest value needed to map the required virtual addresses
  * for each BL stage.
  */
+#ifdef IMAGE_BL1
+#define MAX_XLAT_TABLES		2
+#else
 #define MAX_XLAT_TABLES		4
+#endif
 
 /*
  * Defines the maximum number of regions that are allocated by the translation
@@ -85,7 +89,7 @@
 #if USE_COHERENT_MEM
 #define MAX_MMAP_REGIONS	11
 #else
-#define MAX_MMAP_REGIONS	10
+#define MAX_MMAP_REGIONS	11
 #endif
 
 /*

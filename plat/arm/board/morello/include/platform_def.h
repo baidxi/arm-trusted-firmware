@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2024, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -123,7 +123,7 @@
  * PLAT_ARM_MMAP_ENTRIES depends on the number of entries in the
  * plat_arm_mmap array defined for each BL stage.
  */
-#if IMAGE_BL1 || IMAGE_BL31
+#if defined(IMAGE_BL1) || defined(IMAGE_BL31)
 # define PLAT_ARM_MMAP_ENTRIES			U(6)
 # define MAX_XLAT_TABLES			U(7)
 #else
@@ -149,11 +149,7 @@
 #elif defined(IMAGE_BL2U)
 # define PLATFORM_STACK_SIZE			UL(0x400)
 #elif defined(IMAGE_BL31)
-# if SPM_MM
-#  define PLATFORM_STACK_SIZE			UL(0x500)
-# else
-#  define PLATFORM_STACK_SIZE			UL(0x400)
-# endif
+# define PLATFORM_STACK_SIZE			UL(0x400)
 #elif defined(IMAGE_BL32)
 # define PLATFORM_STACK_SIZE			UL(0x440)
 #endif

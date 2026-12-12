@@ -80,6 +80,11 @@ static void update_dt(void)
 {
 #if TRANSFER_LIST
 	struct transfer_list_entry *te;
+
+#if defined(SPD_spmd)
+	bl_mem_params_node_t *bl_mem_params;
+#endif
+
 #endif
 	int ret;
 	void *fdt = (void *)(uintptr_t)ARM_PRELOADED_DTB_BASE;
@@ -101,7 +106,7 @@ static void update_dt(void)
 		return;
 	}
 
-#if ENABLE_RME
+#if ENABLE_RMM
 	if (fdt_add_reserved_memory(fdt, "rmm", REALM_DRAM_BASE,
 				    REALM_DRAM_SIZE)) {
 		ERROR("Failed to reserve RMM memory in Device Tree\n");
@@ -124,6 +129,29 @@ static void update_dt(void)
 		ERROR("Failed to add FDT entry to Transfer List\n");
 		return;
 	}
+
+#if defined(SPD_spmd)
+	bl_mem_params = get_bl_mem_params_node(TOS_FW_CONFIG_ID);
+	if (bl_mem_params == NULL) {
+		ERROR("Failed to get TOS_FW_CONFIG_ID memory params node\n");
+		return;
+	}
+
+#if SPMC_AT_EL3
+	te = transfer_list_add(bl2_tl, TL_TAG_DT_FFA_MANIFEST,
+			       TOS_FW_CONFIG_SIZE, NULL);
+#else
+	te = transfer_list_add(bl2_tl, TL_TAG_DT_SPMC_MANIFEST,
+			       TOS_FW_CONFIG_SIZE, NULL);
+#endif
+	assert(te != NULL);
+
+	bl_mem_params->image_info.h.attr &= ~IMAGE_ATTRIB_SKIP_LOADING;
+	bl_mem_params->image_info.image_max_size = TOS_FW_CONFIG_SIZE;
+	bl_mem_params->image_info.image_base =
+		(uintptr_t)transfer_list_entry_data(te);
+#endif /* defined(SPD_spmd) */
+
 #endif
 }
 
@@ -158,8 +186,10 @@ void bl2_plat_arch_setup(void)
 #if USE_COHERENT_MEM
 		MAP_BL_COHERENT_RAM,
 #endif
-#if ENABLE_RME
+#if ENABLE_RMM
 		MAP_RMM_DRAM,
+#endif
+#if ENABLE_FEAT_RME
 		MAP_GPT_L0_REGION,
 		MAP_GPT_L1_REGION,
 #endif
@@ -168,18 +198,16 @@ void bl2_plat_arch_setup(void)
 
 	setup_page_tables(bl_regions, plat_qemu_get_mmap());
 
-#if ENABLE_RME
-	/* BL2 runs in EL3 when RME enabled. */
-	assert(is_feat_rme_present());
+#if BL2_RUNS_AT_EL3
 	enable_mmu_el3(0);
-#else /* ENABLE_RME */
+#else /* BL2_RUNS_AT_EL3 */
 
 #ifdef __aarch64__
 	enable_mmu_el1(0);
 #else
 	enable_mmu_svc_mon(0);
 #endif
-#endif /* ENABLE_RME */
+#endif /* BL2_RUNS_AT_EL3 */
 }
 
 /*******************************************************************************
@@ -291,6 +319,7 @@ static int qemu_bl2_handle_post_image_load(unsigned int image_id)
 #if defined(SPD_opteed) || defined(AARCH32_SP_OPTEE) || defined(SPMC_OPTEE)
 	bl_mem_params_node_t *pager_mem_params = NULL;
 	bl_mem_params_node_t *paged_mem_params = NULL;
+	image_info_t *paged_image_info = NULL;
 #endif
 #if defined(SPD_spmd)
 	bl_mem_params_node_t *bl32_mem_params = NULL;
@@ -328,18 +357,26 @@ static int qemu_bl2_handle_post_image_load(unsigned int image_id)
 		pager_mem_params = get_bl_mem_params_node(BL32_EXTRA1_IMAGE_ID);
 		assert(pager_mem_params);
 
+#if !defined(SPMC_OPTEE)
 		paged_mem_params = get_bl_mem_params_node(BL32_EXTRA2_IMAGE_ID);
 		assert(paged_mem_params);
+#endif
+		if (paged_mem_params)
+			paged_image_info = &paged_mem_params->image_info;
 
 		err = parse_optee_header(&bl_mem_params->ep_info,
 					 &pager_mem_params->image_info,
-					 &paged_mem_params->image_info);
+					 paged_image_info);
 		if (err != 0) {
 			WARN("OPTEE header parse error.\n");
 		}
 
-		/* add TL_TAG_OPTEE_PAGABLE_PART entry to the TL */
-		if (handoff_pageable_part(bl_mem_params->ep_info.args.arg1)) {
+		/*
+		 * Only add TL_TAG_OPTEE_PAGABLE_PART entry to the TL if
+		 * the paged image has a size.
+		 */
+		if (paged_image_info && paged_image_info->image_size &&
+		    handoff_pageable_part(paged_image_info->image_base)) {
 			return -1;
 		}
 #endif

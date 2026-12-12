@@ -1,17 +1,24 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/101800/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-1775101/latest
+ * MinRevision: r2p0
  */
 
 #include <arch.h>
+#include <arm_impdef_regs.h>
 #include <asm_macros.S>
 #include <common/bl_common.h>
 #include <cortex_a710.h>
 #include <cpu_macros.S>
-#include <dsu_macros.S>
-#include <plat_macros.S>
 #include "wa_cve_2022_23960_bhb_vector.S"
+
+#include <dsu_macros.S>
+
+#include <plat_macros.S>
 
 /* Hardware handled coherency */
 #if HW_ASSISTED_COHERENCY == 0
@@ -30,6 +37,30 @@
 #endif /* WORKAROUND_CVE_2022_23960 */
 
 cpu_reset_prologue cortex_a710
+
+workaround_reset_start cortex_a710, ERRATUM(1785648), ERRATA_A710_1785648
+	sysreg_bit_set CORTEX_A710_CPUACTLR2_EL1, BIT(2)
+workaround_reset_end cortex_a710, ERRATUM(1785648)
+
+check_erratum_ls cortex_a710, ERRATUM(1785648), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a710, ERRATUM(1793423), ERRATA_A710_1793423
+	sysreg_bit_set CORTEX_A710_CPUACTLR5_EL1, BIT(10)
+workaround_reset_end cortex_a710, ERRATUM(1793423)
+
+check_erratum_ls cortex_a710, ERRATUM(1793423), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a710, ERRATUM(1847092), ERRATA_A710_1847092
+	sysreg_bit_set CORTEX_A710_CPUACTLR5_EL1, BIT(10)
+workaround_reset_end cortex_a710, ERRATUM(1847092)
+
+check_erratum_ls cortex_a710, ERRATUM(1847092), CPU_REV(0, 0)
+
+workaround_reset_start cortex_a710, ERRATUM(1887102), ERRATA_A710_1887102
+	sysreg_bit_set CORTEX_A710_CPUACTLR2_EL1, BIT(27)
+workaround_reset_end cortex_a710, ERRATUM(1887102)
+
+check_erratum_ls cortex_a710, ERRATUM(1887102), CPU_REV(1, 0)
 
 workaround_reset_start cortex_a710, ERRATUM(1901946), ERRATA_A710_1901946
 	sysreg_bit_set	CORTEX_A710_CPUACTLR4_EL1, BIT(15)
@@ -227,10 +258,23 @@ workaround_reset_end cortex_a710, ERRATUM(2371105)
 
 check_erratum_ls cortex_a710, ERRATUM(2371105), CPU_REV(2, 0)
 
+add_erratum_entry cortex_a710, ERRATUM(2701952), ERRATUM_NO_EL3_WA
+
+check_erratum_custom_start cortex_a710, ERRATUM(2701952)
+#if ERRATA_NON_ARM_INTERCONNECT
+	cpu_rev_var_ls	CPU_REV(2, 1)
+#else
+	mov	x0, #ERRATA_NOT_APPLIES
+#endif
+	ret
+check_erratum_custom_end cortex_a710, ERRATUM(2701952)
+
 workaround_reset_start cortex_a710, ERRATUM(2742423), ERRATA_A710_2742423
 	/* Set CPUACTLR5_EL1[56:55] to 2'b01 */
-	sysreg_bit_set CORTEX_A710_CPUACTLR5_EL1, BIT(55)
-	sysreg_bit_clear CORTEX_A710_CPUACTLR5_EL1, BIT(56)
+	sysreg_lazy_start CORTEX_A710_CPUACTLR5_EL1
+	sysreg_lazy_set BIT(55)
+	sysreg_lazy_clear BIT(56)
+	sysreg_lazy_commit CORTEX_A710_CPUACTLR5_EL1
 workaround_reset_end cortex_a710, ERRATUM(2742423)
 
 check_erratum_ls cortex_a710, ERRATUM(2742423), CPU_REV(2, 1)
@@ -248,12 +292,30 @@ workaround_reset_end cortex_a710, ERRATUM(2778471)
 
 check_erratum_ls cortex_a710, ERRATUM(2778471), CPU_REV(2, 1)
 
+workaround_runtime_start cortex_a710, ERRATUM(3324338), ERRATA_A710_3324338
+	speculation_barrier
+workaround_runtime_end cortex_a710, ERRATUM(3324338)
+
+check_erratum_ls cortex_a710, ERRATUM(3324338), CPU_REV(2, 1)
+
+workaround_reset_start cortex_a710, ERRATUM(3888122), ERRATA_A710_3888122
+	sysreg_bit_set CORTEX_A710_CPUACTLR2_EL1, BIT(22)
+workaround_reset_end cortex_a710, ERRATUM(3888122)
+
+check_erratum_chosen cortex_a710, ERRATUM(3888122), ERRATA_A710_3888122
+
+workaround_reset_start cortex_a710, ERRATUM(4302969), ERRATA_A710_4302969
+	sysreg_bit_set CORTEX_A710_CPUACTLR5_EL1, BIT(50)
+workaround_reset_end cortex_a710, ERRATUM(4302969)
+
+check_erratum_chosen cortex_a710, ERRATUM(4302969), ERRATA_A710_4302969
+
 add_erratum_entry cortex_a710, ERRATUM(3701772), ERRATA_A710_3701772
 
 check_erratum_ls cortex_a710, ERRATUM(3701772), CPU_REV(2, 1)
 
 workaround_reset_start cortex_a710, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/*
 	 * The Cortex-A710 generic vectors are overridden to apply errata
 	 * mitigation on exception entry from lower ELs.
@@ -270,6 +332,21 @@ workaround_reset_start cortex_a710, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
 workaround_reset_end cortex_a710,  CVE(2024, 5660)
 
 check_erratum_ls cortex_a710, CVE(2024, 5660), CPU_REV(2, 1)
+
+	/*
+	 * Instruction patch sequence to trap 'cpp rctx' instructions to EL3.
+	 * Enables mitigation for CVE-2025-0647.
+	 */
+workaround_reset_start cortex_a710, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+#ifdef IMAGE_BL31
+	setup_instruction_patch 0 0xEE670DF3 0xFFFF0FFF 0x800002001FF
+#endif /* IMAGE_BL31 */
+workaround_reset_end cortex_a710, CVE(2025, 647)
+
+check_erratum_chosen cortex_a710, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+
+add_erratum_entry cortex_a710, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen cortex_a710, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
 
 	/* ----------------------------------------------------
 	 * HW will do the cache maintenance while powering down
@@ -292,28 +369,19 @@ endfunc cortex_a710_core_pwr_dwn
 cpu_reset_func_start cortex_a710
 	/* Disable speculative loads */
 	msr	SSBS, xzr
+	apply_erratum cortex_a710, ERRATUM(3324338), ERRATA_A710_3324338
+
 	enable_mpmm
 cpu_reset_func_end cortex_a710
 
-	/* ---------------------------------------------
-	 * This function provides Cortex-A710 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a710_regs, "aS"
-cortex_a710_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
 
-func cortex_a710_cpu_reg_dump
-	adr	x6, cortex_a710_regs
-	mrs	x8, CORTEX_A710_CPUECTLR_EL1
-	ret
-endfunc cortex_a710_cpu_reg_dump
-
+#if defined(IMAGE_BL31) && WORKAROUND_CVE_2025_0647
+declare_cpu_ops_eh cortex_a710, CORTEX_A710_MIDR, \
+	cortex_a710_reset_func, \
+	cve_2025_0647_cpp_no_gating_wa, \
+	cortex_a710_core_pwr_dwn
+#else
 declare_cpu_ops cortex_a710, CORTEX_A710_MIDR, \
 	cortex_a710_reset_func, \
 	cortex_a710_core_pwr_dwn
+#endif

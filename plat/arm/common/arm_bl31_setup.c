@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -14,14 +14,17 @@
 #include <drivers/console.h>
 #include <lib/debugfs.h>
 #include <lib/extensions/ras.h>
+#include <lib/extensions/rme.h>
 #include <lib/fconf/fconf.h>
 #include <lib/gpt_rme/gpt_rme.h>
 #include <lib/mmio.h>
+#include <services/lfa_svc.h>
 #if TRANSFER_LIST
 #include <transfer_list.h>
 #endif
 #include <lib/xlat_tables/xlat_tables_compat.h>
 #include <plat/arm/common/plat_arm.h>
+#include <plat/arm/common/plat_arm_lfa_components.h>
 #include <plat/common/platform.h>
 #include <platform_def.h>
 
@@ -35,12 +38,11 @@ struct transfer_list_header *ns_tl __unused;
 static entry_point_info_t bl32_image_ep_info;
 static entry_point_info_t bl33_image_ep_info;
 
-#if ENABLE_RME
+#if ENABLE_RMM
 static entry_point_info_t rmm_image_ep_info;
-#if (RME_GPT_BITLOCK_BLOCK == 0)
-#define BITLOCK_BASE	UL(0)
-#define BITLOCK_SIZE	UL(0)
-#else
+#endif
+
+#if ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0)
 /*
  * Number of bitlock_t entries in bitlocks array for PLAT_ARM_PPS
  * with RME_GPT_BITLOCK_BLOCK * 512MB per bitlock.
@@ -57,8 +59,10 @@ static entry_point_info_t rmm_image_ep_info;
 static bitlock_t gpt_bitlock[BITLOCKS_NUM];
 #define BITLOCK_BASE	(uintptr_t)gpt_bitlock
 #define BITLOCK_SIZE	sizeof(gpt_bitlock)
-#endif /* RME_GPT_BITLOCK_BLOCK */
-#endif /* ENABLE_RME */
+#else /* !(ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0)) */
+#define BITLOCK_BASE	UL(0)
+#define BITLOCK_SIZE	UL(0)
+#endif /* ENABLE_FEAT_RME && (RME_GPT_BITLOCK_BLOCK != 0) */
 
 #if !RESET_TO_BL31
 /*
@@ -82,7 +86,9 @@ CASSERT(BL31_BASE >= ARM_FW_CONFIG_LIMIT, assert_bl31_base_overflows);
 #define MAP_BL31_TOTAL		MAP_REGION_FLAT(			\
 					BL31_START,			\
 					BL31_END - BL31_START,		\
-					MT_MEMORY | MT_RW | EL3_PAS)
+					MT_MEMORY | MT_RW | EL3_PAS |	\
+					MT_CAP_LD_ST_TRACK)
+
 #if RECLAIM_INIT_CODE
 IMPORT_SYM(unsigned long, __INIT_CODE_START__, BL_INIT_CODE_BASE);
 IMPORT_SYM(unsigned long, __INIT_CODE_END__, BL_CODE_END_UNALIGNED);
@@ -127,8 +133,14 @@ struct entry_point_info *bl31_plat_get_next_image_ep_info(uint32_t type)
 		next_image_info = &bl33_image_ep_info;
 #endif
 	}
-#if ENABLE_RME
+#if ENABLE_RMM
 	else if (type == REALM) {
+#if LFA_SUPPORT
+		if (lfa_is_prime_complete(LFA_RMM_COMPONENT)) {
+			rmm_image_ep_info.pc =
+					RMM_BASE + RMM_BANK_SIZE;
+		}
+#endif /* LFA_SUPPORT */
 		next_image_info = &rmm_image_ep_info;
 	}
 #endif
@@ -172,7 +184,7 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 	 */
 	bl33_image_ep_info.pc = plat_get_ns_image_entrypoint();
 
-	bl33_image_ep_info.spsr = arm_get_spsr_for_bl33_entry();
+	bl33_image_ep_info.spsr = arm_get_spsr(BL33_IMAGE_ID);
 	SET_SECURITY_STATE(bl33_image_ep_info.h.attr, NON_SECURE);
 
 	bl33_image_ep_info.args.arg0 = PLAT_ARM_TRANSFER_LIST_DTB_OFFSET;
@@ -197,7 +209,7 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 			case NON_SECURE:
 				bl33_image_ep_info = *ep;
 				break;
-#if ENABLE_RME
+#if ENABLE_RMM
 			case REALM:
 				rmm_image_ep_info = *ep;
 				break;
@@ -215,9 +227,11 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 #endif /* RESET_TO_BL31 */
 #else /* (!TRANSFER_LIST) */
 #if RESET_TO_BL31
-	/* There are no parameters from BL2 if BL31 is a reset vector */
-	assert((uintptr_t)arg0 == 0U);
-	assert((uintptr_t)arg3 == 0U);
+	/* If BL31 is a reset vector, the parameters must be ignored */
+	(void)arg0;
+	(void)arg1;
+	(void)arg2;
+	(void)arg3;
 
 # ifdef BL32_BASE
 	/* Populate entry point information for BL32 */
@@ -227,7 +241,7 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 				0);
 	SET_SECURITY_STATE(bl32_image_ep_info.h.attr, SECURE);
 	bl32_image_ep_info.pc = BL32_BASE;
-	bl32_image_ep_info.spsr = arm_get_spsr_for_bl32_entry();
+	bl32_image_ep_info.spsr = arm_get_spsr(BL32_IMAGE_ID);
 
 #if defined(SPD_spmd)
 	bl32_image_ep_info.args.arg0 = ARM_SPMC_MANIFEST_BASE;
@@ -245,17 +259,16 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 	 * is located and the entry state information
 	 */
 	bl33_image_ep_info.pc = plat_get_ns_image_entrypoint();
-
-	bl33_image_ep_info.spsr = arm_get_spsr_for_bl33_entry();
+	bl33_image_ep_info.spsr = arm_get_spsr(BL33_IMAGE_ID);
 	SET_SECURITY_STATE(bl33_image_ep_info.h.attr, NON_SECURE);
 
-#if ENABLE_RME
+#if ENABLE_RMM
 	/*
 	 * Populate entry point information for RMM.
 	 * Only PC needs to be set as other fields are determined by RMMD.
 	 */
 	rmm_image_ep_info.pc = RMM_BASE;
-#endif /* ENABLE_RME */
+#endif /* ENABLE_RMM */
 #else /* RESET_TO_BL31 */
 	/*
 	 * In debug builds, we pass a special value in 'arg3'
@@ -302,7 +315,7 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 				bl_params->image_info->image_max_size;
 #endif
 		}
-#if ENABLE_RME
+#if ENABLE_RMM
 		else if (bl_params->image_id == RMM_IMAGE_ID) {
 			rmm_image_ep_info = *bl_params->ep_info;
 		}
@@ -316,40 +329,41 @@ void __init arm_bl31_early_platform_setup(u_register_t arg0, u_register_t arg1,
 
 	if (bl33_image_ep_info.pc == 0U)
 		panic();
-#if ENABLE_RME
+#if ENABLE_RMM
 	if (rmm_image_ep_info.pc == 0U)
 		panic();
 #endif
 #endif /* RESET_TO_BL31 */
 
-#if ARM_LINUX_KERNEL_AS_BL33
+#if USE_KERNEL_DT_CONVENTION
 	/*
-	 * According to the file ``Documentation/arm64/booting.txt`` of the
-	 * Linux kernel tree, Linux expects the physical address of the device
-	 * tree blob (DTB) in x0, while x1-x3 are reserved for future use and
-	 * must be 0.
-	 * Repurpose the option to load Hafnium hypervisor in the normal world.
-	 * It expects its manifest address in x0. This is essentially the linux
-	 * dts (passed to the primary VM) by adding 'hypervisor' and chosen
-	 * nodes specifying the Hypervisor configuration.
+	 * Only use the default DT base address if TF-A has not supplied one.
+	 * This can occur when the DT is side-loaded and its memory location
+	 * is unknown (e.g., RESET_TO_BL31).
 	 */
-#if RESET_TO_BL31
-	bl33_image_ep_info.args.arg0 = (u_register_t)ARM_PRELOADED_DTB_BASE;
-#else
-	bl33_image_ep_info.args.arg0 = arg2;
-#endif /* RESET_TO_BL31 */
+
+	if (bl33_image_ep_info.args.arg0 == 0U) {
+		bl33_image_ep_info.args.arg0 = HW_CONFIG_BASE;
+	}
+
+#if ARM_LINUX_KERNEL_AS_BL33
 	bl33_image_ep_info.args.arg1 = 0U;
 	bl33_image_ep_info.args.arg2 = 0U;
 	bl33_image_ep_info.args.arg3 = 0U;
-#endif /* ARM_LINUX_KERNEL_AS_BL33 */
+#endif
+#endif
 #endif /* TRANSFER_LIST */
 }
 
 void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 		u_register_t arg2, u_register_t arg3)
 {
+	/* Initialize the console to provide early debug support */
+	arm_console_boot_init();
+
 	arm_bl31_early_platform_setup(arg0, arg1, arg2, arg3);
 
+#if !HW_ASSISTED_COHERENCY
 	/*
 	 * Initialize Interconnect for this cluster during cold boot.
 	 * No need for locks as no other CPU is active.
@@ -365,6 +379,7 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 	 * clusters.
 	 */
 	plat_arm_interconnect_enter_coherency();
+#endif
 }
 
 /*******************************************************************************
@@ -372,45 +387,6 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
  ******************************************************************************/
 void arm_bl31_platform_setup(void)
 {
-	struct transfer_list_entry *te __unused;
-
-#if TRANSFER_LIST && !RESET_TO_BL31
-	ns_tl = transfer_list_init((void *)FW_NS_HANDOFF_BASE,
-				   PLAT_ARM_FW_HANDOFF_SIZE);
-	if (ns_tl == NULL) {
-		ERROR("Non-secure transfer list initialisation failed!\n");
-		panic();
-	}
-	/* BL31 may modify the HW_CONFIG so defer copying it until later. */
-	te = transfer_list_find(secure_tl, TL_TAG_FDT);
-	assert(te != NULL);
-
-	/*
-	 * A pre-existing assumption is that FCONF is unsupported w/ RESET_TO_BL2 and
-	 * RESET_TO_BL31. In the case of RESET_TO_BL31 this makes sense because there
-	 * isn't a prior stage to load the device tree, but the reasoning for RESET_TO_BL2 is
-	 * less clear. For the moment hardware properties that would normally be
-	 * derived from the DT are statically defined.
-	 */
-#if !RESET_TO_BL2
-	fconf_populate("HW_CONFIG", (uintptr_t)transfer_list_entry_data(te));
-#endif
-
-	te = transfer_list_add(ns_tl, TL_TAG_FDT, te->data_size,
-			       transfer_list_entry_data(te));
-	assert(te != NULL);
-
-	te = transfer_list_find(secure_tl, TL_TAG_TPM_EVLOG);
-	if (te != NULL) {
-		te = transfer_list_add(ns_tl, TL_TAG_TPM_EVLOG, te->data_size,
-				  transfer_list_entry_data(te));
-		if (te == NULL) {
-			ERROR("Failed to load event log in Non-Secure transfer list\n");
-			panic();
-		}
-	}
-#endif /* TRANSFER_LIST && !RESET_TO_BL31 */
-
 #if RESET_TO_BL31
 	/*
 	 * Do initial security configuration to allow DRAM/device access
@@ -434,8 +410,10 @@ void arm_bl31_platform_setup(void)
 	/* Initialize power controller before setting up topology */
 	plat_arm_pwrc_setup();
 
-#if ENABLE_FEAT_RAS && FFH_SUPPORT
-	ras_init();
+#if FFH_SUPPORT
+	if (is_feat_ras_supported()) {
+		ras_init();
+	}
 #endif
 
 #if USE_DEBUGFS
@@ -466,7 +444,7 @@ void arm_bl31_plat_runtime_setup(void)
 	arm_free_init_memory();
 #endif
 
-#if PLAT_RO_XLAT_TABLES
+#ifdef PLAT_RO_XLAT_TABLES
 	arm_xlat_make_tables_readonly();
 #endif
 }
@@ -534,7 +512,7 @@ void __init arm_bl31_plat_arch_setup(void)
 {
 	const mmap_region_t bl_regions[] = {
 		MAP_BL31_TOTAL,
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 		ARM_MAP_L0_GPT_REGION,
 #endif
 #if RECLAIM_INIT_CODE
@@ -558,30 +536,74 @@ void __init arm_bl31_plat_arch_setup(void)
 
 	enable_mmu_el3(0);
 
-#if ENABLE_RME
-#if RESET_TO_BL31
-	/*  initialize GPT only when RME is enabled. */
-	assert(is_feat_rme_present());
+	if (is_feat_rme_supported()) {
 
-	/* Initialise and enable granule protection after MMU. */
-	arm_gpt_setup();
+#if RESET_TO_BL31
+		/* Initialise and enable granule protection after MMU. */
+		arm_gpt_setup();
 #endif /* RESET_TO_BL31 */
-	/*
-	 * Initialise Granule Protection library and enable GPC for the primary
-	 * processor. The tables have already been initialized by a previous BL
-	 * stage, so there is no need to provide any PAS here. This function
-	 * sets up pointers to those tables.
-	 */
-	if (gpt_runtime_init(BITLOCK_BASE, BITLOCK_SIZE) < 0) {
-		ERROR("gpt_runtime_init() failed!\n");
-		panic();
+
+		/*
+		 * Initialise Granule Protection library and enable GPC for the
+		 * primary processor. The tables have already been initialized
+		 * by a previous BL stage, so there is no need to provide any
+		 * PAS here. This function sets up pointers to those tables.
+		 */
+		if (rme_sync_gpt_config_for_warmboot() < 0) {
+			ERROR("rme_sync_gpt_config_for_warmboot() failed!\n");
+			panic();
+		}
+
+		/*
+		 * Initialze locks for runtime services that handle granule
+		 * transition using legacy delegate/undelegate calls.
+		 */
+		if (gpt_runtime_init(BITLOCK_BASE, BITLOCK_SIZE) < 0) {
+			ERROR("gpt_runtime_init() failed!\n");
+			panic();
+		}
 	}
-#endif /* ENABLE_RME */
 
 	arm_setup_romlib();
+
+	struct transfer_list_entry *te __unused;
+
+#if TRANSFER_LIST && !RESET_TO_BL31
+	ns_tl = transfer_list_init((void *)FW_NS_HANDOFF_BASE,
+				   PLAT_ARM_FW_HANDOFF_SIZE);
+	if (ns_tl == NULL) {
+		ERROR("Non-secure transfer list initialisation failed!\n");
+		panic();
+	}
+	/* BL31 may modify the HW_CONFIG so defer copying it until later. */
+	te = transfer_list_find(secure_tl, TL_TAG_FDT);
+	assert(te != NULL);
+
+	/* Populate HW_CONFIG device tree from transfer list entry */
+	fconf_populate("HW_CONFIG", (uintptr_t)transfer_list_entry_data(te));
+
+	te = transfer_list_add(ns_tl, TL_TAG_FDT, te->data_size,
+			       transfer_list_entry_data(te));
+	assert(te != NULL);
+
+	te = transfer_list_find(secure_tl, TL_TAG_TPM_EVLOG);
+	if (te != NULL) {
+		te = transfer_list_add(ns_tl, TL_TAG_TPM_EVLOG, te->data_size,
+				  transfer_list_entry_data(te));
+		if (te == NULL) {
+			ERROR("Failed to load event log in Non-Secure transfer list\n");
+			panic();
+		}
+	}
+#endif /* TRANSFER_LIST && !RESET_TO_BL31 */
+
 }
 
 void __init bl31_plat_arch_setup(void)
 {
 	arm_bl31_plat_arch_setup();
+
+#if USE_GIC_DRIVER == 3
+	gic_set_gicr_frames(arm_gicr_base_addrs);
+#endif
 }

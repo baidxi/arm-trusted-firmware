@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2023-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -24,10 +24,12 @@
 #include <drivers/auth/auth_util.h>
 #include <drivers/auth/crypto_mod.h>
 #include <drivers/auth/mbedtls/mbedtls_common.h>
-#include <drivers/auth/mbedtls/mbedtls_psa_crypto.h>
+#include "mbedtls_psa_internal.h"
 #include <plat/common/platform.h>
 
 #define LIB_NAME		"mbed TLS PSA"
+
+#define TF_MBEDTLS_USE_AES_AEAD (TF_MBEDTLS_USE_AES_CCM || TF_MBEDTLS_USE_AES_GCM)
 
 /* Minimum required size for a buffer containing a raw EC signature when using
  * a maximum curve size of 384 bits.
@@ -114,20 +116,23 @@ static void destroy_key_ids(void)
 	for (int i = 0; i < MAX_CACHED_KEYS; i++) {
 		if (key_cache[i].valid) {
 			psa_destroy_key(key_cache[i].key_id);
+			key_cache[i].valid = false;
 		}
 	}
 }
 
 /* Retrieve cached key ID, algorithm, and key attributes */
-static bool get_cached_psa_key_info(const char *pk_oid, psa_key_id_t *key_id,
-		psa_algorithm_t *psa_alg, psa_key_attributes_t *psa_key_attr)
+static bool get_cached_psa_key_info(const char *pk_oid, psa_algorithm_t psa_alg,
+		psa_key_id_t *key_id, psa_key_attributes_t *psa_key_attr)
 {
+	size_t pk_oid_len = strlen(pk_oid);
+
 	for (int i = 0; i < MAX_CACHED_KEYS; i++) {
 		if (key_cache[i].valid &&
-				(strlen(key_cache[i].pk_oid) == strlen(pk_oid)) &&
-				(strncmp(key_cache[i].pk_oid, pk_oid, strlen(pk_oid)) == 0)) {
+				(key_cache[i].psa_alg == psa_alg) &&
+				(strlen(key_cache[i].pk_oid) == pk_oid_len) &&
+				(strncmp(key_cache[i].pk_oid, pk_oid, pk_oid_len) == 0)) {
 			*key_id = key_cache[i].key_id;
-			*psa_alg = key_cache[i].psa_alg;
 			*psa_key_attr = key_cache[i].psa_key_attr;
 			return true;
 		}
@@ -230,6 +235,26 @@ static void cleanup_pk_context(mbedtls_pk_context *pk, bool *pk_initialized)
 }
 
 /*
+ * Extract the signature bytes from the DER-encoded SignatureValue BIT STRING.
+ */
+static int get_signature_bytes(void *sig_ptr, unsigned int sig_len,
+			       unsigned char **signature_ptr,
+			       size_t *signature_len)
+{
+	unsigned char *p = (unsigned char *)sig_ptr;
+	unsigned char *end = p + sig_len;
+	int rc;
+
+	rc = mbedtls_asn1_get_bitstring_null(&p, end, signature_len);
+	if (rc != 0) {
+		return CRYPTO_ERR_SIGNATURE;
+	}
+
+	*signature_ptr = p;
+	return CRYPTO_SUCCESS;
+}
+
+/*
  * Verify a signature.
  *
  * Parameters are passed using the DER encoding format following the ASN.1
@@ -254,8 +279,13 @@ static int verify_signature(void *data_ptr, unsigned int data_len,
 	unsigned char *local_sig_ptr;
 	size_t local_sig_len;
 
+	rc = construct_psa_alg(sig_alg, sig_alg_len, &pk_alg, &psa_alg);
+	if (rc != CRYPTO_SUCCESS) {
+		return rc;
+	}
+
 	/* Check if key, algorithm, and key attributes are already cached */
-	if (!get_cached_psa_key_info(pk_oid, &psa_key_id, &psa_alg, &psa_key_attr)) {
+	if (!get_cached_psa_key_info(pk_oid, psa_alg, &psa_key_id, &psa_key_attr)) {
 		/* Load the key into the PSA key store. */
 		initialize_pk_context(&pk, &pk_initialized);
 
@@ -274,10 +304,6 @@ static int verify_signature(void *data_ptr, unsigned int data_len,
 			goto end2;
 		}
 
-		rc = construct_psa_alg(sig_alg, sig_alg_len, &pk_alg, &psa_alg);
-		if (rc != CRYPTO_SUCCESS) {
-			goto end2;
-		}
 		psa_set_key_algorithm(&psa_key_attr, psa_alg);
 
 		rc = mbedtls_pk_import_into_psa(&pk, &psa_key_attr, &psa_key_id);
@@ -296,15 +322,10 @@ static int verify_signature(void *data_ptr, unsigned int data_len,
 		cleanup_pk_context(&pk, &pk_initialized);
 	}
 
-	/* Extract the signature from sig_ptr. */
-	p = (unsigned char *) sig_ptr;
-	end = p + sig_len;
-	rc = mbedtls_asn1_get_bitstring_null(&p, end, &local_sig_len);
-	if (rc != 0) {
-		rc = CRYPTO_ERR_SIGNATURE;
+	rc = get_signature_bytes(sig_ptr, sig_len, &local_sig_ptr, &local_sig_len);
+	if (rc != CRYPTO_SUCCESS) {
 		goto end1;
 	}
-	local_sig_ptr = p;
 
 #if TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_ECDSA || \
 TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_RSA_AND_ECDSA
@@ -312,7 +333,7 @@ TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_RSA_AND_ECDSA
 		/* Convert the DER ASN.1 signature to raw format. */
 		size_t key_bits = psa_get_key_bits(&psa_key_attr);
 
-		rc = mbedtls_ecdsa_der_to_raw(key_bits, p, local_sig_len,
+		rc = mbedtls_ecdsa_der_to_raw(key_bits, local_sig_ptr, local_sig_len,
 					      reformatted_sig, ECDSA_SIG_BUFFER_SIZE,
 					      &local_sig_len);
 		if (rc != 0) {
@@ -487,13 +508,86 @@ static int calc_hash(enum crypto_md_algo md_algo, void *data_ptr,
 	* CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_AND_HASH_CALC
 	*/
 
-#if TF_MBEDTLS_USE_AES_GCM
+#if TF_MBEDTLS_USE_AES_AEAD
 /*
  * Stack based buffer allocation for decryption operation. It could
  * be configured to balance stack usage vs execution speed.
  */
 #define DEC_OP_BUF_SIZE		128
+#endif /* TF_MBEDTLS_USE_AES_AEAD */
 
+#if TF_MBEDTLS_USE_AES_CCM
+static int aes_ccm_decrypt(void *data_ptr, size_t len, const void *key,
+			unsigned int key_len, const void *iv,
+			unsigned int iv_len, const void *tag,
+			unsigned int tag_len)
+{
+	mbedtls_svc_key_id_t key_id = MBEDTLS_SVC_KEY_ID_INIT;
+	psa_aead_operation_t operation = PSA_AEAD_OPERATION_INIT;
+	psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+	psa_status_t psa_status = PSA_ERROR_GENERIC_ERROR;
+	unsigned char buf[DEC_OP_BUF_SIZE];
+	unsigned char *pt = data_ptr;
+	size_t dec_len;
+	size_t output_length;
+
+	/* Load the key into the PSA key store. */
+	psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_DECRYPT);
+	psa_set_key_algorithm(&attributes, PSA_ALG_CCM);
+	psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
+
+	psa_status = psa_import_key(&attributes, key, key_len, &key_id);
+	if (psa_status != PSA_SUCCESS) {
+		return CRYPTO_ERR_DECRYPTION;
+	}
+
+	psa_status = psa_aead_decrypt_setup(&operation, key_id, PSA_ALG_CCM);
+	if (psa_status != PSA_SUCCESS) {
+		goto err;
+	}
+
+	psa_status = psa_aead_set_nonce(&operation, iv, iv_len);
+	if (psa_status != PSA_SUCCESS) {
+		goto err;
+	}
+
+	psa_status = psa_aead_set_lengths(&operation, 0, len);
+	if (psa_status != PSA_SUCCESS) {
+		goto err;
+	}
+
+	while (len > 0) {
+		dec_len = MIN(sizeof(buf), len);
+
+		/* Perform the decryption. */
+		psa_status = psa_aead_update(&operation, pt, dec_len, buf,
+					     sizeof(buf), &output_length);
+		if (psa_status != PSA_SUCCESS) {
+			goto err;
+		}
+
+		assert(dec_len == output_length);
+
+		memcpy(pt, buf, output_length);
+		pt += output_length;
+		len -= dec_len;
+	}
+
+	/* Verify the tag. */
+	psa_status = psa_aead_verify(&operation, NULL, 0, &output_length, tag, tag_len);
+	if (psa_status == PSA_SUCCESS) {
+		psa_destroy_key(key_id);
+		return CRYPTO_SUCCESS;
+	}
+
+err:
+	psa_aead_abort(&operation);
+	psa_destroy_key(key_id);
+	return CRYPTO_ERR_DECRYPTION;
+}
+#endif /* TF_MBEDTLS_USE_AES_CCM */
+
+#if TF_MBEDTLS_USE_AES_GCM
 static int aes_gcm_decrypt(void *data_ptr, size_t len, const void *key,
 			   unsigned int key_len, const void *iv,
 			   unsigned int iv_len, const void *tag,
@@ -555,7 +649,9 @@ err:
 	psa_destroy_key(key_id);
 	return CRYPTO_ERR_DECRYPTION;
 }
+#endif /* TF_MBEDTLS_USE_AES_GCM */
 
+#if TF_MBEDTLS_USE_AES_AEAD
 /*
  * Authenticated decryption of an image
  */
@@ -570,25 +666,35 @@ static int auth_decrypt(enum crypto_dec_algo dec_algo, void *data_ptr,
 	assert((key_flags & ENC_KEY_IS_IDENTIFIER) == 0);
 
 	switch (dec_algo) {
+#if TF_MBEDTLS_USE_AES_CCM
+	case CRYPTO_CCM_DECRYPT:
+		rc = aes_ccm_decrypt(data_ptr, len, key, key_len, iv, iv_len,
+				     tag, tag_len);
+		if (rc != 0)
+			return rc;
+		break;
+#endif /* TF_MBEDTLS_USE_AES_CCM */
+#if TF_MBEDTLS_USE_AES_GCM
 	case CRYPTO_GCM_DECRYPT:
 		rc = aes_gcm_decrypt(data_ptr, len, key, key_len, iv, iv_len,
 				     tag, tag_len);
 		if (rc != 0)
 			return rc;
 		break;
+#endif /* TF_MBEDTLS_USE_AES_GCM */
 	default:
 		return CRYPTO_ERR_DECRYPTION;
 	}
 
 	return CRYPTO_SUCCESS;
 }
-#endif /* TF_MBEDTLS_USE_AES_GCM */
+#endif /* TF_MBEDTLS_USE_AES_AEAD */
 
 /*
  * Register crypto library descriptor
  */
 #if CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_AND_HASH_CALC
-#if TF_MBEDTLS_USE_AES_GCM
+#if TF_MBEDTLS_USE_AES_AEAD
 REGISTER_CRYPTO_LIB(LIB_NAME, init, verify_signature, verify_hash, calc_hash,
 		    auth_decrypt, NULL, finish);
 #else
@@ -596,7 +702,7 @@ REGISTER_CRYPTO_LIB(LIB_NAME, init, verify_signature, verify_hash, calc_hash,
 		    NULL, NULL, finish);
 #endif
 #elif CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_ONLY
-#if TF_MBEDTLS_USE_AES_GCM
+#if TF_MBEDTLS_USE_AES_AEAD
 REGISTER_CRYPTO_LIB(LIB_NAME, init, verify_signature, verify_hash, NULL,
 		    auth_decrypt, NULL, finish);
 #else

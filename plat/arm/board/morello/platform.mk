@@ -11,8 +11,6 @@ endif
 
 MORELLO_BASE		:=	plat/arm/board/morello
 
-INTERCONNECT_SOURCES	:=	${MORELLO_BASE}/morello_interconnect.c
-
 PLAT_INCLUDES		:=	-I${MORELLO_BASE}/include
 
 MORELLO_CPU_SOURCES	:=	lib/cpus/aarch64/rainier.S
@@ -20,12 +18,13 @@ MORELLO_CPU_SOURCES	:=	lib/cpus/aarch64/rainier.S
 # GIC-600 configuration
 USE_GIC_DRIVER		:=	3
 GICV3_SUPPORT_GIC600	:=	1
+# FEAT_CRC32 is impelemented in the armv8.0 core
+ARM_ARCH_FEATURE	:=	crc
 
 PLAT_BL_COMMON_SOURCES	:=	${MORELLO_BASE}/morello_plat.c		\
 				${MORELLO_BASE}/aarch64/morello_helper.S
 
 BL1_SOURCES		:=	${MORELLO_CPU_SOURCES}			\
-				${INTERCONNECT_SOURCES}			\
 				${MORELLO_BASE}/morello_err.c		\
 				${MORELLO_BASE}/morello_trusted_boot.c	\
 				${MORELLO_BASE}/morello_bl1_setup.c	\
@@ -40,7 +39,6 @@ BL2_SOURCES		:=	${MORELLO_BASE}/morello_security.c	\
 				drivers/arm/css/sds/sds.c
 
 BL31_SOURCES		:=	${MORELLO_CPU_SOURCES}			\
-				${INTERCONNECT_SOURCES}			\
 				${MORELLO_BASE}/morello_bl31_setup.c	\
 				${MORELLO_BASE}/morello_pm.c		\
 				${MORELLO_BASE}/morello_topology.c	\

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023-2024, STMicroelectronics - All Rights Reserved
+ * Copyright (C) 2023-2026, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -38,30 +38,34 @@ static int ddr_power_init(void *fdt, int node)
 	struct ddr3_supply supply;
 
 	ddr3_supply_read(fdt, node, &supply);
-	if ((supply.vdd == NULL) || (supply.vref == NULL) || (supply.vtt == NULL)) {
+	if (supply.vdd == NULL) {
 		return -ENOENT;
 	}
 
 	/*
 	 * DDR3 power on sequence is:
-	 * enable VREF_DDR, VTT_DDR, VPP_DDR
+	 * enable VREF_DDR, VTT_DDR, VDD_DDR
 	 */
 	status = regulator_set_min_voltage(supply.vdd);
 	if (status != 0) {
 		return status;
 	}
 
-	status = regulator_enable(supply.vdd);
-	if (status != 0) {
-		return status;
+	if (supply.vref != NULL) {
+		status = regulator_enable(supply.vref);
+		if (status != 0) {
+			return status;
+		}
 	}
 
-	status = regulator_enable(supply.vref);
-	if (status != 0) {
-		return status;
+	if (supply.vtt != NULL) {
+		status = regulator_enable(supply.vtt);
+		if (status != 0) {
+			return status;
+		}
 	}
 
-	return regulator_enable(supply.vtt);
+	return regulator_enable(supply.vdd);
 }
 #endif /* STM32MP_DDR3_TYPE */
 
@@ -87,15 +91,13 @@ static int ddr_power_init(void *fdt, int node)
 	struct ddr4_supply supply;
 
 	ddr4_supply_read(fdt, node, &supply);
-	if ((supply.vpp == NULL) || (supply.vdd == NULL) || (supply.vref == NULL) ||
-	    (supply.vtt == NULL)) {
+	if ((supply.vpp == NULL) || (supply.vdd == NULL)) {
 		return -ENOENT;
 	}
 
 	/*
 	 * DDR4 power on sequence is:
-	 * enable VPP_DDR
-	 * enable VREF_DDR, VTT_DDR, VPP_DDR
+	 * enable VPP_DDR, VREF_DDR, VTT_DDR, VDD_DDR
 	 */
 	status = regulator_set_min_voltage(supply.vpp);
 	if (status != 0) {
@@ -112,17 +114,21 @@ static int ddr_power_init(void *fdt, int node)
 		return status;
 	}
 
-	status = regulator_enable(supply.vdd);
-	if (status != 0) {
-		return status;
+	if (supply.vref != NULL) {
+		status = regulator_enable(supply.vref);
+		if (status != 0) {
+			return status;
+		}
 	}
 
-	status = regulator_enable(supply.vref);
-	if (status != 0) {
-		return status;
+	if (supply.vtt != NULL) {
+		status = regulator_enable(supply.vtt);
+		if (status != 0) {
+			return status;
+		}
 	}
 
-	return regulator_enable(supply.vtt);
+	return regulator_enable(supply.vdd);
 }
 #endif /* STM32MP_DDR4_TYPE */
 

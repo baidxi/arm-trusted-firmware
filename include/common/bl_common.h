@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -48,6 +48,7 @@
 #define IRQ_AARCH32			U(0xd)
 #define FIQ_AARCH32			U(0xe)
 #define SERROR_AARCH32			U(0xf)
+#define IMPL_DEF			U(0x10)
 
 /*
  * Mapping to connect linker symbols from .ld.S with their counterparts
@@ -146,6 +147,12 @@ IMPORT_SYM(uintptr_t, __BL2_RAM_START__,	BL2_RAM_BASE);
 IMPORT_SYM(uintptr_t, __BL2_RAM_END__,		BL2_RAM_END);
 #endif /* BL2_IN_XIP_MEM */
 
+#if defined (IMAGE_BL31) || defined(IMAGE_BL32)
+IMPORT_SYM(uintptr_t, __PER_CPU_START__,	PER_CPU_START);
+IMPORT_SYM(uintptr_t, __PER_CPU_END__,		PER_CPU_END);
+IMPORT_SYM(uintptr_t, __PER_CPU_UNIT_END__,	PER_CPU_UNIT_END)
+#endif /* IMAGE_BL31 && IMAGE_BL2*/
+
 /*
  * The next 2 constants identify the extents of the coherent memory region.
  * These addresses are used by the MMU setup code and therefore they must be
@@ -156,6 +163,19 @@ IMPORT_SYM(uintptr_t, __BL2_RAM_END__,		BL2_RAM_END);
 #if USE_COHERENT_MEM
 IMPORT_SYM(uintptr_t, __COHERENT_RAM_START__,	BL_COHERENT_RAM_BASE);
 IMPORT_SYM(uintptr_t, __COHERENT_RAM_END__,	BL_COHERENT_RAM_END);
+#endif
+
+#if ENABLE_LFA_BL31
+/* These symbols are needed so the relocatable code can be loaded. */
+IMPORT_SYM(uintptr_t, __LFA_RELOCATABLE_CODE_START__,	LFA_RELOCATABLE_CODE_START);
+IMPORT_SYM(uintptr_t, __LFA_RELOCATABLE_CODE_END__,	LFA_RELOCATABLE_CODE_END);
+IMPORT_SYM(uintptr_t, __LFA_RELOCATABLE_LMA__,		LFA_RELOCATABLE_LMA);
+IMPORT_SYM(uintptr_t, __LFA_RELOCATABLE_DATA_START__,	LFA_RELOCATABLE_DATA_START);
+IMPORT_SYM(uintptr_t, __LFA_RELOCATABLE_DATA_END__,	LFA_RELOCATABLE_DATA_END);
+IMPORT_SYM(uintptr_t, __ERRATA_START__,			ERRATA_START);
+IMPORT_SYM(uintptr_t, __ERRATA_END__,			ERRATA_END);
+IMPORT_SYM(uintptr_t, __CPU_OPS_START__,		CPU_OPS_START);
+IMPORT_SYM(uintptr_t, __CPU_OPS_END__,			CPU_OPS_END);
 #endif
 
 /*******************************************************************************
@@ -181,7 +201,7 @@ struct crypto_heap_info {
  ******************************************************************************/
 int load_auth_image(unsigned int image_id, image_info_t *image_data);
 
-#if TRUSTED_BOARD_BOOT && defined(DYN_DISABLE_AUTH)
+#if TRUSTED_BOARD_BOOT && DYN_DISABLE_AUTH
 /*
  * API to dynamically disable authentication. Only meant for development
  * systems.

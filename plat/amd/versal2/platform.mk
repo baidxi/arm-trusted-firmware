@@ -1,6 +1,6 @@
-# Copyright (c) 2018-2022, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2018-2026, Arm Limited and Contributors. All rights reserved.
 # Copyright (c) 2021-2022, Xilinx, Inc. All rights reserved.
-# Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+# Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
@@ -10,11 +10,14 @@ override NEED_BL1 := no
 override NEED_BL2 := no
 
 # A78 Erratum for SoC
-ERRATA_A78_AE_1941500 := 1
-ERRATA_A78_AE_1951502 := 1
-ERRATA_A78_AE_2376748 := 1
-ERRATA_A78_AE_2395408 := 1
-ERRATA_ABI_SUPPORT    := 1
+ERRATA_A78_AE_1941500     := 1
+ERRATA_A78_AE_1951502     := 1
+ERRATA_A78_AE_2376748     := 1
+ERRATA_A78_AE_2395408     := 1
+ERRATA_A78_AE_3888018     := 1
+ERRATA_A78_AE_4302973     := 1
+ERRATA_ABI_SUPPORT        := 1
+WORKAROUND_CVE_2025_10263 := 1
 
 # Platform Supports Armv8.2 extensions
 ARM_ARCH_MAJOR := 8
@@ -28,7 +31,25 @@ PL011_GENERIC_UART := 1
 IPI_CRC_CHECK := 0
 GIC_ENABLE_V4_EXTN :=  0
 GICV3_SUPPORT_GIC600 := 1
-TFA_NO_PM := 0
+
+# Enable Handoff protocol using transfer lists
+TRANSFER_LIST                   ?= 0
+
+ifeq (${TRANSFER_LIST},1)
+include lib/transfer_list/transfer_list.mk
+endif
+
+ifdef CUSTOM_PKG_PATH
+include plat/amd/common/custom_pkg.mk
+else
+BL31_SOURCES += plat/amd/common/custom_svc_stub.c
+endif
+
+TFA_NO_PM ?= 0
+
+VERSAL2_VARIANT ?= 0
+$(eval $(call add_define_val,VERSAL2_VARIANT,$(VERSAL2_VARIANT)))
+
 CPU_PWRDWN_SGI ?= 6
 $(eval $(call add_define_val,CPU_PWR_DOWN_REQ_INTR,ARM_IRQ_SEC_SGI_${CPU_PWRDWN_SGI}))
 
@@ -37,6 +58,13 @@ override CTX_INCLUDE_AARCH32_REGS    := 0
 # Platform to support Dynamic XLAT Table by default
 override PLAT_XLAT_TABLES_DYNAMIC := 1
 $(eval $(call add_define,PLAT_XLAT_TABLES_DYNAMIC))
+
+# Optionally override non-secure firmware handoff base address
+ifeq (${TRANSFER_LIST},1)
+    ifdef NS_FW_HANDOFF_BASE
+        $(eval $(call add_define,NS_FW_HANDOFF_BASE))
+    endif
+endif
 
 ifdef TFA_NO_PM
    $(eval $(call add_define,TFA_NO_PM))
@@ -81,7 +109,7 @@ $(eval $(call add_define_val,CONSOLE,CONSOLE_ID_${CONSOLE}))
 
 # Runtime console in default console in DEBUG build
 ifeq ($(DEBUG), 1)
-CONSOLE_RUNTIME ?= pl011
+CONSOLE_RUNTIME ?= $(CONSOLE)
 endif
 
 # Runtime console
@@ -96,6 +124,11 @@ endif
 ifeq (${TRANSFER_LIST},0)
 XILINX_OF_BOARD_DTB_ADDR ?= 0x1000000
 $(eval $(call add_define,XILINX_OF_BOARD_DTB_ADDR))
+endif
+
+ifeq (${SPD},spmd)
+SPMC_MANIFEST_DTB_ADDR ?= 0x9800000
+$(eval $(call add_define,SPMC_MANIFEST_DTB_ADDR))
 endif
 
 PLAT_INCLUDES		:=	-Iinclude/plat/arm/common/			\
@@ -126,16 +159,9 @@ PLAT_BL_COMMON_SOURCES	:=	\
 				${XLAT_TABLES_LIB_SRCS}
 
 BL31_SOURCES		+=	drivers/arm/cci/cci.c				\
-				lib/cpus/aarch64/cortex_a78_ae.S		\
+				lib/cpus/aarch64/cortex_a78ae.S		\
 				lib/cpus/aarch64/cortex_a78.S			\
-				plat/common/plat_psci_common.c			\
-				drivers/scmi-msg/base.c				\
-				drivers/scmi-msg/entry.c			\
-				drivers/scmi-msg/smt.c				\
-				drivers/scmi-msg/clock.c			\
-				drivers/scmi-msg/power_domain.c			\
-				drivers/scmi-msg/reset_domain.c			\
-				${PLAT_PATH}/scmi.c
+				plat/common/plat_psci_common.c
 
 ifeq ($(TFA_NO_PM), 0)
 BL31_SOURCES		+=	plat/xilinx/common/pm_service/pm_api_sys.c	\
@@ -161,24 +187,38 @@ BL31_SOURCES		+=	common/fdt_wrappers.c                           \
 				${PLAT_PATH}/sip_svc_setup.c			\
 				${PLAT_PATH}/gicv3.c
 
+ifeq (${SPD},spmd)
+BL31_SOURCES		+=	plat/common/plat_spmd_manifest.c        \
+				common/uuid.c                           \
+				${LIBFDT_SRCS}                          \
+				${FDT_WRAPPERS_SOURCES}
+
+ARM_SPMC_MANIFEST_DTS	:=	${PLAT_PATH}/spmc_sel1_optee_manifest.dts
+
+FDT_SOURCES		+=	${ARM_SPMC_MANIFEST_DTS}
+
+VERSAL2_TOS_FW_CONFIG	:=	${BUILD_PLAT}/fdts/$(notdir $(basename ${ARM_SPMC_MANIFEST_DTS})).dtb
+
+$(eval $(call TOOL_ADD_PAYLOAD,${VERSAL2_TOS_FW_CONFIG},--tos-fw-config,${VERSAL2_TOS_FW_CONFIG}))
+endif
 
 ifeq ($(DEBUG),1)
 BL31_SOURCES            +=      ${PLAT_PATH}/plat_ocm_coherency.c
 endif
 
-ifeq (${ERRATA_ABI_SUPPORT}, 1)
-# enable the cpu macros for errata abi interface
-CORTEX_A78_AE_H_INC     := 1
-$(eval $(call add_define, CORTEX_A78_AE_H_INC))
+# PLAT_IPI_ID_APU
+ifdef PLAT_IPI_ID_APU
+ifeq (${PLAT_IPI_ID_APU}, $(filter ${PLAT_IPI_ID_APU},2 3 4 5 6 7))
+$(eval $(call add_define,PLAT_IPI_ID_APU))
+else
+$(error "Please define proper PLAT_IPI_ID_APU")
+endif
 endif
 
-# Enable Handoff protocol using transfer lists
-TRANSFER_LIST                   ?= 0
-
 ifeq (${TRANSFER_LIST},1)
-include lib/transfer_list/transfer_list.mk
 BL31_SOURCES           +=	plat/amd/common/plat_fdt.c
 BL31_SOURCES           +=	plat/amd/common/plat_xfer_list.c
+BL31_SOURCES           +=	plat/amd/versal2/pm_service/pm_tl_client_ipi.c
 else
 BL31_SOURCES           +=	plat/xilinx/common/plat_fdt.c
 endif

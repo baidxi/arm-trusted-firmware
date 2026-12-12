@@ -11,6 +11,8 @@ Performance & Testing
    psci-performance-methodology
    tsp
    performance-monitoring-unit
+   unit-tests
+   branch-record-buffer
 
 --------------
 

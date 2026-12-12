@@ -23,13 +23,16 @@ void plat_gic_cpuif_enable(void);
 void plat_gic_cpuif_disable(void);
 void plat_gic_pcpu_init(void);
 
-void __dead2 imx_system_off(void);
-void __dead2 imx_system_reset(void);
+void imx_system_off(void);
+void imx_system_reset(void);
 int imx_validate_power_state(unsigned int power_state,
 			psci_power_state_t *req_state);
 void imx_get_sys_suspend_power_state(psci_power_state_t *req_state);
 bool imx_is_wakeup_src_irqsteer(void);
 void plat_gic_save(unsigned int proc_num, struct plat_gic_ctx *ctx);
 void plat_gic_restore(unsigned int proc_num, struct plat_gic_ctx *ctx);
+
+void imx_gicv3_distif_cpu_clear(void);
+void imx_gicv3_rdistif_cpu_clear(unsigned int proc_num);
 
 #endif /* PLAT_IMX8_H */

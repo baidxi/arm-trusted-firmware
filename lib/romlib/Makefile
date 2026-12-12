@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2018-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2018-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -13,17 +13,21 @@ BUILD_DIR   = $(BUILD_PLAT)/romlib
 LIB_DIR     = $(BUILD_PLAT)/lib
 WRAPPER_DIR = $(BUILD_PLAT)/libwrapper
 LIBS        = $(LIB_DIR)/libfdt.a $(LIB_DIR)/libc.a
-INC         = $(INCLUDES:-I%=-I../../%)
-PPFLAGS     = $(INC) $(DEFINES) -P -x assembler-with-cpp -D__LINKER__ -MD -MP -MT $(BUILD_DIR)/romlib.ld
+INC         = $(foreach inc,$(INCLUDES),$(if $(filter -I/%,$(inc)),$(inc),$(patsubst -I%,-I../../%,$(inc))))
+PPFLAGS     = $(INC) -include $(call shell-quote,$(config-header)) -P -x assembler-with-cpp -D__LINKER__ -MD -MP -MT $(BUILD_DIR)/romlib.ld
 OBJS        = $(BUILD_DIR)/jmptbl.o $(BUILD_DIR)/init.o
 MAPFILE     = $(BUILD_PLAT)/romlib/romlib.map
 
 PROCESSED_JMPTBL = ../../$(PLAT_DIR)/jmptbl.i
 
 # Determine if mbedtls is needed
-ifneq ($(filter $(CRYPTO_SUPPORT),1 2 3),)
+ifneq ($(CRYPTO_LIB),)
     PROCESSED_JMPTBL = $(BUILD_DIR)/jmptbl_processed.i
     CRYPTO_JMPTBL = ../../$(PLAT_DIR)/jmptbl.i ../../$(PLAT_DIR)/jmptbl_mbedtls.i
+
+    ifneq ($(filter rsa rsa+ecdsa,$(TF_MBEDTLS_KEY_ALG)),)
+        CRYPTO_JMPTBL += ../../$(PLAT_DIR)/jmptbl_mbedtls_rsa.i
+    endif
 
     ifeq (${PSA_CRYPTO},1)
         CRYPTO_JMPTBL += ../../$(PLAT_DIR)/jmptbl_mbedtls_psa.i
@@ -31,14 +35,15 @@ ifneq ($(filter $(CRYPTO_SUPPORT),1 2 3),)
 
     $(shell mkdir -p $(BUILD_DIR) && cat $(CRYPTO_JMPTBL) > $(PROCESSED_JMPTBL))
 
-    LIBS += $(LIB_DIR)/libmbedtls.a
+    LIBS += $(BUILD_PLAT)/mbedtls-install/lib/libmbedx509.a
+    LIBS += $(BUILD_PLAT)/mbedtls-install/lib/libmbedcrypto.a
 endif
 
 ifneq ($(PLAT_DIR),)
     # Generate wrapper sources and objects
     WRAPPER_SOURCES = $(sort $(shell $(ROMLIB_GEN) genwrappers -b $\
                 $(WRAPPER_DIR) --list $(PROCESSED_JMPTBL)))
-    WRAPPER_OBJS = $(WRAPPER_SOURCES:.s=.o)
+    WRAPPER_OBJS = $(WRAPPER_DIR)/jmpvar.o $(WRAPPER_SOURCES:.s=.o)
 endif
 
 LDFLAGS := -Wl,--gc-sections -nostdlib
@@ -57,17 +62,17 @@ endif
 
 all: $(BUILD_DIR)/romlib.bin $(BUILD_DIR)/romlib.ldflags $(LIB_DIR)/libwrappers.a
 
-%.o: %.s | $$(@D)/
+$(filter-out %/jmptbl.o,$(OBJS)): $(BUILD_DIR)/%.o: %.s | $$(@D)/
 	$(s)echo "  AS      $@"
-	$(q)$(aarch64-as) -c $(ASFLAGS) -o $@ $<
+	$(q)$(aarch64-cc) -c $(ASFLAGS) -o $@ $<
 
-$(BUILD_DIR)/%.o: %.s | $$(@D)/
+$(BUILD_DIR)/jmptbl.o: $(BUILD_DIR)/jmptbl.s | $$(@D)/
 	$(s)echo "  AS      $@"
-	$(q)$(aarch64-as) -c $(ASFLAGS) -o $@ $<
+	$(q)$(aarch64-cc) -c $(ASFLAGS) -o $@ $<
 
-$(BUILD_DIR)/romlib.ld: romlib.ld.S | $$(@D)/
+$(BUILD_DIR)/romlib.ld: romlib.ld.S $(config-header) | $$(@D)/
 	$(s)echo "  PP      $@"
-	$(q)$(aarch64-cpp) -E $(PPFLAGS) -o $@ romlib.ld.S
+	$(q)$(aarch64-cc) -E $(PPFLAGS) -o $@ romlib.ld.S
 
 $(BUILD_DIR)/romlib.elf: $(OBJS) $(BUILD_DIR)/romlib.ld | $$(@D)/
 	$(s)echo "  LD      $@"
@@ -81,19 +86,21 @@ $(WRAPPER_DIR)/jmpvar.s: $(BUILD_DIR)/romlib.elf | $$(@D)/
 	$(s)echo "  VAR     $@"
 	$(q)$(ROMLIB_GEN) genvar --output $@ $<
 
-$(LIB_DIR)/libwrappers.a: $(WRAPPER_DIR)/jmpvar.o $(WRAPPER_OBJS) | $$(@D)/
-	$(s)echo "  AR      $@"
-	$(q)$(aarch64-ar) -rc $@ $(WRAPPER_DIR)/jmpvar.o $(WRAPPER_OBJS)
+$(WRAPPER_OBJS): $(WRAPPER_DIR)/%.o: $(WRAPPER_DIR)/%.s | $$(@D)/
+	$(s)echo "  AS      $@"
+	$(q)$(aarch64-cc) -c $(ASFLAGS) -o $@ $<
+
+$(LIB_DIR)/libwrappers.a: $(WRAPPER_OBJS) | $$(@D)/
+	@echo "  AR      $@"
+	$(Q)$(aarch64-ar) -rc $@ $(WRAPPER_OBJS)
 
 $(BUILD_DIR)/jmptbl.i: $(PROCESSED_JMPTBL) | $$(@D)/
 	$(s)echo "  PRE     $@"
 	$(q)$(ROMLIB_GEN) pre --output $@ --deps $(BUILD_DIR)/jmptbl.d $<
 
-$(WRAPPER_SOURCES) $&: $(PROCESSED_JMPTBL) | $$(@D)/
+$(WRAPPER_SOURCES) &: $(PROCESSED_JMPTBL) | $$(@D)/
 	$(s)echo "  WRP     $<"
 	$(q)$(ROMLIB_GEN) genwrappers --bti=$(ENABLE_BTI) -b $(WRAPPER_DIR) $<
-
-$(WRAPPER_OBJS): $(WRAPPER_DIR)/%.o: $(WRAPPER_DIR)/%.s | $$(@D)/
 
 $(BUILD_DIR)/jmptbl.s: $(PROCESSED_JMPTBL) | $$(@D)/
 	$(s)echo "  TBL     $@"

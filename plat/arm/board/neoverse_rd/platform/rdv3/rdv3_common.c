@@ -1,19 +1,20 @@
 /*
- * Copyright (c) 2024-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2024-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+#include <stdint.h>
+
 #include <common/debug.h>
 #include <drivers/arm/gic600_multichip.h>
 #include <drivers/arm/mhu.h>
-#include <drivers/arm/rse_comms.h>
+#include <drivers/arm/sfcp.h>
 #include <plat/arm/common/plat_arm.h>
 #include <plat/common/platform.h>
+#include <services/firme_svc.h>
 #include <platform_def.h>
 #include <nrd_plat.h>
-#include <rdv3_mhuv3.h>
-#include <rdv3_rse_comms.h>
 
 unsigned int plat_arm_nrd_get_platform_id(void)
 {
@@ -190,26 +191,20 @@ int plat_rmmd_load_manifest(struct rmm_manifest *manifest)
 /*
  * Update encryption key associated with @mecid.
  */
-int plat_rmmd_mecid_key_update(uint16_t mecid)
+int plat_firme_mec_refresh(uint16_t mecid, uint8_t reason)
 {
 	/*
 	 * RDV3 does not support FEAT_MEC.
-	 * This empty hook is for compilation to succeed.
+	 * FIXME: This hook is needed to maintain backward compatibility with RMMD. Drop once we
+	 * have more fine grained control over what services are exposed and how.
 	 */
 	return 0;
 }
 
-int plat_rse_comms_init(void)
+uint8_t plat_firme_get_common_mecid_width(void)
 {
-	struct mhu_addr mhu_addresses;
-
-	/* Get sender and receiver frames for AP-RSE communication */
-	mhu_v3_get_secure_device_base(&mhu_addresses.sender_base, true);
-	mhu_v3_get_secure_device_base(&mhu_addresses.receiver_base, false);
-
-	VERBOSE("Initializing the rse_comms now\n");
-	/* Initialize the communication channel between AP and RSE */
-	return rse_mbx_init(&mhu_addresses);
+	/* RDV3 does not support FEAT_MEC. */
+	return 0U;
 }
 
 int plat_spmd_handle_group0_interrupt(uint32_t intid)

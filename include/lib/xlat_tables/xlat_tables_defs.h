@@ -171,13 +171,16 @@
 #define ACCESS_FLAG_SHIFT		10
 /* The not global bit, nG */
 #define NOT_GLOBAL_SHIFT		11
-/* The Non-secure Extension bit, NSE */
-#define NSE_SHIFT			11
 /* Contiguous hint bit. */
 #define CONT_HINT_SHIFT			52
 /* Execute-never bits, XN. */
 #define PXN_SHIFT			53
 #define XN_SHIFT			54
 #define UXN_SHIFT			XN_SHIFT
+
+/* Store control for valid capabilities */
+#define SC_BIT				(ULL(1) << 60)
+/* Load control for valid capabilities */
+#define LC0_BIT				(ULL(1) << 61)
 
 #endif /* XLAT_TABLES_DEFS_H */

@@ -11,3 +11,4 @@ MODULE := armv${CONFIG_MTK_PM_ARCH}
 LOCAL_SRCS-y := ${LOCAL_DIR}/pwr_ctrl.c
 
 $(eval $(call MAKE_MODULE,$(MODULE),$(LOCAL_SRCS-y),$(MTK_BL)))
+$(eval $(call add_defined_option,CONFIG_MTK_BOOKER))

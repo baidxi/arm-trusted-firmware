@@ -1,21 +1,23 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <assert.h>
+#include <stdbool.h>
 #include <string.h>
+
+#include <plat/arm/common/plat_arm.h>
+#include <plat/arm/css/common/css_pm.h>
+#include <plat/common/platform.h>
+#include <platform_def.h>
 
 #include <arch_helpers.h>
 #include <common/debug.h>
 #include <drivers/arm/css/css_scp.h>
 #include <drivers/arm/css/scmi.h>
 #include <lib/mmio.h>
-#include <plat/arm/common/plat_arm.h>
-#include <plat/arm/css/common/css_pm.h>
-#include <plat/common/platform.h>
-#include <platform_def.h>
 
 /*
  * This file implements the SCP helper functions using SCMI protocol.
@@ -54,6 +56,18 @@
 		(((_power_state) >> (SCMI_PWR_STATE_LVL_WIDTH * (_level))) &	\
 				SCMI_PWR_STATE_LVL_MASK)
 
+#if CSS_SCP_SUSPEND_GRACEFUL
+#define	CSS_SCP_SUSPEND_REQ_FLAG	SCMI_SYS_PWR_GRACEFUL_REQ
+#else
+#define	CSS_SCP_SUSPEND_REQ_FLAG	SCMI_SYS_PWR_FORCEFUL_REQ
+#endif
+
+#if CSS_SCP_SYSTEM_OFF_GRACEFUL
+#define	CSS_SCP_SYSTEM_OFF_REQ_FLAG	SCMI_SYS_PWR_GRACEFUL_REQ
+#else
+#define	CSS_SCP_SYSTEM_OFF_REQ_FLAG	SCMI_SYS_PWR_FORCEFUL_REQ
+#endif
+
 /*
  * The SCMI power state enumeration for a power domain level
  */
@@ -73,33 +87,16 @@ static void *scmi_handles[PLAT_ARM_SCMI_CHANNEL_COUNT];
 static scmi_channel_t scmi_channels[PLAT_ARM_SCMI_CHANNEL_COUNT];
 
 /*
- * Channel ID for the default SCMI channel.
- * The default channel is used to issue SYSTEM level SCMI requests and is
- * initialized to the channel which has the boot cpu as its resource.
- */
-static uint32_t default_scmi_channel_id;
-
-/*
  * TODO: Allow use of channel specific lock instead of using a single lock for
  * all the channels.
  */
 ARM_SCMI_INSTANTIATE_LOCK;
 
-/*
- * Function to obtain the SCMI Domain ID and SCMI Channel number from the linear
- * core position. The SCMI Channel number is encoded in the upper 16 bits and
- * the Domain ID is encoded in the lower 16 bits in each entry of the mapping
- * array exported by the platform.
- */
-static void css_scp_core_pos_to_scmi_channel(unsigned int core_pos,
-		unsigned int *scmi_domain_id, unsigned int *scmi_channel_id)
+static inline void css_scp_set_state_pwr_lvl(uint32_t *pwr_state, unsigned int lvl)
 {
-	unsigned int composite_id;
+    unsigned int max_lvl = (lvl == 0U) ? 0U : (lvl - 1U);
 
-	composite_id = plat_css_core_pos_to_scmi_dmn_id_map[core_pos];
-
-	*scmi_channel_id = GET_SCMI_CHANNEL_ID(composite_id);
-	*scmi_domain_id = GET_SCMI_DOMAIN_ID(composite_id);
+    SCMI_SET_PWR_STATE_MAX_PWR_LVL(*pwr_state, max_lvl);
 }
 
 /*
@@ -111,15 +108,16 @@ void css_scp_suspend(const struct psci_power_state *target_state)
 	int ret;
 
 	/* At least power domain level 0 should be specified to be suspended */
-	assert(target_state->pwr_domain_state[ARM_PWR_LVL0] ==
-						ARM_LOCAL_STATE_OFF);
+	assert(target_state->pwr_domain_state[ARM_PWR_LVL0] >=
+						ARM_LOCAL_STATE_MIN_OFF);
 
 	/* Check if power down at system power domain level is requested */
 	if (css_system_pwr_state(target_state) == ARM_LOCAL_STATE_OFF) {
 		/* Issue SCMI command for SYSTEM_SUSPEND on all SCMI channels */
 		ret = scmi_sys_pwr_state_set(
-				scmi_handles[default_scmi_channel_id],
-				SCMI_SYS_PWR_FORCEFUL_REQ, SCMI_SYS_PWR_SUSPEND);
+			scmi_handles[plat_css_core_pos_to_scmi_channel_id(
+				plat_my_core_pos(), SCMI_SYS_PWR_PROTO_ID)],
+			CSS_SCP_SUSPEND_REQ_FLAG, SCMI_SYS_PWR_SUSPEND);
 		if (ret != SCMI_E_SUCCESS) {
 			ERROR("SCMI system power domain suspend return 0x%x unexpected\n",
 					ret);
@@ -154,12 +152,13 @@ void css_scp_suspend(const struct psci_power_state *target_state)
 						scmi_power_state_off);
 	}
 
-	SCMI_SET_PWR_STATE_MAX_PWR_LVL(scmi_pwr_state, lvl - 1);
+	css_scp_set_state_pwr_lvl(&scmi_pwr_state, lvl);
 
-	css_scp_core_pos_to_scmi_channel(plat_my_core_pos(),
-			&domain_id, &channel_id);
-	ret = scmi_pwr_state_set(scmi_handles[channel_id],
-		domain_id, scmi_pwr_state);
+	channel_id = plat_css_core_pos_to_scmi_channel_id(
+		plat_my_core_pos(), SCMI_PWR_DMN_PROTO_ID);
+	domain_id = plat_css_core_pos_to_scmi_dmn_id_map[plat_my_core_pos()];
+	ret = scmi_pwr_state_set(scmi_handles[channel_id], domain_id,
+				 scmi_pwr_state);
 
 	if (ret != SCMI_E_SUCCESS) {
 		ERROR("SCMI set power state command return 0x%x unexpected\n",
@@ -180,8 +179,8 @@ void css_scp_off(const struct psci_power_state *target_state)
 	uint32_t scmi_pwr_state = 0;
 
 	/* At-least the CPU level should be specified to be OFF */
-	assert(target_state->pwr_domain_state[ARM_PWR_LVL0] ==
-							ARM_LOCAL_STATE_OFF);
+	assert(target_state->pwr_domain_state[ARM_PWR_LVL0] >=
+							ARM_LOCAL_STATE_MIN_OFF);
 
 	/* PSCI CPU OFF cannot be used to turn OFF system power domain */
 	assert(css_system_pwr_state(target_state) == ARM_LOCAL_STATE_RUN);
@@ -190,18 +189,19 @@ void css_scp_off(const struct psci_power_state *target_state)
 		if (target_state->pwr_domain_state[lvl] == ARM_LOCAL_STATE_RUN)
 			break;
 
-		assert(target_state->pwr_domain_state[lvl] ==
-							ARM_LOCAL_STATE_OFF);
+		assert(target_state->pwr_domain_state[lvl] >=
+							ARM_LOCAL_STATE_MIN_OFF);
 		SCMI_SET_PWR_STATE_LVL(scmi_pwr_state, lvl,
 				scmi_power_state_off);
 	}
 
-	SCMI_SET_PWR_STATE_MAX_PWR_LVL(scmi_pwr_state, lvl - 1);
+	css_scp_set_state_pwr_lvl(&scmi_pwr_state, lvl);
 
-	css_scp_core_pos_to_scmi_channel(plat_my_core_pos(),
-			&domain_id, &channel_id);
-	ret = scmi_pwr_state_set(scmi_handles[channel_id],
-		domain_id, scmi_pwr_state);
+	channel_id = plat_css_core_pos_to_scmi_channel_id(
+		plat_my_core_pos(), SCMI_PWR_DMN_PROTO_ID);
+	domain_id = plat_css_core_pos_to_scmi_dmn_id_map[plat_my_core_pos()];
+	ret = scmi_pwr_state_set(scmi_handles[channel_id], domain_id,
+				 scmi_pwr_state);
 	if (ret != SCMI_E_QUEUED && ret != SCMI_E_SUCCESS) {
 		ERROR("SCMI set power state command return 0x%x unexpected\n",
 				ret);
@@ -223,15 +223,16 @@ void css_scp_on(u_register_t mpidr)
 		SCMI_SET_PWR_STATE_LVL(scmi_pwr_state, lvl,
 				scmi_power_state_on);
 
-	SCMI_SET_PWR_STATE_MAX_PWR_LVL(scmi_pwr_state, lvl - 1);
+	css_scp_set_state_pwr_lvl(&scmi_pwr_state, lvl);
 
 	core_pos = (unsigned int)plat_core_pos_by_mpidr(mpidr);
 	assert(core_pos < PLATFORM_CORE_COUNT);
 
-	css_scp_core_pos_to_scmi_channel(core_pos, &domain_id,
-			&channel_id);
-	ret = scmi_pwr_state_set(scmi_handles[channel_id],
-		domain_id, scmi_pwr_state);
+	channel_id = plat_css_core_pos_to_scmi_channel_id(
+		core_pos, SCMI_PWR_DMN_PROTO_ID);
+	domain_id = plat_css_core_pos_to_scmi_dmn_id_map[core_pos];
+	ret = scmi_pwr_state_set(scmi_handles[channel_id], domain_id,
+				 scmi_pwr_state);
 	if (ret != SCMI_E_QUEUED && ret != SCMI_E_SUCCESS) {
 		ERROR("SCMI set power state command return 0x%x unexpected\n",
 				ret);
@@ -260,9 +261,11 @@ int css_scp_get_power_state(u_register_t mpidr, unsigned int power_level)
 	cpu_idx = (unsigned int)plat_core_pos_by_mpidr(mpidr);
 	assert(cpu_idx < PLATFORM_CORE_COUNT);
 
-	css_scp_core_pos_to_scmi_channel(cpu_idx, &domain_id, &channel_id);
-	ret = scmi_pwr_state_get(scmi_handles[channel_id],
-		domain_id, &scmi_pwr_state);
+	channel_id = plat_css_core_pos_to_scmi_channel_id(
+		cpu_idx, SCMI_PWR_DMN_PROTO_ID);
+	domain_id = plat_css_core_pos_to_scmi_dmn_id_map[cpu_idx];
+	ret = scmi_pwr_state_get(scmi_handles[channel_id], domain_id,
+				 &scmi_pwr_state);
 
 	if (ret != SCMI_E_SUCCESS) {
 		WARN("SCMI get power state command return 0x%x unexpected\n",
@@ -319,28 +322,17 @@ void css_scp_system_off(int state)
 	}
 
 	/*
-	 * Disable GIC CPU interface to prevent pending interrupt from waking
-	 * up the AP from WFI.
+	 * Issue SCMI command.
 	 */
-	gic_cpuif_disable(core_pos);
-	gic_pcpu_off(core_pos);
-
-	/*
-	 * Issue SCMI command. First issue a graceful
-	 * request and if that fails force the request.
-	 */
-	ret = scmi_sys_pwr_state_set(scmi_handles[default_scmi_channel_id],
-			SCMI_SYS_PWR_FORCEFUL_REQ,
-			state);
-
+	ret = scmi_sys_pwr_state_set(
+		scmi_handles[plat_css_core_pos_to_scmi_channel_id(
+			core_pos, SCMI_SYS_PWR_PROTO_ID)],
+		CSS_SCP_SYSTEM_OFF_REQ_FLAG, state);
 	if (ret != SCMI_E_SUCCESS) {
 		ERROR("SCMI system power state set 0x%x returns unexpected 0x%x\n",
 			state, ret);
 		panic();
 	}
-
-	/* Powerdown of primary core */
-	psci_pwrdown_cpu_start(PLAT_MAX_PWR_LVL);
 }
 
 /*
@@ -359,52 +351,83 @@ void css_scp_sys_reboot(void)
 	css_scp_system_off(SCMI_SYS_PWR_COLD_RESET);
 }
 
-static int scmi_ap_core_init(scmi_channel_t *ch)
+static int css_scmi_protocol_init(scmi_channel_t *ch)
 {
+	struct scmi_protocol_init {
+		scmi_protocol_init_fn_t init;
+		uint32_t protocol_id;
+		bool matched;
+	};
+
+	struct scmi_protocol_init protocols[] = {
+		{
+			.protocol_id = SCMI_PWR_DMN_PROTO_ID,
+			.init = scmi_pwr_init,
+		},
+		{
+			.protocol_id = SCMI_SYS_PWR_PROTO_ID,
+			.init = scmi_sys_pwr_init,
+		},
+
 #if PROGRAMMABLE_RESET_ADDRESS
-	uint32_t version;
+		{
+			.protocol_id = SCMI_AP_CORE_PROTO_ID,
+			.init = scmi_ap_core_init,
+		},
+#endif
+	};
+
 	int ret;
 
-	ret = scmi_proto_version(ch, SCMI_AP_CORE_PROTO_ID, &version);
-	if (ret != SCMI_E_SUCCESS) {
-		WARN("SCMI AP core protocol version message failed\n");
-		return -1;
+	size_t protocol_idx;
+	unsigned int core_pos;
+	unsigned int channel_id;
+
+	/* Discover protocols routed to this channel across all cores. */
+	for (protocol_idx = 0U; protocol_idx < ARRAY_SIZE(protocols);
+	     protocol_idx++) {
+		for (core_pos = 0U; core_pos < PLATFORM_CORE_COUNT;
+		     core_pos++) {
+			channel_id = plat_css_core_pos_to_scmi_channel_id(
+				core_pos, protocols[protocol_idx].protocol_id);
+			if (&scmi_channels[channel_id] == ch) {
+				protocols[protocol_idx].matched = true;
+			}
+		}
 	}
 
-	if (!is_scmi_version_compatible(SCMI_AP_CORE_PROTO_VER, version)) {
-		WARN("SCMI AP core protocol version 0x%x incompatible with driver version 0x%x\n",
-			version, SCMI_AP_CORE_PROTO_VER);
-		return -1;
+	/* Initialize each routed protocol once for this channel. */
+	for (protocol_idx = 0U; protocol_idx < ARRAY_SIZE(protocols);
+	     protocol_idx++) {
+		if (protocols[protocol_idx].matched) {
+			ret = protocols[protocol_idx].init(ch);
+			if (ret != 0) {
+				return ret;
+			}
+		}
 	}
-	INFO("SCMI AP core protocol version 0x%x detected\n", version);
-#endif
+
 	return 0;
 }
 
 void __init plat_arm_pwrc_setup(void)
 {
-	unsigned int composite_id, idx;
+	unsigned int idx;
 
 	for (idx = 0; idx < PLAT_ARM_SCMI_CHANNEL_COUNT; idx++) {
 		INFO("Initializing SCMI driver on channel %d\n", idx);
 
 		scmi_channels[idx].info = plat_css_get_scmi_info(idx);
 		scmi_channels[idx].lock = ARM_SCMI_LOCK_GET_INSTANCE;
-		scmi_handles[idx] = scmi_init(&scmi_channels[idx]);
+
+		scmi_handles[idx] =
+			scmi_init(&scmi_channels[idx], css_scmi_protocol_init);
 
 		if (scmi_handles[idx] == NULL) {
 			ERROR("SCMI Initialization failed on channel %d\n", idx);
 			panic();
 		}
-
-		if (scmi_ap_core_init(&scmi_channels[idx]) < 0) {
-			ERROR("SCMI AP core protocol initialization failed\n");
-			panic();
-		}
 	}
-
-	composite_id = plat_css_core_pos_to_scmi_dmn_id_map[plat_my_core_pos()];
-	default_scmi_channel_id = GET_SCMI_CHANNEL_ID(composite_id);
 }
 
 /******************************************************************************
@@ -416,7 +439,8 @@ const plat_psci_ops_t *css_scmi_override_pm_ops(plat_psci_ops_t *ops)
 {
 	uint32_t msg_attr;
 	int ret;
-	void *scmi_handle = scmi_handles[default_scmi_channel_id];
+	void *scmi_handle = scmi_handles[plat_css_core_pos_to_scmi_channel_id(
+		plat_my_core_pos(), SCMI_PWR_DMN_PROTO_ID)];
 
 	assert(scmi_handle);
 
@@ -436,6 +460,9 @@ const plat_psci_ops_t *css_scmi_override_pm_ops(plat_psci_ops_t *ops)
 				SCMI_PWR_STATE_GET_MSG, &msg_attr);
 	if (ret != SCMI_E_SUCCESS)
 		ops->get_node_hw_state = NULL;
+
+	scmi_handle = scmi_handles[plat_css_core_pos_to_scmi_channel_id(
+		plat_my_core_pos(), SCMI_SYS_PWR_PROTO_ID)];
 
 	/* Check if the SCMI SYSTEM_POWER_STATE_SET message is supported */
 	ret = scmi_proto_msg_attr(scmi_handle, SCMI_SYS_PWR_PROTO_ID,
@@ -477,13 +504,30 @@ int css_system_reset2(int is_vendor, int reset_type, u_register_t cookie)
 #if PROGRAMMABLE_RESET_ADDRESS
 void plat_arm_program_trusted_mailbox(uintptr_t address)
 {
-	int ret, i;
+	int ret;
 
-	for (i = 0; i < PLAT_ARM_SCMI_CHANNEL_COUNT; i++) {
-		assert(scmi_handles[i]);
+	unsigned int channel_id, core_pos;
+	bool routed_channels[PLAT_ARM_SCMI_CHANNEL_COUNT] = { false };
 
-		ret = scmi_ap_core_set_reset_addr(scmi_handles[i], address,
-				SCMI_AP_CORE_LOCK_ATTR);
+	/* Discover AP Core channels routed across all cores. */
+	for (core_pos = 0U; core_pos < PLATFORM_CORE_COUNT; core_pos++) {
+		channel_id = plat_css_core_pos_to_scmi_channel_id(
+			core_pos, SCMI_AP_CORE_PROTO_ID);
+		routed_channels[channel_id] = true;
+	}
+
+	/* Program the reset address once for each routed channel. */
+	for (channel_id = 0U; channel_id < PLAT_ARM_SCMI_CHANNEL_COUNT;
+	     channel_id++) {
+		if (!routed_channels[channel_id]) {
+			continue;
+		}
+
+		assert(scmi_handles[channel_id]);
+
+		ret = scmi_ap_core_set_reset_addr(scmi_handles[channel_id],
+						  address,
+						  SCMI_AP_CORE_LOCK_ATTR);
 		if (ret != SCMI_E_SUCCESS) {
 			ERROR("CSS: Failed to program reset address: %d\n", ret);
 			panic();

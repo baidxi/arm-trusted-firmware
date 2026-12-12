@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2022-2023, Intel Corporation. All rights reserved.
- * Copyright (c) 2024, Altera Corporation. All rights reserved.
+ * Copyright (c) 2024-2025, Altera Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -39,11 +39,7 @@ void sd_host_adma_prepare(struct cdns_idmac_desc *desc_ptr, uintptr_t buf,
 struct cdns_sdmmc_params cdns_params;
 struct cdns_sdmmc_combo_phy sdmmc_combo_phy_reg;
 struct cdns_sdmmc_sdhc sdmmc_sdhc_reg;
-#ifdef CONFIG_DMA_ADDR_T_64BIT
-struct cdns_idmac_desc cdns_desc[CONFIG_CDNS_DESC_COUNT];
-#else
-struct cdns_idmac_desc cdns_desc[CONFIG_CDNS_DESC_COUNT] __aligned(32);
-#endif
+struct cdns_idmac_desc cdns_desc[CONFIG_CDNS_DESC_COUNT] __aligned(8);
 
 bool data_cmd;
 
@@ -57,6 +53,9 @@ int cdns_wait_ics(uint16_t timeout, uint32_t cdn_srs_res)
 	do {
 		data = mmio_read_32(cdn_srs_res);
 		count++;
+
+		/* delay 300us to prevent CPU polling too frequently */
+		udelay(300);
 		if (count >= timeout) {
 			return -ETIMEDOUT;
 		}
@@ -129,6 +128,14 @@ int cdns_program_phy_reg(struct cdns_sdmmc_combo_phy *combo_phy_reg,
 		}
 	} while (((mmio_read_32(cdns_params.reg_base + SDHC_CDNS_HRS00) &
 		SDHC_CDNS_HRS00_SWR) == 1));
+
+	/*
+	 * Targets without a modelled combo-PHY (e.g. Simics km-hps-sdmmc) cannot
+	 * program or read back the HRS04/HRS05 PHY registers, so skip PHY setup.
+	 */
+	if ((cdns_params.quirks & CDNS_SDMMC_QUIRK_NO_PHY_INIT) != 0U) {
+		return 0;
+	}
 
 	/* Step 1, switch on DLL_RESET */
 	value = mmio_read_32(cdns_params.reg_base + SDHC_CDNS_HRS09);
@@ -263,7 +270,7 @@ void cdns_host_set_clk(uint32_t clk)
 	uint32_t sdclkfsval = 0;
 	uint32_t dtcvval = 0xE;
 
-	sdclkfsval = (SD_HOST_CLK / 2) / clk;
+	sdclkfsval = (cdns_params.sdmclk / 2) / clk;
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS11, 0);
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS11,
 			(dtcvval << SDMMC_CDN_DTCV) | (sdclkfsval << SDMMC_CDN_SDCLKFS) |
@@ -294,6 +301,11 @@ void cdns_host_set_clk(uint32_t clk)
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS11, (dtcvval << SDMMC_CDN_DTCV) |
 			(sdclkfsval << SDMMC_CDN_SDCLKFS) | (1 << SDMMC_CDN_ICE) |
 			(1 << SDMMC_CDN_SDCE));
+
+	ret = cdns_wait_ics(5000, cdns_params.reg_base + SDHC_CDNS_SRS11);
+	if (ret != 0)
+		ERROR("Waiting ICS timeout");
+
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS13, 0xFFFFFFFF);
 }
 
@@ -423,20 +435,23 @@ void sd_host_oper_mode(enum sd_opr_modes opr_mode)
 	}
 }
 
-void card_reset(bool power_enable)
+void cdns_sdmmc_card_reset(void)
 {
 	uint32_t reg_value = 0;
 
-	/* Reading SRS10 value before writing */
+	/* Power off: per SDHCI/JEDEC spec, BVS must be cleared when BP=0 */
 	reg_value = mmio_read_32(cdns_params.reg_base + SDHC_CDNS_SRS10);
-
-	if (power_enable == true) {
-		reg_value &= ~((7 << SDMMC_CDN_BVS) | (1 << SDMMC_CDN_BP));
-		reg_value = ((1 << SDMMC_CDN_BVS) | (1 << SDMMC_CDN_BP));
-	} else {
-		reg_value &= ~((7 << SDMMC_CDN_BVS) | (1 << SDMMC_CDN_BP));
-	}
+	reg_value &= ~((7 << SDMMC_CDN_BVS) | (1 << SDMMC_CDN_BP));
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS10, reg_value);
+	mdelay(20);
+
+	/*
+	 * BVS=0b111 = 3.3V ; BVS=0b101 = 1.8V
+	 * Using 3.3V for High Speed(SD)/legacy(eMMC) protocol.
+	 */
+	reg_value |= ((7 << SDMMC_CDN_BVS) | (1 << SDMMC_CDN_BP));
+	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS10, reg_value);
+	mdelay(50);
 }
 
 void high_speed_enable(bool mode)
@@ -475,40 +490,42 @@ int cdns_reset(void)
 	return 0;
 }
 
-void sdmmc_host_init(bool uhs2_enable)
+static int sdmmc_host_init(bool uhs2_enable)
 {
 	uint32_t timeout;
 
 	/* SRS11 - Host Control  default value set */
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS11, 0x0);
 
-	/* Waiting for detect card */
-	timeout = TIMEOUT;
-	do {
-		udelay(250);
-		if (--timeout <= 0) {
-			NOTICE(" SDHC Card Detecion failed!!!\n");
-			panic();
-		}
-	} while (((mmio_read_32(cdns_params.reg_base + SDHC_CDNS_SRS09) & CHECK_CARD) == 0));
+	/*
+	 * Wait for card detect, unless the target has no card-detect line
+	 * (e.g. Simics presents the SD image without SRS09 card-insert status).
+	 */
+	if ((cdns_params.quirks & CDNS_SDMMC_QUIRK_NO_CARD_DETECT) == 0U) {
+		timeout = TIMEOUT;
+		do {
+			udelay(250);
+			if (--timeout <= 0) {
+				ERROR("SDHC card detection timed out\n");
+				return -ETIMEDOUT;
+			}
+		} while (((mmio_read_32(cdns_params.reg_base +
+					SDHC_CDNS_SRS09) & CHECK_CARD) == 0));
+	}
 
 	/* UHS2 Host setting */
 	if (uhs2_enable == true) {
 	/** need to implement*/
 	}
 
-	/* Card reset */
-
-	card_reset(1);
-	udelay(2500);
-	card_reset(0);
-	udelay(2500);
-	card_reset(1);
-	udelay(2500);
+	/* Card reset - for both eMMC and SD card */
+	cdns_sdmmc_card_reset();
 
 	/* Enable Interrupt Flags*/
 	mmio_write_32((cdns_params.reg_base + SDHC_CDNS_SRS13), ~0);
 	high_speed_enable(true);
+
+	return 0;
 }
 
 int cdns_sd_host_init(struct cdns_sdmmc_combo_phy *mmc_combo_phy_reg,
@@ -527,7 +544,11 @@ int cdns_sd_host_init(struct cdns_sdmmc_combo_phy *mmc_combo_phy_reg,
 		ERROR("Program phy reg init failed");
 		return ret;
 	}
-	sdmmc_host_init(0);
+	ret = sdmmc_host_init(0);
+	if (ret != 0) {
+		ERROR("SDMMC host init failed\n");
+		return ret;
+	}
 	cdns_host_set_clk(100000);
 
 	sd_host_oper_mode(SD_HOST_OPR_MODE_HV4E_0_ADMA_64);
@@ -554,7 +575,7 @@ int cdns_send_cmd(struct mmc_cmd *cmd)
 	timeout = TIMEOUT;
 	do {
 		udelay(100);
-		if (--timeout <= 0) {
+		if (--timeout == 0) {
 			udelay(50);
 			NOTICE("Timeout occur data and cmd line %x\n",
 			 mmio_read_32(cdns_params.reg_base + SDHC_CDNS_SRS09));
@@ -587,7 +608,8 @@ int cdns_send_cmd(struct mmc_cmd *cmd)
 
 	if ((cmd->cmd_idx == MMC_ACMD(51)) || (cmd->cmd_idx == MMC_CMD(17)) ||
 		(cmd->cmd_idx == MMC_CMD(18)) || (cmd->cmd_idx == MMC_CMD(24)) ||
-		(cmd->cmd_idx == MMC_CMD(25))) {
+		(cmd->cmd_idx == MMC_CMD(25)) || (cmd->cmd_idx == MMC_CMD(8) &&
+		cdns_params.cdn_sdmmc_dev_type == MMC_IS_EMMC)) {
 		mmio_write_8((cdns_params.reg_base + DTCV_OFFSET), DTCV_VAL);
 		cmd_flags |= DATA_PRESENT;
 		mode |= BLK_CNT_EN;
@@ -617,10 +639,42 @@ int cdns_send_cmd(struct mmc_cmd *cmd)
 
 	timeout = TIMEOUT;
 
+	/* Wait for command completion or error */
 	do {
 		udelay(CDNS_TIMEOUT);
 		status = mmio_read_32(cdns_params.reg_base + SDHC_CDNS_SRS12);
-	} while (((status & (INT_CMD_DONE | ERROR_INT)) == 0) && (timeout-- > 0));
+		if (--timeout == 0) {
+			ERROR("Command %u timeout waiting for response\n",
+			      cmd->cmd_idx);
+			break;
+		}
+	} while (((status & (INT_CMD_DONE | ERROR_INT)) == 0));
+
+	/* For data commands, wait for Data Transfer Over (DTO) or data ready */
+	if ((cmd_flags & DATA_PRESENT) != 0U) {
+		timeout = TIMEOUT;
+		do {
+			udelay(100);
+			status = mmio_read_32(cdns_params.reg_base +
+					      SDHC_CDNS_SRS12);
+			if (--timeout == 0) {
+				ERROR("Command %u timeout waiting for data\n",
+				      cmd->cmd_idx);
+				ERROR("SRS12=0x%08x SRS09=0x%08x\n",
+				      mmio_read_32(cdns_params.reg_base +
+						     SDHC_CDNS_SRS12),
+				      mmio_read_32(cdns_params.reg_base +
+						     SDHC_CDNS_SRS09));
+				break;
+			}
+		/*
+		 * In ADMA2 mode the controller raises Transfer Complete (bit 1)
+		 * when the DMA finishes, TRAN_COMP.
+		 */
+		} while (((status &
+			   (INT_DTO | INT_TXDR | INT_RXDR | TRAN_COMP)) == 0) &&
+			 ((status & ERROR_INT) == 0));
+	}
 
 	mmio_write_32(cdns_params.reg_base + SDHC_CDNS_SRS12, (SRS_12_CC_EN));
 	status_check = mmio_read_32(cdns_params.reg_base + SDHC_CDNS_SRS12) & 0xffff8000;
@@ -723,11 +777,18 @@ int cdns_mmc_init(struct cdns_sdmmc_params *params,
 		((params->reg_phy & MMC_BLOCK_MASK) == 0) &&
 		(params->desc_size > 0) &&
 		(params->clk_rate > 0) &&
+		(params->sdmclk > 0) &&
 		((params->bus_width == MMC_BUS_WIDTH_1) ||
 		(params->bus_width == MMC_BUS_WIDTH_4) ||
 		(params->bus_width == MMC_BUS_WIDTH_8)));
 
 	memcpy(&cdns_params, params, sizeof(struct cdns_sdmmc_params));
+
+	/*
+	 * Set device type before cdns_sd_host_init() so sdmmc_host_init()
+	 * can branch between eMMC and SD card reset sequences.
+	 */
+	cdns_params.cdn_sdmmc_dev_type = info->mmc_dev_type;
 
 	cdns_set_sdmmc_var(&sdmmc_combo_phy_reg, &sdmmc_sdhc_reg);
 	result = cdns_sd_host_init(&sdmmc_combo_phy_reg, &sdmmc_sdhc_reg);
@@ -735,11 +796,11 @@ int cdns_mmc_init(struct cdns_sdmmc_params *params,
 		return result;
 	}
 
-	cdns_params.cdn_sdmmc_dev_type = info->mmc_dev_type;
 	cdns_params.cdn_sdmmc_dev_mode = SD_DS;
 
+	/* Select operating clock based on detected device type */
 	result = mmc_init(&cdns_sdmmc_ops, params->clk_rate, params->bus_width,
-			params->flags, info);
+				params->flags, info);
 
 	return result;
 }

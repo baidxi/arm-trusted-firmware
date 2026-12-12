@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause
  *
- * Copyright (c) 2019-2020, Linaro Limited and Contributors.
- * All rights reserved.
+ * Copyright (c) 2019-2025, Linaro Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  */
 
 #ifndef PLATFORM_DEF_H
@@ -102,17 +102,10 @@
  */
 
 #define SHARED_RAM_BASE			SEC_SRAM_BASE
-#define SHARED_RAM_SIZE			0x00002000
+#define SHARED_RAM_SIZE			0x00008000
 
-#define PLAT_QEMU_TRUSTED_MAILBOX_BASE	SHARED_RAM_BASE
-#define PLAT_QEMU_TRUSTED_MAILBOX_SIZE	(8 + PLAT_QEMU_HOLD_SIZE)
-#define PLAT_QEMU_HOLD_BASE		(PLAT_QEMU_TRUSTED_MAILBOX_BASE + 8)
-#define PLAT_QEMU_HOLD_SIZE		(PLATFORM_CORE_COUNT * \
-					 PLAT_QEMU_HOLD_ENTRY_SIZE)
-#define PLAT_QEMU_HOLD_ENTRY_SHIFT	3
-#define PLAT_QEMU_HOLD_ENTRY_SIZE	(1 << PLAT_QEMU_HOLD_ENTRY_SHIFT)
-#define PLAT_QEMU_HOLD_STATE_WAIT	0
-#define PLAT_QEMU_HOLD_STATE_GO		1
+#define PLAT_QEMU_HOLD_BASE		SHARED_RAM_BASE
+#define PLAT_QEMU_HOLD_SIZE		(PLATFORM_CORE_COUNT * HOLD_SLOT_SIZE)
 
 #define BL_RAM_BASE			(SHARED_RAM_BASE + SHARED_RAM_SIZE)
 #define BL_RAM_SIZE			(SEC_SRAM_SIZE - SHARED_RAM_SIZE)
@@ -150,19 +143,39 @@
  */
 #define BL31_SIZE			0x400000
 #define BL31_BASE			(BL31_LIMIT - BL31_SIZE)
-#define BL31_LIMIT			(BL1_RW_BASE - FW_HANDOFF_SIZE)
+#define BL31_LIMIT			(BL1_RW_BASE - FW_HANDOFF_SIZE - \
+					 TB_FW_CONFIG_SIZE - TOS_FW_CONFIG_SIZE)
 #define BL31_PROGBITS_LIMIT		BL1_RW_BASE
 
 #if TRANSFER_LIST
 #define FW_HANDOFF_BASE			BL31_LIMIT
 #define FW_HANDOFF_LIMIT		(FW_HANDOFF_BASE + FW_HANDOFF_SIZE)
-#define FW_HANDOFF_SIZE			0x4000
+#define FW_HANDOFF_SIZE			0x8000
 #else
 #define FW_HANDOFF_SIZE			0
 #endif
 #if TRANSFER_LIST
 #define FW_NS_HANDOFF_BASE		(NS_IMAGE_OFFSET - FW_HANDOFF_SIZE)
 #endif
+
+#if defined(SPD_spmd)
+#define TB_FW_CONFIG_SIZE		PAGE_SIZE
+#else
+#define TB_FW_CONFIG_SIZE		0
+#endif
+
+#if defined(SPD_spmd) && defined(SPMD_SPM_AT_SEL2)
+#define TOS_FW_CONFIG_SIZE		PAGE_SIZE
+#else
+#define TOS_FW_CONFIG_SIZE		0
+#endif
+
+#define TB_FW_CONFIG_BASE		(BL31_LIMIT + FW_HANDOFF_SIZE)
+#define TB_FW_CONFIG_LIMIT		(TB_FW_CONFIG_BASE + TB_FW_CONFIG_SIZE)
+
+#define TOS_FW_CONFIG_BASE		TB_FW_CONFIG_LIMIT
+#define TOS_FW_CONFIG_LIMIT		(TOS_FW_CONFIG_BASE + \
+					 TOS_FW_CONFIG_SIZE)
 
 /*
  * BL3-2 specific defines.
@@ -174,7 +187,9 @@
 
 #define BL32_MEM_BASE			BL_RAM_BASE
 #define BL32_MEM_SIZE			(BL_RAM_SIZE - RME_GPT_DRAM_SIZE - \
-					BL1_SIZE - BL2_SIZE - BL31_SIZE)
+					BL1_SIZE - BL2_SIZE - BL31_SIZE - \
+					FW_HANDOFF_SIZE - TB_FW_CONFIG_SIZE - \
+					TOS_FW_CONFIG_SIZE)
 #define BL32_BASE			BL32_SRAM_BASE
 #define BL32_LIMIT			BL32_SRAM_LIMIT
 
@@ -183,10 +198,7 @@
 
 #define PLAT_PHY_ADDR_SPACE_SIZE	(1ull << 42)
 #define PLAT_VIRT_ADDR_SPACE_SIZE	(1ull << 42)
-#if SPM_MM
-#define MAX_MMAP_REGIONS		13
-#define MAX_XLAT_TABLES			13
-#elif ENABLE_RME
+#if ENABLE_RMM
 #define MAX_MMAP_REGIONS		15
 #define MAX_XLAT_TABLES			15
 #else
@@ -195,11 +207,6 @@
 #endif
 #define MAX_IO_DEVICES			3
 #define MAX_IO_HANDLES			4
-
-#if SPM_MM && defined(IMAGE_BL31)
-# define PLAT_SP_IMAGE_MMAP_REGIONS	30
-# define PLAT_SP_IMAGE_MAX_XLAT_TABLES	50
-#endif
 
 /*
  * PL011 related constants
@@ -238,6 +245,18 @@
 /* This is a map for SECURE_EC */
 #define DEVICE2_BASE			0x50000000
 #define DEVICE2_SIZE			0x00001000
+
+/* PCI MMIO AREAS */
+#define SBSA_PCIE_MMIO_BASE		0x80000000
+#define SBSA_PCIE_MMIO_SIZE		0x70000000
+#define SBSA_PCIE_MMIO_HIGH_BASE	0x100000000
+/*
+ * The second PCIE MMIO areas is 1020GB wide, which needs to be
+ * taken into account when computing the amount of granules needed
+ * to marshal that area.  10GB should be plenty and much easier to
+ * allocate granules for.
+ */
+#define SBSA_PCIE_MMIO_HIGH_SIZE	0x280000000
 
 /*
  * GIC related constants
@@ -288,121 +307,13 @@
 #define PLAT_QEMU_DT_BASE		NS_DRAM0_BASE
 #define PLAT_QEMU_DT_MAX_SIZE		0x100000
 
-#if SPM_MM
-#define PLAT_QEMU_SP_IMAGE_BASE		BL_RAM_BASE
-#define PLAT_QEMU_SP_IMAGE_SIZE		ULL(0x300000)
-
-#ifdef IMAGE_BL2
-/* In BL2 all memory allocated to the SPM Payload image is marked as RW. */
-# define QEMU_SP_IMAGE_MMAP		MAP_REGION_FLAT( \
-						PLAT_QEMU_SP_IMAGE_BASE, \
-						PLAT_QEMU_SP_IMAGE_SIZE, \
-						MT_MEMORY | MT_RW | \
-						MT_SECURE)
-#elif IMAGE_BL31
-/* All SPM Payload memory is marked as code in S-EL0 */
-# define QEMU_SP_IMAGE_MMAP		MAP_REGION2(PLAT_QEMU_SP_IMAGE_BASE, \
-						PLAT_QEMU_SP_IMAGE_BASE, \
-						PLAT_QEMU_SP_IMAGE_SIZE, \
-						MT_CODE | MT_SECURE | \
-						MT_USER,		\
-						PAGE_SIZE)
-#endif
-
-/*
- * EL3 -> S-EL0 secure shared memory
- */
-#define PLAT_SPM_BUF_PCPU_SIZE		ULL(0x10000)
-#define PLAT_SPM_BUF_SIZE		(PLATFORM_CORE_COUNT * \
-					PLAT_SPM_BUF_PCPU_SIZE)
-#define PLAT_SPM_BUF_BASE		(BL32_LIMIT - PLAT_SPM_BUF_SIZE)
-
-#define QEMU_SPM_BUF_EL3_MMAP		MAP_REGION_FLAT(PLAT_SPM_BUF_BASE, \
-						PLAT_SPM_BUF_SIZE, \
-						MT_RW_DATA | MT_SECURE)
-
-#define QEMU_SPM_BUF_EL0_MMAP		MAP_REGION2(PLAT_SPM_BUF_BASE,	\
-						PLAT_SPM_BUF_BASE,	\
-						PLAT_SPM_BUF_SIZE,	\
-						MT_RO_DATA | MT_SECURE | \
-						MT_USER,		\
-						PAGE_SIZE)
-
-/*
- * Shared memory between Normal world and S-EL0 for
- * passing data during service requests. It will be marked as RW and NS.
- * This buffer is allocated at the top of NS_DRAM, the base address is
- * overridden in SPM initialization.
- */
-#define PLAT_QEMU_SP_IMAGE_NS_BUF_BASE	(PLAT_QEMU_DT_BASE +		\
-						PLAT_QEMU_DT_MAX_SIZE)
-#define PLAT_QEMU_SP_IMAGE_NS_BUF_SIZE	ULL(0x200000)
-
-#define QEMU_SP_IMAGE_NS_BUF_MMAP	MAP_REGION2( \
-					PLAT_QEMU_SP_IMAGE_NS_BUF_BASE, \
-					PLAT_QEMU_SP_IMAGE_NS_BUF_BASE, \
-					PLAT_QEMU_SP_IMAGE_NS_BUF_SIZE, \
-					MT_RW_DATA | MT_NS | \
-					MT_USER, \
-					PAGE_SIZE)
-
-#define PLAT_SP_IMAGE_NS_BUF_BASE	PLAT_QEMU_SP_IMAGE_NS_BUF_BASE
-#define PLAT_SP_IMAGE_NS_BUF_SIZE	PLAT_QEMU_SP_IMAGE_NS_BUF_SIZE
-
-#define PLAT_QEMU_SP_IMAGE_HEAP_BASE	(PLAT_QEMU_SP_IMAGE_BASE + \
-					PLAT_QEMU_SP_IMAGE_SIZE)
-#define PLAT_QEMU_SP_IMAGE_HEAP_SIZE	ULL(0x800000)
-
-#define PLAT_SP_IMAGE_STACK_BASE	(PLAT_QEMU_SP_IMAGE_HEAP_BASE + \
-						PLAT_QEMU_SP_IMAGE_HEAP_SIZE)
-#define PLAT_SP_IMAGE_STACK_PCPU_SIZE	ULL(0x10000)
-#define QEMU_SP_IMAGE_STACK_TOTAL_SIZE	(PLATFORM_CORE_COUNT * \
-						PLAT_SP_IMAGE_STACK_PCPU_SIZE)
-
-#define QEMU_SP_IMAGE_RW_MMAP		MAP_REGION2( \
-					PLAT_QEMU_SP_IMAGE_HEAP_BASE, \
-					PLAT_QEMU_SP_IMAGE_HEAP_BASE, \
-					(QEMU_SP_IMAGE_STACK_TOTAL_SIZE + \
-					PLAT_QEMU_SP_IMAGE_HEAP_SIZE), \
-					MT_RW_DATA | MT_SECURE | \
-					MT_USER, \
-					PAGE_SIZE)
-
-/*
- * Secure variable storage is located at Secure Flash.
- */
-#if SPM_MM
-#define QEMU_SECURE_VARSTORE_BASE 0x01000000
-#define QEMU_SECURE_VARSTORE_SIZE 0x00100000
-#define MAP_SECURE_VARSTORE		MAP_REGION_FLAT( \
-					QEMU_SECURE_VARSTORE_BASE, \
-					QEMU_SECURE_VARSTORE_SIZE, \
-					MT_DEVICE | MT_RW | \
-					MT_SECURE | MT_USER)
-#endif
-
-/* Total number of memory regions with distinct properties */
-#define PLAT_QEMU_SP_IMAGE_NUM_MEM_REGIONS	6
-
-/*
- * Name of the section to put the translation tables used by the S-EL1/S-EL0
- * context of a Secure Partition.
- */
-#define PLAT_SP_IMAGE_XLAT_SECTION_NAME		".qemu_sp_xlat_table"
-#define PLAT_SP_IMAGE_BASE_XLAT_SECTION_NAME	".qemu_sp_xlat_table"
-
-/* Cookies passed to the Secure Partition at boot. Not used by QEMU platforms.*/
-#define PLAT_SPM_COOKIE_0		ULL(0)
-#define PLAT_SPM_COOKIE_1		ULL(0)
-#endif
-
 #define QEMU_PRI_BITS		2
 #define PLAT_SP_PRI		0x20
 
-#if !ENABLE_RME
+#if !ENABLE_FEAT_RME
 #define RME_GPT_DRAM_SIZE	0
 #define NS_DRAM0_BASE_OFFSET	0
-#else /* !ENABLE_RME */
+#else /* !ENABLE_FEAT_RME */
 /*
  * SBSA RAM starts at 1TB and we support up to 1TB of RAM.  As such we
  * have 2TB of physical address space to cover.  Since the GPT size can be
@@ -438,6 +349,17 @@ CASSERT((PLAT_QEMU_L0_GPT_BASE & (PLAT_QEMU_L0_GPT_SIZE - 1)) == 0,
 	assert_l0_gpt_naturally_aligned);
 #endif
 
+#define MAP_GPT_L0_REGION		MAP_REGION_FLAT(		\
+					PLAT_QEMU_L0_GPT_BASE,		\
+					(PLAT_QEMU_L0_GPT_SIZE),	\
+					MT_MEMORY | MT_RW | EL3_PAS)
+
+#define MAP_GPT_L1_REGION		MAP_REGION_FLAT(		\
+					PLAT_QEMU_L1_GPT_BASE,		\
+					PLAT_QEMU_L1_GPT_SIZE,		\
+					MT_MEMORY | MT_RW | EL3_PAS)
+
+#if ENABLE_RMM
 /* Reserved some DRAM space for RMM (1072MB) */
 #define REALM_DRAM_BASE			PLAT_QEMU_DRAM0_BASE
 #define REALM_DRAM_SIZE			0x43000000
@@ -450,15 +372,9 @@ CASSERT((PLAT_QEMU_L0_GPT_BASE & (PLAT_QEMU_L0_GPT_SIZE - 1)) == 0,
 #define RMM_SHARED_BASE			(RMM_LIMIT)
 #define RMM_SHARED_SIZE			PLAT_QEMU_RMM_SHARED_SIZE
 
-#define MAP_GPT_L0_REGION		MAP_REGION_FLAT(		\
-					PLAT_QEMU_L0_GPT_BASE,		\
-					(PLAT_QEMU_L0_GPT_SIZE),	\
-					MT_MEMORY | MT_RW | EL3_PAS)
+#define PLAT_ARM_RMM_PAYLOAD_SIZE	UL(0x600000)    /* 2 * 3MB */
+#define RMM_PAYLOAD_LIMIT		(RMM_BASE + PLAT_ARM_RMM_PAYLOAD_SIZE)
 
-#define MAP_GPT_L1_REGION		MAP_REGION_FLAT(		\
-					PLAT_QEMU_L1_GPT_BASE,		\
-					PLAT_QEMU_L1_GPT_SIZE,		\
-					MT_MEMORY | MT_RW | EL3_PAS)
 /*
  * We add the RMM_SHARED size to RMM mapping to map the region as a block.
  * Else we end up requiring more pagetables in BL2 for ROMLIB build.
@@ -474,8 +390,12 @@ CASSERT((PLAT_QEMU_L0_GPT_BASE & (PLAT_QEMU_L0_GPT_SIZE - 1)) == 0,
 					RMM_SHARED_SIZE,		\
 					MT_MEMORY | MT_RW | MT_REALM)
 
-/* When RME is enabled, the base of NS DRAM is moved forward after the RMM */
+/* When RMM is enabled, the base of NS DRAM is moved forward after the RMM */
 #define NS_DRAM0_BASE_OFFSET	REALM_DRAM_SIZE
-#endif /* !ENABLE_RME */
+#else /* !ENABLE_RMM */
+#define NS_DRAM0_BASE_OFFSET	0
+#endif /* ENABLE_RMM */
+
+#endif /* !ENABLE_FEAT_RME */
 
 #endif /* PLATFORM_DEF_H */

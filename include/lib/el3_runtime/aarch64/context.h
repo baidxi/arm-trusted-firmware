@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -7,19 +7,28 @@
 #ifndef CONTEXT_H
 #define CONTEXT_H
 
-#if (CTX_INCLUDE_EL2_REGS && IMAGE_BL31)
-#include <lib/el3_runtime/context_el2.h>
-#else
+#if !(CTX_INCLUDE_EL2_REGS && defined(IMAGE_BL31))
 /**
  * El1 context is required either when:
- * IMAGE_BL1 || ((!CTX_INCLUDE_EL2_REGS) && IMAGE_BL31)
+ * defined(IMAGE_BL1) || ((!CTX_INCLUDE_EL2_REGS) && defined(IMAGE_BL31))
  */
 #include <lib/el3_runtime/context_el1.h>
-#endif /* (CTX_INCLUDE_EL2_REGS && IMAGE_BL31) */
+#else
+#include <lib/el3_runtime/context_el2.h>
+#endif /* !(CTX_INCLUDE_EL2_REGS && defined(IMAGE_BL31)) */
 
-#include <lib/el3_runtime/cpu_data.h>
 #include <lib/el3_runtime/simd_ctx.h>
 #include <lib/utils_def.h>
+#include <platform_def.h> /* For CACHE_WRITEBACK_GRANULE */
+
+#define	CPU_CONTEXT_SECURE	UL(0)
+#define	CPU_CONTEXT_NS		UL(1)
+#if ENABLE_RMM
+#define	CPU_CONTEXT_REALM	UL(2)
+#define	CPU_CONTEXT_NUM		UL(3)
+#else
+#define	CPU_CONTEXT_NUM		UL(2)
+#endif
 
 /*******************************************************************************
  * Constants that allow assembler code to access members of and the 'gp_regs'
@@ -59,6 +68,8 @@
 #define CTX_GPREG_LR		U(0xf0)
 #define CTX_GPREG_SP_EL0	U(0xf8)
 #define CTX_GPREGS_END		U(0x100)
+
+#define XZR_REG_NUM		U(31)
 
 /*******************************************************************************
  * Constants that allow assembler code to access members of and the 'el3_state'
@@ -164,16 +175,34 @@
 #endif /* CTX_INCLUDE_PAUTH_REGS */
 
 /*******************************************************************************
+ * Registers related to Morello.
+ ******************************************************************************/
+#define CTX_DDC_OFFSET	(CTX_PAUTH_REGS_OFFSET + CTX_PAUTH_REGS_END)
+#if ENABLE_FEAT_MORELLO
+#define CTX_DDC_EL0	U(0x0)
+#define CTX_DDC_END	U(0x10) /* Align to the next 16 byte boundary */
+#else
+#define CTX_DDC_END	U(0)
+#endif /* ENABLE_FEAT_MORELLO */
+
+/*******************************************************************************
  * Registers initialised in a per-world context.
  ******************************************************************************/
 #define CTX_CPTR_EL3			U(0x0)
 #define CTX_MPAM3_EL3			U(0x8)
+#if (ENABLE_FEAT_IDTE3 && defined(IMAGE_BL31))
+#define CTX_IDREGS_EL3			U(0x10)
+#define CTX_PERWORLD_EL3STATE_END	U(0x80)
+#else
 #define CTX_PERWORLD_EL3STATE_END	U(0x10)
+#endif /* ENABLE_FEAT_IDTE3 && defined(IMAGE_BL31) */
 
 #ifndef __ASSEMBLER__
 
 #include <stdint.h>
 
+#include <assert.h>
+#include <common/ep_info.h>
 #include <lib/cassert.h>
 
 /*
@@ -198,6 +227,8 @@
 #if CTX_INCLUDE_PAUTH_REGS
 # define CTX_PAUTH_REGS_ALL	(CTX_PAUTH_REGS_END >> DWORD_SHIFT)
 #endif
+
+#define CTX_DDC_ALL (CTX_DDC_END >> DWORD_SHIFT)
 
 /*
  * AArch64 general purpose register context structure. Usually x0-x18,
@@ -227,6 +258,9 @@ DEFINE_REG_STRUCT(errata_speculative_at, CTX_ERRATA_SPEC_AT_ALL);
 DEFINE_REG_STRUCT(pauth, CTX_PAUTH_REGS_ALL);
 #endif
 
+/* Registers associated with Morello */
+typedef void *__capability ddc_cap_t;
+
 /*
  * Macros to access members of any of the above structures using their
  * offsets
@@ -234,6 +268,30 @@ DEFINE_REG_STRUCT(pauth, CTX_PAUTH_REGS_ALL);
 #define read_ctx_reg(ctx, offset)	((ctx)->ctx_regs[(offset) >> DWORD_SHIFT])
 #define write_ctx_reg(ctx, offset, val)	(((ctx)->ctx_regs[(offset) >> DWORD_SHIFT]) \
 					 = (uint64_t) (val))
+
+#if ENABLE_FEAT_IDTE3
+typedef struct perworld_idreg {
+	u_register_t id_aa64pfr0_el1;
+	u_register_t id_aa64pfr1_el1;
+	u_register_t id_aa64pfr2_el1;
+	u_register_t id_aa64smfr0_el1;
+	u_register_t id_aa64isar0_el1;
+	u_register_t id_aa64isar1_el1;
+	u_register_t id_aa64isar2_el1;
+	u_register_t id_aa64isar3_el1;
+	u_register_t id_aa64mmfr0_el1;
+	u_register_t id_aa64mmfr1_el1;
+	u_register_t id_aa64mmfr2_el1;
+	u_register_t id_aa64mmfr3_el1;
+	u_register_t id_aa64mmfr4_el1;
+	u_register_t id_aa64dfr2_el1;
+} perworld_idregs_t;
+#endif
+
+typedef struct world_amu_regs {
+	uint64_t amevcntr02_el0;
+	uint64_t amevcntr03_el0;
+} world_amu_regs_t;
 
 /*
  * Top-level context structure which is used by EL3 firmware to preserve
@@ -257,7 +315,9 @@ typedef struct cpu_context {
 	pauth_t pauth_ctx;
 #endif
 
-#if (CTX_INCLUDE_EL2_REGS && IMAGE_BL31)
+	ddc_cap_t ddc_el0;
+
+#if (CTX_INCLUDE_EL2_REGS && defined(IMAGE_BL31))
 	el2_sysregs_t el2_sysregs_ctx;
 #else
 	/* El1 context should be included only either for IMAGE_BL1,
@@ -269,7 +329,10 @@ typedef struct cpu_context {
 	el1_sysregs_t el1_sysregs_ctx;
 #endif
 
-} cpu_context_t;
+	/* TODO: the CACHE_WRITEBACK_GRANULE alignment is not necessary if this is
+	 * contained in a per-cpu data structure (i.e. cpu_data_t).
+	 */
+} __aligned(CACHE_WRITEBACK_GRANULE) cpu_context_t;
 
 /*
  * Per-World Context.
@@ -278,14 +341,31 @@ typedef struct cpu_context {
 typedef struct per_world_context {
 	uint64_t ctx_cptr_el3;
 	uint64_t ctx_mpam3_el3;
+#if (ENABLE_FEAT_IDTE3 && defined(IMAGE_BL31))
+	perworld_idregs_t idregs;
+#endif
 } per_world_context_t;
 
-extern per_world_context_t per_world_context[CPU_DATA_CONTEXT_NUM];
+static inline uint8_t get_cpu_context_index(size_t security_state)
+{
+	if (security_state == SECURE) {
+		return CPU_CONTEXT_SECURE;
+#if ENABLE_RMM
+	} else  if (security_state == REALM) {
+		return CPU_CONTEXT_REALM;
+#endif
+	} else {
+		assert(security_state == NON_SECURE);
+		return CPU_CONTEXT_NS;
+	}
+}
+
+extern per_world_context_t per_world_context[CPU_CONTEXT_NUM];
 
 /* Macros to access members of the 'cpu_context_t' structure */
 #define get_el3state_ctx(h)	(&((cpu_context_t *) h)->el3state_ctx)
 
-#if (CTX_INCLUDE_EL2_REGS && IMAGE_BL31)
+#if (CTX_INCLUDE_EL2_REGS && defined(IMAGE_BL31))
 #define get_el2_sysregs_ctx(h)	(&((cpu_context_t *) h)->el2_sysregs_ctx)
 #else
 #define get_el1_sysregs_ctx(h)	(&((cpu_context_t *) h)->el1_sysregs_ctx)
@@ -300,6 +380,8 @@ extern per_world_context_t per_world_context[CPU_DATA_CONTEXT_NUM];
 
 #if CTX_INCLUDE_PAUTH_REGS
 # define get_pauth_ctx(h)	(&((cpu_context_t *) h)->pauth_ctx)
+#else
+# define get_pauth_ctx(h)	NULL
 #endif
 
 /*
@@ -326,42 +408,6 @@ CASSERT(CTX_ERRATA_SPEC_AT_OFFSET == __builtin_offsetof(cpu_context_t, errata_sp
 CASSERT(CTX_PAUTH_REGS_OFFSET == __builtin_offsetof(cpu_context_t, pauth_ctx),
 	assert_core_context_pauth_offset_mismatch);
 #endif /* CTX_INCLUDE_PAUTH_REGS */
-
-/*
- * Helper macro to set the general purpose registers that correspond to
- * parameters in an aapcs_64 call i.e. x0-x7
- */
-#define set_aapcs_args0(ctx, x0)				do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X0, x0);	\
-	} while (0)
-#define set_aapcs_args1(ctx, x0, x1)				do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X1, x1);	\
-		set_aapcs_args0(ctx, x0);				\
-	} while (0)
-#define set_aapcs_args2(ctx, x0, x1, x2)			do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X2, x2);	\
-		set_aapcs_args1(ctx, x0, x1);				\
-	} while (0)
-#define set_aapcs_args3(ctx, x0, x1, x2, x3)			do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X3, x3);	\
-		set_aapcs_args2(ctx, x0, x1, x2);			\
-	} while (0)
-#define set_aapcs_args4(ctx, x0, x1, x2, x3, x4)		do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X4, x4);	\
-		set_aapcs_args3(ctx, x0, x1, x2, x3);			\
-	} while (0)
-#define set_aapcs_args5(ctx, x0, x1, x2, x3, x4, x5)		do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X5, x5);	\
-		set_aapcs_args4(ctx, x0, x1, x2, x3, x4);		\
-	} while (0)
-#define set_aapcs_args6(ctx, x0, x1, x2, x3, x4, x5, x6)	do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X6, x6);	\
-		set_aapcs_args5(ctx, x0, x1, x2, x3, x4, x5);		\
-	} while (0)
-#define set_aapcs_args7(ctx, x0, x1, x2, x3, x4, x5, x6, x7)	do {	\
-		write_ctx_reg(get_gpregs_ctx(ctx), CTX_GPREG_X7, x7);	\
-		set_aapcs_args6(ctx, x0, x1, x2, x3, x4, x5, x6);	\
-	} while (0)
 
 /*******************************************************************************
  * Function prototypes
@@ -390,7 +436,7 @@ void fpregs_context_restore(simd_regs_t *regs);
  * |______________________|______________________|____________________________|
  * ============================================================================
  ******************************************************************************/
-#if (IMAGE_BL1 || ((ERRATA_SPECULATIVE_AT) || (!CTX_INCLUDE_EL2_REGS)))
+#if (defined(IMAGE_BL1) || ((ERRATA_SPECULATIVE_AT) || (!CTX_INCLUDE_EL2_REGS)))
 
 static inline void write_ctx_sctlr_el1_reg_errata(cpu_context_t *ctx, u_register_t val)
 {
@@ -432,7 +478,7 @@ static inline u_register_t read_ctx_tcr_el1_reg_errata(cpu_context_t *ctx)
 #endif /* ERRATA_SPECULATIVE_AT */
 }
 
-#endif /* (IMAGE_BL1 || ((ERRATA_SPECULATIVE_AT) || (!CTX_INCLUDE_EL2_REGS))) */
+#endif /* (defined(IMAGE_BL1) || ((ERRATA_SPECULATIVE_AT) || (!CTX_INCLUDE_EL2_REGS))) */
 
 #endif /* __ASSEMBLER__ */
 

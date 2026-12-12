@@ -9,9 +9,11 @@
 #include <common/debug.h>
 #include <lib/mmio.h>
 
+#include "../lib/utils/alignment_utils.h"
 #include "socfpga_plat_def.h"
 #include "socfpga_fcs.h"
 #include "socfpga_mailbox.h"
+#include "socfpga_private.h"
 #include "socfpga_sip_svc.h"
 
 /* FCS static variables */
@@ -63,13 +65,15 @@ uint8_t fcs_get_attest_cert_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_ar
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mailbox_err 0x%x, nbytes_ret %d\n",
 		__func__, resp->err_code, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -113,13 +117,15 @@ uint8_t fcs_cs_get_digest_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_args
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mbox_err  0x%x, nbytes_ret %d\n", __func__,
 		resp->err_code, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -130,16 +136,18 @@ uint8_t fcs_cs_mac_verify_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_args
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mbox_err 0x%x, nbytes_ret %d, verify_result 0x%x\n",
 		__func__, resp->err_code,
 		resp->rcvd_resp_len * MBOX_WORD_BYTE,
-		resp->resp_data[3]);
+		cmd->cb_args[3]);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
-	ret_args[ret_args_len++] = resp->resp_data[3];
+	ret_args[ret_args_len++] = cmd->cb_args[3];
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -150,7 +158,6 @@ uint8_t fcs_cs_hash_sign_req_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_a
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: [0] 0%x, [1] 0x%x, [2] 0x%x, len_words %d\n",
 			__func__, resp->resp_data[0], resp->resp_data[1],
 			resp->resp_data[2], resp->rcvd_resp_len);
@@ -158,6 +165,9 @@ uint8_t fcs_cs_hash_sign_req_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_a
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -168,7 +178,6 @@ uint8_t fcs_cs_hash_sig_verify_req_cb(void *resp_desc, void *cmd_desc, uint64_t 
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: [0] 0%x, [1] 0x%x, [2] 0x%x, [3] 0x%x\n",
 			__func__, resp->resp_data[0], resp->resp_data[1],
 			resp->resp_data[2], resp->resp_data[3]);
@@ -177,23 +186,30 @@ uint8_t fcs_cs_hash_sig_verify_req_cb(void *resp_desc, void *cmd_desc, uint64_t 
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
 
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
+
 	return ret_args_len;
 }
 
 uint8_t fcs_cs_aes_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_args)
 {
 	uint8_t ret_args_len = 0U;
+	uint32_t nbytes_ret = 0U;
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
 	(void)cmd;
 
+	/* Data size written to the destination is always at last index of the response data. */
+	nbytes_ret = resp->resp_data[resp->rcvd_resp_len - 1];
+
 	INFO("MBOX: %s: mbox_err 0x%x, nbytes_ret %d\n", __func__,
-		resp->err_code, resp->resp_data[3]);
+		resp->err_code, nbytes_ret);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
-	ret_args[ret_args_len++] = resp->resp_data[3];
+	ret_args[ret_args_len++] = nbytes_ret;
 
 	return ret_args_len;
 }
@@ -204,7 +220,6 @@ uint8_t fcs_cs_data_sign_req_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_a
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mbox_err 0x%x, nbytes_ret %d\n", __func__,
 		resp->err_code, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
@@ -212,6 +227,8 @@ uint8_t fcs_cs_data_sign_req_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_a
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
 
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 	return ret_args_len;
 }
 
@@ -239,7 +256,6 @@ uint8_t fcs_cs_get_public_key_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mbox_err 0x%x, nbytes_ret %u\n",
 			__func__, resp->err_code,
 			resp->rcvd_resp_len * MBOX_WORD_BYTE);
@@ -247,6 +263,9 @@ uint8_t fcs_cs_get_public_key_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -257,13 +276,15 @@ uint8_t fcs_cs_data_sig_verify_req_cb(void *resp_desc, void *cmd_desc, uint64_t 
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: mbox_err 0x%x, nbytes_ret 0x%x\n",
 			__func__, resp->err_code, resp->rcvd_resp_len);
 
 	ret_args[ret_args_len++] = INTEL_SIP_SMC_STATUS_OK;
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
+
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
 
 	return ret_args_len;
 }
@@ -274,7 +295,6 @@ uint8_t fcs_cs_ecdh_request_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_ar
 	sdm_response_t *resp = (sdm_response_t *)resp_desc;
 	sdm_command_t *cmd = (sdm_command_t *)cmd_desc;
 
-	(void)cmd;
 	INFO("MBOX: %s: [0] 0%x, [1] 0x%x, [2] 0x%x, len_words %d\n",
 			__func__, resp->resp_data[0], resp->resp_data[1],
 			resp->resp_data[2], resp->rcvd_resp_len);
@@ -283,45 +303,10 @@ uint8_t fcs_cs_ecdh_request_cb(void *resp_desc, void *cmd_desc, uint64_t *ret_ar
 	ret_args[ret_args_len++] = resp->err_code;
 	ret_args[ret_args_len++] = resp->rcvd_resp_len * MBOX_WORD_BYTE;
 
+	/* Flush the response data buffer. */
+	flush_dcache_range((uintptr_t)cmd->cb_args, resp->rcvd_resp_len * MBOX_WORD_BYTE);
+
 	return ret_args_len;
-}
-
-bool is_size_4_bytes_aligned(uint32_t size)
-{
-	if ((size % MBOX_WORD_BYTE) != 0U) {
-		return false;
-	} else {
-		return true;
-	}
-}
-
-static bool is_8_bytes_aligned(uint32_t data)
-{
-	if ((data % (MBOX_WORD_BYTE * 2U)) != 0U) {
-		return false;
-	} else {
-		return true;
-	}
-}
-
-/* As of now used on only Agilex5 platform. */
-#if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
-static bool is_16_bytes_aligned(uint32_t data)
-{
-	if ((data % (MBOX_WORD_BYTE * 4U)) != 0U)
-		return false;
-	else
-		return true;
-}
-#endif
-
-static bool is_32_bytes_aligned(uint32_t data)
-{
-	if ((data % (8U * MBOX_WORD_BYTE)) != 0U) {
-		return false;
-	} else {
-		return true;
-	}
 }
 
 static int intel_fcs_crypto_service_init(uint32_t session_id,

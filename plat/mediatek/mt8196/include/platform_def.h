@@ -63,6 +63,10 @@
 #define APU_RESERVE_MEMORY		(0x95000000)
 #define APU_SEC_INFO_OFFSET		(0x100000)
 #define APU_RESERVE_SIZE		(0x1400000)
+#define APUSYS_CE_MEM_BASE		(0x190A4400)
+#define APUSYS_CE_MEM_SIZE		(0x3000)
+#define APUSYS_ACE_HW_CONFG_BASE	(0x190A0050)
+#define APUSYS_ACE_HW_CONFG_SIZE	(0x20)
 
 /*******************************************************************************
  * SPM related constants
@@ -232,6 +236,11 @@
 #define SUB_INFRACFG_AO_MEM_BASE	(IO_PHYS + 0x00504000)
 #define EMI_MPU_ALIGN_BITS		12
 
+#define BL31_EMI_REGION_ID 		(1)
+#define BL32_EMI_REGION_ID 		(2)
+#define GPUMPU_EMI_REGION_ID 		(12)
+#define GPUEB_SHARED_EMI_REGION_ID	(31)
+
 /*******************************************************************************
  * System counter frequency related constants
  ******************************************************************************/
@@ -249,6 +258,12 @@
  ******************************************************************************/
 #define TZRAM_BASE			(0x94600000)
 #define TZRAM_SIZE			(0x00200000)
+#define BL32_REGION_BASE		(0x80500000)
+#define BL32_REGION_SIZE		(0x1400000)
+#define GPUMPU_BASE			(0xA2000000)
+#define GPUMPU_SIZE			(0x1000000)
+#define GPUEB_SHARED_BASE		(0xA0000000)
+#define GPUEB_SHARED_SIZE		(0x200000)
 
 /*******************************************************************************
  * BL31 specific defines.
@@ -266,8 +281,8 @@
  ******************************************************************************/
 #define PLAT_PHY_ADDR_SPACE_SIZE	(1ULL << 39)
 #define PLAT_VIRT_ADDR_SPACE_SIZE	(1ULL << 39)
-#define MAX_XLAT_TABLES			(128)
-#define MAX_MMAP_REGIONS		(512)
+#define MAX_XLAT_TABLES			(32)
+#define MAX_MMAP_REGIONS		(128)
 
 /*******************************************************************************
  * CPU_EB TCM handling related constants

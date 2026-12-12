@@ -122,9 +122,8 @@ For example, to test the following firmware stack:
       make CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu BL32=bl32.bin \
           BL32_EXTRA1=bl32_extra1.bin BL32_EXTRA2=bl32_extra2.bin \
           BL33=bl33.bin BL32_RAM_LOCATION=tdram SPD=opteed all fip \
-          MBEDTLS_DIR=<path-to-mbedtls-repo> TRUSTED_BOARD_BOOT=1 \
-          GENERATE_COT=1 DECRYPTION_SUPPORT=aes_gcm FW_ENC_STATUS=0 \
-          ENCRYPT_BL31=1 ENCRYPT_BL32=1
+          TRUSTED_BOARD_BOOT=1 GENERATE_COT=1 DECRYPTION_SUPPORT=aes_gcm \
+          FW_ENC_STATUS=0 ENCRYPT_BL31=1 ENCRYPT_BL32=1
 
 2.  Concatenate ``bl1.bin`` and ``fip.bin`` to create the boot ROM
 
@@ -155,6 +154,41 @@ for extracting and launching these from ``fw_cfg``.
     QEMU may be launched with or without ACPI (``-acpi``/``-no-acpi``). In
     either case, ensure that the kernel build options are aligned with the
     parameters passed to QEMU.
+
+Booting via fw_cfg
+------------------
+
+The FIP image can also be passed directly to QEMU via ``-fw_cfg`` under the
+``opt/tf-a/fip`` key, avoiding the need to concatenate ``bl1.bin`` and
+``fip.bin`` or enable semihosting:
+
+.. code:: shell
+
+    qemu-system-aarch64 -nographic -machine virt,secure=on \
+        -cpu cortex-a57 -kernel Image \
+        -append "console=ttyAMA0,38400 keep_bootcon" \
+        -initrd rootfs.cpio.gz -smp 2 -m 1024 \
+        -bios build/qemu/release/bl1.bin \
+        -fw_cfg name=opt/tf-a/fip,file=build/qemu/release/fip.bin \
+        -d unimp
+
+Running AArch32 software at a lower EL
+--------------------------------------
+
+By default, the port builds with ``CTX_INCLUDE_AARCH32_REGS=0``, so BL31 does
+not save the AArch32 system registers or handle SMCs from AArch32 lower ELs.
+To run AArch32 software below EL3, e.g. a 32-bit Secure-EL1 payload, build
+with ``CTX_INCLUDE_AARCH32_REGS=1``:
+
+.. code:: shell
+
+    make CROSS_COMPILE=aarch64-none-elf- PLAT=qemu SPD=<dispatcher> \
+         CTX_INCLUDE_AARCH32_REGS=1 all fip
+
+Cortex-A76 and later cores only implement AArch64 at EL1 and above, so their
+support is left out of this build. Start QEMU with an earlier CPU, e.g.
+``-cpu cortex-a57``, or with ``-cpu max-v8`` (``-cpu max`` on QEMU versions
+before 11.2).
 
 Running QEMU in OpenCI
 -----------------------

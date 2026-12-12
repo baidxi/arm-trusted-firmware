@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2013-2023, Arm Limited and Contributors. All rights reserved.
- * Copyright (c) 2015-2023, Renesas Electronics Corporation. All rights reserved.
+ * Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Renesas Electronics Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -28,11 +28,10 @@
 	.globl	plat_my_core_pos
 	.extern	rcar_log_init
 
-	.extern console_rcar_init
-	.extern console_rcar_putc
-	.extern console_rcar_flush
+	.extern console_renesas_init
+	.extern console_renesas_putc
 
-#if IMAGE_BL2
+#ifdef IMAGE_BL2
 	#define	INT_ID_MASK	(0x3ff)
 	.extern bl2_interrupt_error_type
 	.extern bl2_interrupt_error_id
@@ -148,6 +147,9 @@ func plat_secondary_reset
 	bic	w0, w0, #TFP_BIT
 	msr	cptr_el3, x0
 
+	/* Clear TCR_EL1 on secondary cores */
+	msr	tcr_el1, xzr
+
 	mov_imm	x0, PARAMS_BASE
 	mov_imm	x2, BL31_BASE
        ldr x3, =BOOT_KIND_BASE
@@ -187,6 +189,10 @@ func bl2_enter_bl31
 	ic	iallu
 	dsb	sy
 	isb
+
+	/* Clear TCR_EL1 on primary core */
+	msr	tcr_el1, xzr
+
 	ldp	x0, x1, [x20, #ENTRY_POINT_INFO_PC_OFFSET]
 	msr	elr_el3, x0
 	msr	spsr_el3, x1
@@ -204,7 +210,7 @@ endfunc bl2_enter_bl31
 	 * -----------------------------------------------------
 	 */
 func platform_mem_init
-#if !IMAGE_BL2
+#ifndef IMAGE_BL2
 	ldr	x0, =MBOX_BASE
 	mov	w1, #PLATFORM_CORE_COUNT
 loop:
@@ -224,7 +230,7 @@ endfunc platform_mem_init
 func plat_report_exception
 	/* Switch to SP_EL0 */
 	msr	spsel, #0
-#if IMAGE_BL2
+#ifdef IMAGE_BL2
 	mov	w1, #FIQ_SP_EL0
 	cmp	w0, w1
 	beq	rep_exec_fiq_elx
@@ -255,7 +261,7 @@ endfunc plat_report_exception
 	 * ---------------------------------------------
 	 */
 func plat_crash_console_init
-#if IMAGE_BL2
+#ifdef IMAGE_BL2
 	mov	x0, #0
 #else
 	mov	x1, sp
@@ -263,9 +269,10 @@ func plat_crash_console_init
 	mov	sp, x2
 	str	x1, [sp, #-16]!
 	str	x30, [sp, #-16]!
-	bl	console_rcar_init
+	bl	console_renesas_init
 	ldr	x30, [sp], #16
 	ldr	x1, [sp], #16
+	mov	x0, #1
 	mov	sp, x1
 #endif
 	ret
@@ -287,7 +294,7 @@ func plat_crash_console_putc
 	str	x5, [sp, #-16]!
 	str	x6, [sp, #-16]!
 	str	x7, [sp, #-16]!
-	bl	console_rcar_putc
+	bl	console_renesas_putc
 	ldr	x7, [sp], #16
 	ldr	x6, [sp], #16
 	ldr	x5, [sp], #16
@@ -304,7 +311,7 @@ endfunc plat_crash_console_putc
 	 * ---------------------------------------------
 	 */
 func plat_crash_console_flush
-	b	console_rcar_flush
+	ret
 endfunc plat_crash_console_flush
 
 	/* --------------------------------------------------------------------

@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2023-2025, STMicroelectronics - All Rights Reserved
+# Copyright (c) 2023-2026, STMicroelectronics - All Rights Reserved
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -7,6 +7,11 @@
 # Extra partitions used to find FIP, contains:
 # metadata (2) and fsbl-m (2) and the FIP partitions (default is 2).
 STM32_EXTRA_PARTS		:=	6
+
+ifeq (${STM32MP_PSA_FWU_AB_SUPPORT},1)
+# u-boot-env, bootfs-a, bootfs-b, vendorfs, rootfs-a and rootfs-b
+STM32_EXTRA_PARTS		:= $(shell expr $(STM32_EXTRA_PARTS) + 6)
+endif
 
 include plat/st/common/common.mk
 
@@ -18,7 +23,7 @@ ifeq ($(ENABLE_PIE),1)
 BL2_IN_XIP_MEM			:=	1
 endif
 
-STM32MP_BL33_EL1		?=	1
+STM32MP_BL33_EL1		?=	0
 ifeq ($(STM32MP_BL33_EL1),1)
 INIT_UNUSED_NS_EL2		:=	1
 endif
@@ -30,11 +35,17 @@ ENABLE_SVE_FOR_NS		:=	0
 # Default Device tree
 DTB_FILE_NAME			?=	stm32mp257f-ev1.dtb
 
-TF_CFLAGS			+=	-DSTM32MP2X
-
 STM32MP21			?=	0
 STM32MP23			?=	0
 STM32MP25			?=	0
+
+STM32MP2X			:=	1
+
+# Disable STM32MP1 flags
+STM32MP13			:=	0
+STM32MP15			:=	0
+STM32MP1X			:=	0
+STM32MP_STPMIC1L		:=	0
 
 ifneq ($(findstring stm32mp21,$(DTB_FILE_NAME)),)
 STM32MP21			:=	1
@@ -53,12 +64,41 @@ $(warning DTB_FILE_NAME=$(DTB_FILE_NAME))
 $(error Cannot enable more than one STM32MP2x flag)
 endif
 
+STM32MP_USE_EXTERNAL_HEAP 	:=	1
+
+ifeq (${TRUSTED_BOARD_BOOT},1)
+# PKA algo to include
+PKA_USE_NIST_P256		:=	1
+PKA_USE_BRAINPOOL_P256T1	:=	1
+endif
+
 # STM32 image header version v2.2 or v2.3 for STM32MP21
 STM32_HEADER_VERSION_MAJOR	:=	2
 ifeq ($(STM32MP21),1)
 STM32_HEADER_VERSION_MINOR	:=	3
 else
 STM32_HEADER_VERSION_MINOR	:=	2
+endif
+
+PKA_USE_NIST_P256		?=	0
+PKA_USE_NIST_P521		?=	0
+PKA_USE_BRAINPOOL_P256R1	?=	0
+PKA_USE_BRAINPOOL_P256T1 	?=	0
+
+STM32_HASH_VER			:=	4
+STM32_RNG_VER			:=	4
+ifeq ($(STM32MP21),1)
+STM32_RNG_VER_MINOR		:=	4
+else
+STM32_RNG_VER_MINOR		:=	3
+endif
+
+ifeq ($(STM32MP21),1)
+STM32_SAES_VER			:=	16 # 0x10
+STM32_SAES_CRYP2		:=	1
+else
+STM32_SAES_VER			:=	50 # 0x32
+STM32_SAES_CRYP2		:=	0
 endif
 
 # Set load address for serial boot devices
@@ -83,9 +123,17 @@ STM32MP_DDR_DUAL_AXI_PORT	:=	1
 STM32MP_DDR_FIP_IO_STORAGE	:=	1
 
 # Device tree
+ifeq ($(STM32MP21),1)
+BL2_DTSI			:=	stm32mp21-bl2.dtsi
+BL31_DTSI			:=	stm32mp21-bl31.dtsi
+else ifeq ($(STM32MP23),1)
+BL2_DTSI			:=	stm32mp23-bl2.dtsi
+BL31_DTSI			:=	stm32mp23-bl31.dtsi
+else ifeq ($(STM32MP25),1)
 BL2_DTSI			:=	stm32mp25-bl2.dtsi
-FDT_SOURCES			:=	$(addprefix ${BUILD_PLAT}/fdts/, $(patsubst %.dtb,%-bl2.dts,$(DTB_FILE_NAME)))
 BL31_DTSI			:=	stm32mp25-bl31.dtsi
+endif
+FDT_SOURCES			:=	$(addprefix ${BUILD_PLAT}/fdts/, $(patsubst %.dtb,%-bl2.dts,$(DTB_FILE_NAME)))
 FDT_SOURCES			+=	$(addprefix ${BUILD_PLAT}/fdts/, $(patsubst %.dtb,%-bl31.dts,$(DTB_FILE_NAME)))
 
 # Macros and rules to build TF binary
@@ -107,64 +155,106 @@ FDT_SOURCES			+=	$(addprefix fdts/, $(patsubst %.dtb,%.dts,$(STM32MP_FW_CONFIG_N
 $(eval $(call TOOL_ADD_PAYLOAD,${STM32MP_FW_CONFIG},--fw-config))
 
 # Add the SOC_FW_CONFIG to FIP and specify the same to certtool
-$(eval $(call TOOL_ADD_IMG_PAYLOAD,STM32MP_SOC_FW_CONFIG,$(STM32MP_SOC_FW_CONFIG),--soc-fw-config,$(patsubst %.dtb,%.dts,$(STM32MP_SOC_FW_CONFIG))))
+ifeq ($(ENCRYPT_BL31),1)
+STM32MP_SOC_FW_CONFIG_ENC 	:= 	$(patsubst %.dtb,%_enc.dtb,$(STM32MP_SOC_FW_CONFIG))
+$(eval $(call ENCRYPT_FW,$(STM32MP_SOC_FW_CONFIG),$(STM32MP_SOC_FW_CONFIG_ENC)))
+endif
+$(eval $(call TOOL_ADD_IMG_PAYLOAD,STM32MP_SOC_FW_CONFIG,$(STM32MP_SOC_FW_CONFIG),--soc-fw-config,$(patsubst %.dtb,%.dts,$(STM32MP_SOC_FW_CONFIG)),,$(STM32MP_SOC_FW_CONFIG_ENC)))
 
 ifeq (${STM32MP_DDR_FIP_IO_STORAGE},1)
 # Add the FW_DDR to FIP and specify the same to certtool
 $(eval $(call TOOL_ADD_IMG,STM32MP_DDR_FW,--ddr-fw))
 endif
+ifeq ($(GENERATE_COT),1)
+STM32MP_CFG_CERT		:=	$(BUILD_PLAT)/stm32mp_cfg_cert.crt
+# Add the STM32MP_CFG_CERT to FIP and specify the same to certtool
+$(eval $(call TOOL_ADD_PAYLOAD,${STM32MP_CFG_CERT},--stm32mp-cfg-cert))
+endif
 
 # Ultratronik Specific Boards
 ifeq ($(findstring ultra-fly,$(DTB_FILE_NAME)),ultra-fly)
 ULTRA_FLY := 1
-$(eval $(call assert_booleans,\
+$(call assert_booleans,\
 	$(sort \
 		ULTRA_FLY \
-	)))
-$(eval $(call add_defines,\
+	))
+$(call add_defines,\
 	$(sort \
 		ULTRA_FLY \
-	)))
+	))
 endif
 
 # Enable flags for C files
-$(eval $(call assert_booleans,\
+$(call assert_booleans,\
 	$(sort \
+		PKA_USE_BRAINPOOL_P256R1 \
+		PKA_USE_BRAINPOOL_P256T1 \
+		PKA_USE_NIST_P256 \
+		PKA_USE_NIST_P521 \
+		STM32_SAES_CRYP2 \
+		STM32MP_CRYPTO_ROM_LIB \
 		STM32MP_DDR_DUAL_AXI_PORT \
 		STM32MP_DDR_FIP_IO_STORAGE \
 		STM32MP_DDR3_TYPE \
 		STM32MP_DDR4_TYPE \
 		STM32MP_LPDDR4_TYPE \
+		STM32MP_STPMIC1L \
+		STM32MP_USE_EXTERNAL_HEAP \
+		STM32MP13 \
+		STM32MP15 \
+		STM32MP1X \
 		STM32MP21 \
 		STM32MP23 \
 		STM32MP25 \
+		STM32MP2X \
 		STM32MP_BL33_EL1 \
-)))
+))
 
-$(eval $(call assert_numerics,\
+$(call assert_numerics,\
 	$(sort \
 		PLAT_PARTITION_MAX_ENTRIES \
+		STM32_HASH_VER \
 		STM32_HEADER_VERSION_MAJOR \
+		STM32_RNG_VER \
+		STM32_RNG_VER_MINOR \
+		STM32_SAES_VER \
 		STM32_TF_A_COPIES \
-)))
+))
 
-$(eval $(call add_defines,\
+$(call add_defines,\
 	$(sort \
 		DWL_BUFFER_BASE \
+		PKA_USE_BRAINPOOL_P256R1 \
+		PKA_USE_BRAINPOOL_P256T1 \
+		PKA_USE_NIST_P256 \
+		PKA_USE_NIST_P521 \
 		PLAT_DEF_FIP_UUID \
 		PLAT_PARTITION_MAX_ENTRIES \
 		PLAT_TBBR_IMG_DEF \
+		STM32_HASH_VER \
+		STM32_HEADER_VERSION_MAJOR \
+		STM32_RNG_VER \
+		STM32_RNG_VER_MINOR \
+		STM32_SAES_VER \
+		STM32_SAES_CRYP2 \
 		STM32_TF_A_COPIES \
+		STM32MP_CRYPTO_ROM_LIB \
 		STM32MP_DDR_DUAL_AXI_PORT \
 		STM32MP_DDR_FIP_IO_STORAGE \
 		STM32MP_DDR3_TYPE \
 		STM32MP_DDR4_TYPE \
 		STM32MP_LPDDR4_TYPE \
+		STM32MP_STPMIC1L \
+		STM32MP_USE_EXTERNAL_HEAP \
+		STM32MP13 \
+		STM32MP15 \
+		STM32MP1X \
 		STM32MP21 \
 		STM32MP23 \
 		STM32MP25 \
+		STM32MP2X \
 		STM32MP_BL33_EL1 \
-)))
+))
 
 # STM32MP2x is based on Cortex-A35, which is Armv8.0, and does not support BTI
 # Disable mbranch-protection to avoid adding useless code
@@ -187,22 +277,57 @@ PLAT_BL_COMMON_SOURCES		+=	drivers/st/i2c/stm32_i2c.c
 PLAT_BL_COMMON_SOURCES		+=	plat/st/stm32mp2/stm32mp2_private.c
 
 PLAT_BL_COMMON_SOURCES		+=	drivers/st/bsec/bsec3.c					\
+					drivers/st/iwdg/stm32_iwdg.c				\
 					drivers/st/reset/stm32mp2_reset.c			\
+					plat/st/stm32mp2/stm32mp2_pwr.c				\
 					plat/st/stm32mp2/stm32mp2_syscfg.c
 
 PLAT_BL_COMMON_SOURCES		+=	drivers/st/clk/clk-stm32-core.c				\
-					drivers/st/clk/clk-stm32mp2.c
+					drivers/st/clk/clk-stm32mp2.c				\
+					drivers/st/crypto/stm32_rng.c
+
+PLAT_BL_COMMON_SOURCES  	+=	drivers/st/nvmem/stm32mp_tamp_nvram_mp2.c
 
 BL2_SOURCES			+=	plat/st/stm32mp2/plat_bl2_mem_params_desc.c
 
 BL2_SOURCES			+=	plat/st/stm32mp2/bl2_plat_setup.c			\
 					plat/st/stm32mp2/plat_ddr.c
 
+BL2_SOURCES			+=	drivers/st/crypto/stm32_hash.c
+
+BL2_SOURCES			+=	drivers/st/rif/stm32_rifsc.c 				\
+					drivers/st/rif/stm32mp2_risaf.c
+
+ifeq (${TRUSTED_BOARD_BOOT},1)
+BL2_SOURCES			+=	drivers/st/crypto/stm32_pka.c
+BL2_SOURCES			+=	drivers/st/crypto/stm32_saes.c
+endif
+
 ifneq ($(filter 1,${STM32MP_EMMC} ${STM32MP_SDMMC}),)
 BL2_SOURCES			+=	drivers/st/mmc/stm32_sdmmc2.c
 endif
 
+ifeq (${STM32MP_RAW_NAND},1)
+BL2_SOURCES			+=	drivers/st/fmc/stm32_fmc2_nand.c
+endif
+
+ifneq ($(filter 1,${STM32MP_SPI_NAND} ${STM32MP_SPI_NOR} ${STM32MP_HYPERFLASH}),)
+BL2_SOURCES			+=	drivers/st/spi/stm32_ospi.c
+endif
+
+ifneq ($(filter 1,${STM32MP_RAW_NAND} ${STM32MP_SPI_NAND} ${STM32MP_SPI_NOR} ${STM32MP_HYPERFLASH}),)
+BL2_SOURCES			+=	plat/st/stm32mp2/stm32mp2_boot_device.c
+endif
+
 ifeq (${STM32MP_USB_PROGRAMMER},1)
+#The DFU stack uses only one end point, reduce the USB stack footprint
+$(eval $(call add_define_val,CONFIG_USBD_EP_NB,1U))
+ifeq ($(STM32MP21),1)
+BL2_SOURCES			+=	drivers/st/usb/stm32mp1_usb.c
+else
+$(eval $(call add_define,USB_CORE_AVOID_PACKET_SPLIT_MPS))
+BL2_SOURCES			+=	drivers/st/usb_dwc3/usb_dwc3.c
+endif
 BL2_SOURCES			+=	plat/st/stm32mp2/stm32mp2_usb_dfu.c
 endif
 
@@ -235,8 +360,13 @@ BL2_SOURCES			+=	drivers/st/ddr/phy/phyinit/src/ddrphy_phyinit_d_loadimem.c				\
 BL31_SOURCES			+=	${FDT_WRAPPERS_SOURCES}
 
 BL31_SOURCES			+=	plat/st/stm32mp2/bl31_plat_setup.c			\
-					plat/st/stm32mp2/stm32mp2_pm.c				\
 					plat/st/stm32mp2/stm32mp2_topology.c
+
+ifeq ($(STM32MP_SUPPORT_PM),1)
+BL31_SOURCES			+=	plat/st/stm32mp2/stm32mp2_pm.c				\
+					plat/st/stm32mp2/stm32mp2_ca35ss.c
+endif
+
 # Generic GIC v2
 include drivers/arm/gic/v2/gicv2.mk
 
@@ -244,8 +374,10 @@ BL31_SOURCES			+=	${GICV2_SOURCES}					\
 					plat/common/plat_gicv2.c				\
 					plat/st/common/stm32mp_gic.c
 
+ifeq ($(STM32MP_SUPPORT_PM),1)
 # Generic PSCI
 BL31_SOURCES			+=	plat/common/plat_psci_common.c
+endif
 
 BL31_SOURCES			+=	plat/st/common/stm32mp_svc_setup.c			\
 					plat/st/stm32mp2/services/stgen_svc.c			\
@@ -266,6 +398,55 @@ check_ddr_type:
 		echo "One and only one DDR type must be defined"; \
 		false; \
 	fi
+
+# Generate separate DDR FIP image
+ifeq (${STM32MP_DDR_FIP_IO_STORAGE},1)
+ifneq ($(filter 1,${STM32MP_UART_PROGRAMMER} ${STM32MP_USB_PROGRAMMER}),)
+
+STM32MP_DDR_FW_COPY		:=	${STM32MP_DDR_FW}
+DDR_FIP_NAME			?=	fip-ddr.bin
+
+$(eval $(call TOOL_ADD_IMG,STM32MP_DDR_FW_COPY,--ddr-fw,DDR_))
+
+ifeq (${TRUSTED_BOARD_BOOT},1)
+ifneq (${GENERATE_COT},0)
+$(eval $(call TOOL_ADD_PAYLOAD,${STM32MP_CFG_CERT},--stm32mp-cfg-cert,,DDR_))
+$(if ${ROT_KEY},$(eval $(call CERT_ADD_CMD_OPT,${ROT_KEY},--rot-key,DDR_)))
+$(if ${TFW_NVCTR_VAL},$(eval $(call CERT_ADD_CMD_OPT,${TFW_NVCTR_VAL},--tfw-nvctr,DDR_)))
+$(if ${TRUSTED_WORLD_KEY},$(eval $(call CERT_ADD_CMD_OPT,${TRUSTED_WORLD_KEY},--trusted-world-key,DDR_)))
+
+ifneq (${CREATE_KEYS},0)
+$(eval DDR_CRT_ARGS += -n)
+ifneq (${SAVE_KEYS},0)
+$(eval DDR_CRT_ARGS += -k)
+endif
+endif
+
+ddr_certificates: ${DDR_CRT_DEPS} certtool
+	@echo "Build $@"
+	${Q}${CRTTOOL} ${DDR_CRT_ARGS}
+	@${ECHO_BLANK_LINE}
+	@echo "Built $@ successfully"
+	@echo "DDR certificates can be found in ${BUILD_PLAT}"
+	@${ECHO_BLANK_LINE}
+
+DDR_FIP_DEPS		+=	ddr_certificates
+endif
+endif
+
+${BUILD_PLAT}/${DDR_FIP_NAME}: ${DDR_FIP_DEPS} fiptool
+	${Q}${FIPTOOL} create ${DDR_FIP_ARGS} $@
+	${Q}${FIPTOOL} info $@
+	@${ECHO_BLANK_LINE}
+	@echo "Built $@ successfully"
+	@${ECHO_BLANK_LINE}
+
+fip-ddr: ${BUILD_PLAT}/${DDR_FIP_NAME}
+
+fip: fip-ddr
+
+endif
+endif
 
 # Create DTB file for BL31
 ${BUILD_PLAT}/fdts/%-bl31.dts: fdts/%.dts fdts/${BL31_DTSI} | $$(@D)/

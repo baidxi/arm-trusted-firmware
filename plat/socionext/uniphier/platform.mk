@@ -121,8 +121,7 @@ ifeq (${FIP_GZIP},1)
 
 include lib/zlib/zlib.mk
 
-BL2_SOURCES		+=	common/image_decompress.c		\
-				$(ZLIB_SOURCES)
+BL2_SOURCES		+=	common/image_decompress.c
 
 $(eval $(call add_define,UNIPHIER_DECOMPRESS_GZIP))
 
@@ -136,6 +135,6 @@ endif
 
 .PHONY: bl2_gzip
 bl2_gzip: $(BUILD_PLAT)/bl2.bin.gz
-%.gz: %
+$(BUILD_PLAT)/bl2.bin.gz: %.gz: %
 	$(s)echo "  GZIP    $@"
 	$(q)gzip -n -f -9 $< --stdout > $@

@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/100095/latest
+ * SDEN: https://support.arm.com/documentation/epm012079/latest
+ * MinRevision: r0p0
  */
 #include <arch.h>
 #include <asm_macros.S>
@@ -64,14 +68,7 @@ func cortex_a72_disable_ext_debug
 	ret
 endfunc cortex_a72_disable_ext_debug
 
-check_erratum_custom_start cortex_a72, ERRATUM(ARCH_WORKAROUND_3)
-	cpu_check_csv2	x0, 1f
-	mov	x0, #ERRATA_APPLIES
-	ret
-1:
-	mov	x0, #ERRATA_NOT_APPLIES
-	ret
-check_erratum_custom_end cortex_a72, ERRATUM(ARCH_WORKAROUND_3)
+check_erratum_ls cortex_a72, ERRATUM(ARCH_WORKAROUND_3), CPU_REV(1, 0)
 
 /* Erratum entry and check function for SMCCC_ARCH_WORKAROUND_3 */
 add_erratum_entry cortex_a72, ERRATUM(ARCH_WORKAROUND_3), WORKAROUND_CVE_2022_23960
@@ -88,23 +85,13 @@ check_erratum_chosen cortex_a72, ERRATUM(1319367), ERRATA_A72_1319367
 add_erratum_entry cortex_a72, ERRATUM(1319367), ERRATA_A72_1319367
 
 workaround_reset_start cortex_a72, CVE(2017, 5715), WORKAROUND_CVE_2017_5715
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	override_vector_table wa_cve_2017_5715_mmu_vbar
 #endif
 workaround_reset_end cortex_a72, CVE(2017, 5715)
 
-check_erratum_custom_start cortex_a72, CVE(2017, 5715)
-	cpu_check_csv2	x0, 1f
-#if WORKAROUND_CVE_2017_5715
-	mov	x0, #ERRATA_APPLIES
-#else
-	mov	x0, #ERRATA_MISSING
-#endif
-	ret
-1:
-	mov	x0, #ERRATA_NOT_APPLIES
-	ret
-check_erratum_custom_end cortex_a72, CVE(2017, 5715)
+/* r1p0 implements FEAT_CSV2 */
+check_erratum_ls cortex_a72, CVE(2017, 5715), CPU_REV(1, 0)
 
 workaround_reset_start cortex_a72, CVE(2018, 3639), WORKAROUND_CVE_2018_3639
 	sysreg_bit_set CORTEX_A72_CPUACTLR_EL1, CORTEX_A72_CPUACTLR_EL1_DIS_LOAD_PASS_STORE
@@ -114,7 +101,7 @@ workaround_reset_end cortex_a72, CVE(2018, 3639)
 check_erratum_chosen cortex_a72, CVE(2018, 3639), WORKAROUND_CVE_2018_3639
 
 workaround_reset_start cortex_a72, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	/* Skip installing vector table again if already done for CVE(2017, 5715) */
 	/*
 	 * The Cortex-A72 generic vectors are overridden to apply the
@@ -252,26 +239,6 @@ func cortex_a72_cluster_pwr_dwn
 	b	cortex_a72_disable_ext_debug
 endfunc cortex_a72_cluster_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides cortex_a72 specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_a72_regs, "aS"
-cortex_a72_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", "cpumerrsr_el1", "l2merrsr_el1", ""
-
-func cortex_a72_cpu_reg_dump
-	adr	x6, cortex_a72_regs
-	mrs	x8, CORTEX_A72_ECTLR_EL1
-	mrs	x9, CORTEX_A72_MERRSR_EL1
-	mrs	x10, CORTEX_A72_L2MERRSR_EL1
-	ret
-endfunc cortex_a72_cpu_reg_dump
 
 declare_cpu_ops cortex_a72, CORTEX_A72_MIDR, \
 	cortex_a72_reset_func, \

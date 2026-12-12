@@ -35,9 +35,8 @@ memory regions as Root or Realm respectively.
 
 Changes to context management
 *******************************
-A new CPU context for the Realm world has been added. The existing
-:ref:`CPU context management API<PSCI Library Integration guide for Armv8-A
-AArch32 systems>` can be used to manage Realm context.
+A new CPU context for the Realm world has been added. The existing can be used
+to manage Realm context.
 
 Boot flow changes
 *******************
@@ -56,13 +55,234 @@ The boot flow when RME is enabled looks like the following:
 5. BL31 initializes RMM
 6. BL31 transfers control to Normal-world software
 
+Security states and PAS access rights
+*************************************
+Arm CCA adds two new security states for a total of four: root, realm, secure,
+and non-secure. In addition to new security states, corresponding physical
+address spaces have been added to control memory access for each state. The PAS
+access allowed to each security state can be seen in the table below.
+
+.. list-table:: Security states and PAS access rights
+   :widths: 25 25 25 25 25
+   :header-rows: 1
+
+   * -
+     - Root state
+     - Realm state
+     - Secure state
+     - Non-secure state
+   * - Root PAS
+     - yes
+     - no
+     - no
+     - no
+   * - Realm PAS
+     - yes
+     - yes
+     - no
+     - no
+   * - Secure PAS
+     - yes
+     - no
+     - yes
+     - no
+   * - Non-secure PAS
+     - yes
+     - yes
+     - yes
+     - yes
+
+The GPT can function as either a 1 level or 2 level lookup depending on how a
+PAS region is configured. The first step is the level 0 table, each entry in the
+level 0 table controls access to a relatively large region in memory (GPT Block
+descriptor), and the entire region can belong to a single PAS when a one step
+mapping is used. Level 0 entry can also link to a level 1 table (GPT Table
+descriptor) with a 2 step mapping. To change PAS of a region dynamically, the
+region must be mapped in Level 1 table.
+
+The Level 1 tables entries with the same PAS can be combined to form a
+contiguous block entry using GPT Contiguous descriptor. More details about this
+is explained in the following section.
+
+RME Initialization
+******************
+
+This section covers some important concepts and data structures used in the RME
+initialization.
+
+There are three main parameters that determine how the tables are organized and
+function: the PPS (protected physical space) which is the total amount of
+protected physical address space in the system, PGS (physical granule size)
+which is how large each level 1 granule is, and L0GPTSZ (level 0 GPT size) which
+determines how much physical memory is governed by each level 0 entry. A granule
+is the smallest unit of memory that can be independently assigned to a PAS.
+
+L0GPTSZ is determined by the hardware and is read from the GPCCR_EL3 register.
+PPS and PGS are passed into the APIs at runtime and can be determined in
+whatever way is best for a given platform, either through some algorithm or hard
+coded in the firmware.
+
+In RME initialization, a data structure containing information about the
+desired PAS regions is passed into the library which validates the mappings,
+creates the tables in memory, and enables granule protection checks. In the
+runtime initialization step, the runtime firmware locates the existing tables in
+memory using the GPT register configuration and saves important data to a
+structure used by the granule transition service which will be covered more
+below.
+
+Defining PAS regions
+~~~~~~~~~~~~~~~~~~~~
+
+A ``pas_region_t`` structure is a way to represent a physical address space and
+its attributes that can be used by the GPT library to initialize the tables.
+
+This structure is composed of the following:
+
+#. The base physical address
+#. The region size
+#. The desired attributes of this memory region (mapping type, PAS type)
+
+See the ``pas_region_t`` type in ``include/lib/extensions/rme.h``.
+
+The programmer should provide the API with an array containing ``pas_region_t``
+structures, then the library will check the desired memory access layout for
+validity and create tables to implement it.
+
+``pas_region_t`` is a public type, however it is recommended that the macros
+``GPT_MAP_REGION_BLOCK`` and ``GPT_MAP_REGION_GRANULE`` be used to populate
+these structures instead of doing it manually to reduce the risk of future
+compatibility issues. These macros take the base physical address, region size,
+and PAS type as arguments to generate the pas_region_t structure. As the names
+imply, ``GPT_MAP_REGION_BLOCK`` creates a region using only L0 mapping while
+``GPT_MAP_REGION_GRANULE`` creates a region using L0 and L1 mappings.
+
+In the reference implementation for FVP models, you can find an example of PAS
+region definitions in the file ``plat/arm/board/fvp/include/fvp_pas_def.h``.
+Table creation API calls can be found in ``plat/arm/common/arm_common.c``.
+
+Level 0 and Level 1 Tables
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The GPT initialization APIs require memory to be passed in for the tables to be
+constructed. The ``rme_init_gpt_l0_tables`` API takes a memory address and size
+for building the level 0 tables.
+
+The ``rme_init_gpt_l1_tables`` API takes an address and size for
+building the level 1 tables which are linked from level 0 descriptors. The
+tables should have PAS type ``GPT_GPI_ROOT`` and a typical system might place
+its level 0 table in SRAM and its level 1 table(s) in DRAM.
+
+Library APIs
+~~~~~~~~~~~~~~~
+
+The public APIs and types can be found in ``include/lib/extensions/rme.h`` and
+this section is intended to provide additional details and clarifications.
+
+To create the GPTs and enable granule protection checks the APIs need to be
+called in the correct order and at the correct time during the system boot
+process.
+
+#. Firmware must enable the MMU.
+#. Firmware must call ``rme_init_gpt_l0_tables`` to initialize the level 0
+   tables to a default state, that is, initializing all of the L0 descriptors to
+   allow all accesses to all memory. The PPS is provided to this function as an
+   argument.
+#. DDR discovery and initialization by the system, the discovered DDR region(s)
+   are then added to the L1 PAS regions to be initialized in the next step and
+   used by the GTSI at runtime.
+#. Firmware must call ``rme_init_gpt_l1_tables`` with a pointer to an array of
+   ``pas_region_t`` structures containing the desired memory access layout. The
+   PGS is provided to this function as an argument.
+#. Firmware must call ``rme_gpc_enable`` to enable granule protection checks by
+   setting the correct register values.
+#. Firmware must call ``rme_sync_gpt_config_for_warmboot`` to sync GPT config
+   from previous bootloader stage. Public API to initialize the runtime
+   gpt_config structure based on the values present in the GPTBR_EL3 and
+   GPCCR_EL3 registers. GPT initialization typically happens in a bootloader
+   stage prior to setting up the EL3 runtime environment for the granule
+   transition service so this function detects the initialization from a
+   previous stage.
+
+API Constraints
+~~~~~~~~~~~~~~~
+
+The values allowed by the API for PPS and PGS are enumerated types
+defined in the file ``include/lib/extensions/rme.h``.
+
+Allowable values for PPS along with their corresponding size.
+
+* ``GPCCR_PPS_4GB`` (4GB protected space, 0x100000000 bytes)
+* ``GPCCR_PPS_64GB`` (64GB protected space, 0x1000000000 bytes)
+* ``GPCCR_PPS_1TB`` (1TB protected space, 0x10000000000 bytes)
+* ``GPCCR_PPS_4TB`` (4TB protected space, 0x40000000000 bytes)
+* ``GPCCR_PPS_16TB`` (16TB protected space, 0x100000000000 bytes)
+* ``GPCCR_PPS_256TB`` (256TB protected space, 0x1000000000000 bytes)
+* ``GPCCR_PPS_4PB`` (4PB protected space, 0x10000000000000 bytes)
+
+Allowable values for PGS along with their corresponding size.
+
+* ``GPCCR_PGS_4K`` (4KB granules, 0x1000 bytes)
+* ``GPCCR_PGS_16K`` (16KB granules, 0x4000 bytes)
+* ``GPCCR_PGS_64K`` (64KB granules, 0x10000 bytes)
+
+Allowable values for L0GPTSZ along with the corresponding size.
+
+* ``GPCCR_L0GPTSZ_30BITS`` (1GB regions, 0x40000000 bytes)
+* ``GPCCR_L0GPTSZ_34BITS`` (16GB regions, 0x400000000 bytes)
+* ``GPCCR_L0GPTSZ_36BITS`` (64GB regions, 0x1000000000 bytes)
+* ``GPCCR_L0GPTSZ_39BITS`` (512GB regions, 0x8000000000 bytes)
+
+Note that the value of the PPS, PGS, and L0GPTSZ definitions is an encoded value
+corresponding to the size, not the size itself. The decoded hex representations
+of the sizes have been provided for convenience.
+
+The L0 table memory has some constraints that must be taken into account.
+
+* The L0 table must be aligned to either the table size or 4096 bytes, whichever
+  is greater. L0 table size is the total protected space (PPS) divided by the
+  size of each L0 region (L0GPTSZ) multiplied by the size of each L0 descriptor
+  (8 bytes). ((PPS / L0GPTSZ) * 8)
+* The L0 memory must fall within a PAS of type GPT_GPI_ROOT.
+
+The L1 memory also has some constraints.
+
+* The L1 tables must be aligned to their size. The size of each L1 table is the
+  size of each L0 region (L0GPTSZ) divided by the granule size (PGS) divided by
+  the granules controlled in each byte (2). ((L0GPTSZ / PGS) / 2)
+* There must be enough L1 memory supplied to build all requested L1 tables.
+* The L1 memory must fall within a PAS of type GPT_GPI_ROOT.
+
+If an invalid combination of parameters is supplied, the APIs will print an
+error message and return a negative value. The return values of APIs should be
+checked to ensure successful configuration.
+
+Sample Calculation for L0 memory size and alignment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Let PPS=4GB and L0GPTSZ=GPCCR_L0GPTSZ_30BITS
+
+We can find the total L0 table size with ((PPS / L0GPTSZ) * 8)
+
+Substitute values to get this: ((0x100000000 / 0x40000000) * 8)
+
+And solve to get 32 bytes. In this case, 4096 is greater than 32, so the L0
+tables must be aligned to 4096 bytes.
+
+Sample calculation for L1 table size and alignment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Let PGS=GPCCR_PGS_4K and L0GPTSZ=GPCCR_L0GPTSZ_30BITS
+
+We can find the size of each L1 table with ((L0GPTSZ / PGS) / 2).
+
+Substitute values: ((0x40000000 / 0x1000) / 2)
+
+And solve to get 0x20000 bytes per L1 table.
+
 Granule Protection Tables (GPT) library
-*****************************************
-Isolation between the four physical address spaces is enforced by a process
-called Granule Protection Check (GPC) performed by the MMU downstream any
-address translation. GPC makes use of Granule Protection Table (GPT) in the
-Root world that describes the physical address space assignment of every
-page (granule). A GPT library that provides APIs to initialize GPTs and to
+***************************************
+This is the runtime component of BL31 that is responsible to transition the PAS
+of a granule. GPT library in BL31 runtime component provides provides APIs to
 transition granules between different physical address spaces has been added.
 More information about the GPT library can be found in the
 :ref:`Granule Protection Tables Library` chapter.
@@ -92,329 +312,33 @@ and uses it as the R-EL2 payload.
 Building and running TF-A with RME
 ----------------------------------
 
-This section describes how you can build and run TF-A with RME enabled.
-We assume you have read the :ref:`Prerequisites` to build TF-A.
+The recommended procedure for building and running an RME enabled reference
+platform is by the use of `Shrinkwrap`_.
 
-The following instructions show you how to build and run TF-A with RME
-on FVP for two scenarios:
+The tool offers examples of Three-worlds and Four-worlds configurations for
+running on the *FVP_Base_RevC-2xAEMvA* model.
 
-- Three-world execution:  This is the configuration to use if Secure
-  world functionality is not needed. TF-A is tested with the following
-  software entities in each world as listed below:
+- Three-world execution: this is the configuration to use if Secure
+  world functionality is not needed.
 
-  - NS Host (RME capable Linux or TF-A Tests),
-  - Root (TF-A)
-  - R-EL2 (`RMM`_ or TRP)
+- Four-world execution: this is the configuration to use if both Secure
+  and Realm world functionality is needed.
 
-- Four-world execution: This is the configuration to use if both Secure
-  and Realm world functionality is needed. TF-A is tested with the following
-  software entities in each world as listed below:
+TF-A is tested with the following software entities in each world as listed below:
 
-  - NS Host (RME capable Linux or TF-A Tests),
-  - Root (TF-A)
-  - R-EL2 (`RMM`_ or TRP)
-  - S-EL2 (Hafnium SPM)
+  - NS Host (RME capable Linux),
+  - EL3 Root (TF-A)
+  - R-EL2 (`RMM`_)
+  - S-EL2 (`SPM`_ / Hafnium) in a 4-worlds configuration
 
-To run the tests, you need an FVP model. Please use the :ref:`latest version
-<Arm Fixed Virtual Platforms (FVP)>` of *FVP_Base_RevC-2xAEMvA* model. If NS
-Host is Linux, then the below instructions assume that a suitable RME enabled
-kernel image and associated root filesystem are available.
+Additionally, the TF-RMM project documentation has the specific `Shrinkwrap guide`_.
 
-Three-world execution
-*********************
-
-**1. Clone and build RMM Image**
-
-Please refer to the `RMM Getting Started`_ on how to setup
-Host Environment and build `RMM`_. The build commands assume that
-an AArch64 toolchain and CMake executable are available in the
-shell PATH variable and CROSS_COMPILE variable has been setup
-appropriately.
-
-To clone `RMM`_ and build using the default build options for FVP:
-
-.. code:: shell
-
- git clone --recursive https://git.trustedfirmware.org/TF-RMM/tf-rmm.git
- cd tf-rmm
- cmake -DRMM_CONFIG=fvp_defcfg -S . -B build
- cmake --build build
-
-This will generate **rmm.img** in **build/Release** folder.
-
-**2. Clone and build TF-A Tests with Realm Payload**
-
-This step is only needed if NS Host is TF-A Tests. The full set
-of instructions to setup build host and build options for
-TF-A-Tests can be found in the `TFTF Getting Started`_. TF-A Tests
-can test Realm world with either `RMM`_ or TRP in R-EL2. In the TRP case,
-some tests which are not applicable will be skipped.
-
-Use the following instructions to build TF-A with `TF-A Tests`_ as the
-non-secure payload (BL33).
-
-.. code:: shell
-
- git clone https://git.trustedfirmware.org/TF-A/tf-a-tests.git
- cd tf-a-tests
- make CROSS_COMPILE=aarch64-none-elf- PLAT=fvp DEBUG=1 ENABLE_REALM_PAYLOAD_TESTS=1 all
-
-This produces a TF-A Tests binary (**tftf.bin**) with Realm payload packaged
-and **sp_layout.json** in the **build/fvp/debug** directory.
-
-
-**3. Build RME Enabled TF-A**
-
-The `TF-A Getting Started`_ has the necessary instructions to setup Host
-machine and build TF-A.
-
-To build for RME, set ``ENABLE_RME`` build option to 1 and provide the path to
-the `RMM`_ binary ``rmm.img`` using ``RMM`` build option.
-
-.. note::
-
- ENABLE_RME build option is currently experimental.
-
-.. note::
-
- If the ``RMM`` option is not specified, TF-A builds the TRP to load and
- run at R-EL2.
-
-.. code:: shell
-
- git clone https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git
- cd trusted-firmware-a
- make CROSS_COMPILE=aarch64-none-elf- \
- PLAT=fvp \
- ENABLE_RME=1 \
- RMM=<path/to/rmm.img> \
- FVP_HW_CONFIG_DTS=fdts/fvp-base-gicv3-psci-1t.dts \
- DEBUG=1 \
- BL33=<path/to/bl33> \
- all fip
-
-``BL33`` can point to a Non Secure Bootloader like UEFI/U-Boot or
-the TF-A Tests binary(**tftf.bin**) from the previous step.
-
-This produces **bl1.bin** and **fip.bin** binaries in the **build/fvp/debug**
-directory.
-
-TF-A can also directly boot Linux kernel on the FVP. The kernel needs to be
-`preloaded` to a suitable memory location and this needs to be specified via
-``PRELOADED_BL33_BASE`` build option. Also TF-A should implement the Linux
-kernel register conventions for boot and this can be set using the
-``ARM_LINUX_KERNEL_AS_BL33`` option.
-
-.. code-block:: shell
-
- cd trusted-firmware-a
- make CROSS_COMPILE=aarch64-none-elf- \
- PLAT=fvp \
- ENABLE_RME=1 \
- RMM=<path/to/rmm.img> \
- FVP_HW_CONFIG_DTS=fdts/fvp-base-gicv3-psci-1t.dts \
- DEBUG=1 \
- ARM_LINUX_KERNEL_AS_BL33=1 \
- PRELOADED_BL33_BASE=0x84000000 \
- all fip
-
-The above command assumes that the Linux kernel will be placed in FVP
-memory at 0x84000000 via suitable FVP option (see the next step).
-
-.. _fvp_3_world_cmd:
-
-**4. Running FVP for 3 world setup**
-
-Use the following command to run the tests on FVP.
-
-.. code:: shell
-
- FVP_Base_RevC-2xAEMvA                                          \
- -C bp.refcounter.non_arch_start_at_default=1                   \
- -C bp.secureflashloader.fname=<path/to/bl1.bin>                \
- -C bp.flashloader0.fname=<path/to/fip.bin>                     \
- -C bp.refcounter.use_real_time=0                               \
- -C bp.ve_sysregs.exit_on_shutdown=1                            \
- -C cache_state_modelled=1                                      \
- -C bp.dram_size=4                                              \
- -C bp.secure_memory=0                                          \
- -C pci.pci_smmuv3.mmu.SMMU_ROOT_IDR0=3                         \
- -C pci.pci_smmuv3.mmu.SMMU_ROOT_IIDR=0x43B                     \
- -C pci.pci_smmuv3.mmu.root_register_page_offset=0x20000        \
- -C cluster0.NUM_CORES=4                                        \
- -C cluster0.PA_SIZE=48                                         \
- -C cluster0.ecv_support_level=2                                \
- -C cluster0.gicv3.cpuintf-mmap-access-level=2                  \
- -C cluster0.gicv3.without-DS-support=1                         \
- -C cluster0.gicv4.mask-virtual-interrupt=1                     \
- -C cluster0.has_arm_v8-6=1                                     \
- -C cluster0.has_amu=1                                          \
- -C cluster0.has_branch_target_exception=1                      \
- -C cluster0.rme_support_level=2                                \
- -C cluster0.has_rndr=1                                         \
- -C cluster0.has_v8_7_pmu_extension=2                           \
- -C cluster0.max_32bit_el=-1                                    \
- -C cluster0.stage12_tlb_size=1024                              \
- -C cluster0.check_memory_attributes=0                          \
- -C cluster0.ish_is_osh=1                                       \
- -C cluster0.restriction_on_speculative_execution=2             \
- -C cluster0.restriction_on_speculative_execution_aarch32=2     \
- -C cluster1.NUM_CORES=4                                        \
- -C cluster1.PA_SIZE=48                                         \
- -C cluster1.ecv_support_level=2                                \
- -C cluster1.gicv3.cpuintf-mmap-access-level=2                  \
- -C cluster1.gicv3.without-DS-support=1                         \
- -C cluster1.gicv4.mask-virtual-interrupt=1                     \
- -C cluster1.has_arm_v8-6=1                                     \
- -C cluster1.has_amu=1                                          \
- -C cluster1.has_branch_target_exception=1                      \
- -C cluster1.rme_support_level=2                                \
- -C cluster1.has_rndr=1                                         \
- -C cluster1.has_v8_7_pmu_extension=2                           \
- -C cluster1.max_32bit_el=-1                                    \
- -C cluster1.stage12_tlb_size=1024                              \
- -C cluster1.check_memory_attributes=0                          \
- -C cluster1.ish_is_osh=1                                       \
- -C cluster1.restriction_on_speculative_execution=2             \
- -C cluster1.restriction_on_speculative_execution_aarch32=2     \
- -C pctl.startup=0.0.0.0                                        \
- -C bp.smsc_91c111.enabled=1                                    \
- -C bp.hostbridge.userNetworking=1                              \
- -C bp.virtioblockdevice.image_path=<path/to/rootfs.ext4>
-
-The ``bp.virtioblockdevice.image_path`` option presents the rootfs as a
-virtio block device to Linux kernel. It can be ignored if NS Host is
-TF-A-Tests or rootfs is accessed by some other mechanism.
-
-If TF-A was built to expect a preloaded Linux kernel, then use the following
-FVP argument to load the kernel image at the expected address.
-
-.. code-block:: shell
-
- --data cluster0.cpu0=<path_to_kernel_Image>@0x84000000         \
-
-
-.. tip::
- Tips to boot and run Linux faster on the FVP :
-  1. Set the FVP option ``cache_state_modelled`` to 0.
-  2. Disable the CPU Idle driver in Linux either by setting the kernel command line
-     parameter "cpuidle.off=1" or by disabling the ``CONFIG_CPU_IDLE`` kernel config.
-
-If the NS Host is TF-A-Tests, then the default test suite in TFTF
-will execute on the FVP and this includes Realm world tests. The
-tail of the output from *uart0* should look something like the following.
-
-.. code-block:: shell
-
- ...
-
- > Test suite 'FF-A Interrupt'
-                                                                Passed
- > Test suite 'SMMUv3 tests'
-                                                                Passed
- > Test suite 'PMU Leakage'
-                                                                Passed
- > Test suite 'DebugFS'
-                                                                Passed
- > Test suite 'RMI and SPM tests'
-                                                                Passed
- > Test suite 'Realm payload at EL1'
-                                                                Passed
- > Test suite 'Invalid memory access'
-                                                                Passed
- ...
-
-Four-world execution
-********************
-
-Four-world execution involves software components in each security state: root,
-secure, realm and non-secure. This section describes how to build TF-A
-with four-world support.
-
-We use TF-A as the root firmware, `Hafnium SPM`_ is the reference Secure world
-component running at S-EL2. `RMM`_ can be built as described in previous
-section. The examples below assume TF-A-Tests as the NS Host and utilize SPs
-from TF-A-Tests.
-
-**1. Obtain and build Hafnium SPM**
-
-.. code:: shell
-
- git clone --recurse-submodules https://git.trustedfirmware.org/hafnium/hafnium.git
- cd hafnium
- #  Use the default prebuilt LLVM/clang toolchain
- PATH=$PWD/prebuilts/linux-x64/clang/bin:$PWD/prebuilts/linux-x64/dtc:$PATH
-
-Feature MTE needs to be disabled in Hafnium build, apply following patch to
-project/reference submodule
-
-.. code:: diff
-
- diff --git a/BUILD.gn b/BUILD.gn
- index cc6a78f..234b20a 100644
- --- a/BUILD.gn
- +++ b/BUILD.gn
- @@ -83,7 +83,6 @@ aarch64_toolchains("secure_aem_v8a_fvp") {
-     pl011_base_address = "0x1c090000"
-     smmu_base_address = "0x2b400000"
-     smmu_memory_size = "0x100000"
- -    enable_mte = "1"
-     plat_log_level = "LOG_LEVEL_INFO"
-   }
- }
-
-.. code:: shell
-
- make PROJECT=reference
-
-The Hafnium binary should be located at
-*out/reference/secure_aem_v8a_fvp_clang/hafnium.bin*
-
-**2. Build RME enabled TF-A with SPM**
-
-Build TF-A with RME as well as SPM enabled.
-
-Use the ``sp_layout.json`` previously generated in TF-A Tests
-build to run SP tests.
-
-.. code:: shell
-
- make CROSS_COMPILE=aarch64-none-elf- \
- PLAT=fvp \
- ENABLE_RME=1 \
- FVP_HW_CONFIG_DTS=fdts/fvp-base-gicv3-psci-1t.dts \
- SPD=spmd \
- BRANCH_PROTECTION=1 \
- CTX_INCLUDE_PAUTH_REGS=1 \
- DEBUG=1 \
- SP_LAYOUT_FILE=<path/to/sp_layout.json> \
- BL32=<path/to/hafnium.bin> \
- BL33=<path/to/tftf.bin> \
- RMM=<path/to/rmm.img> \
- all fip
-
-**3. Running the FVP for a 4 world setup**
-
-Use the following arguments in addition to the FVP options mentioned in
-:ref:`4. Running FVP for 3 world setup <fvp_3_world_cmd>` to run tests for
-4 world setup.
-
-.. code:: shell
-
- -C pci.pci_smmuv3.mmu.SMMU_AIDR=2              \
- -C pci.pci_smmuv3.mmu.SMMU_IDR0=0x0046123B     \
- -C pci.pci_smmuv3.mmu.SMMU_IDR1=0x00600002     \
- -C pci.pci_smmuv3.mmu.SMMU_IDR3=0x1714         \
- -C pci.pci_smmuv3.mmu.SMMU_IDR5=0xFFFF0475     \
- -C pci.pci_smmuv3.mmu.SMMU_S_IDR1=0xA0000002   \
- -C pci.pci_smmuv3.mmu.SMMU_S_IDR2=0            \
- -C pci.pci_smmuv3.mmu.SMMU_S_IDR3=0
+TF-A CI pipeline includes coverage for building TF-A along with TF-RMM and SPM/Hafnium
+for running 3 worlds and 4 worlds configurations. In those cases, the normal world payload
+and test suite originates from TF-a-tests project.
 
 .. _Arm Confidential Compute Architecture (Arm CCA): https://www.arm.com/why-arm/architecture/security-features/arm-confidential-compute-architecture
-.. _Arm Architecture Models website: https://developer.arm.com/tools-and-software/simulation-models/fixed-virtual-platforms/arm-ecosystem-models
-.. _TF-A Getting Started: https://trustedfirmware-a.readthedocs.io/en/latest/getting_started/index.html
-.. _TF-A Tests: https://trustedfirmware-a-tests.readthedocs.io/en/latest
-.. _TFTF Getting Started: https://trustedfirmware-a-tests.readthedocs.io/en/latest/getting_started/index.html
-.. _Hafnium SPM: https://www.trustedfirmware.org/projects/hafnium
-.. _RMM Getting Started: https://tf-rmm.readthedocs.io/en/latest/getting_started/index.html
+.. _SPM: https://www.trustedfirmware.org/projects/hafnium/
 .. _RMM: https://www.trustedfirmware.org/projects/tf-rmm/
+.. _Shrinkwrap: https://shrinkwrap.docs.arm.com/en/latest/
+.. _Shrinkwrap guide: https://tf-rmm.readthedocs.io/en/latest/getting_started/building-with-shrinkwrap.html

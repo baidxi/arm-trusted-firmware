@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,6 +10,11 @@
 #include <cortex_a520.h>
 #include <lib/utils_def.h>
 #include <lib/xlat_tables/xlat_tables_defs.h>
+
+#if (TARGET_PLATFORM == 5)
+#define PLAT_V2M_OFFSET		UL(0x60000000)
+#endif
+
 #include <plat/arm/board/common/board_css_def.h>
 #include <plat/arm/board/common/v2m_def.h>
 
@@ -17,13 +22,11 @@
  * arm_def.h depends on the platform system counter macros, so must define the
  * platform macros before including arm_def.h.
  */
-#if TARGET_PLATFORM == 4
 #ifdef ARM_SYS_CNTCTL_BASE
 #error "error: ARM_SYS_CNTCTL_BASE is defined prior to the PLAT_ARM_SYS_CNTCTL_BASE definition"
 #endif
 #define PLAT_ARM_SYS_CNTCTL_BASE	UL(0x47000000)
 #define PLAT_ARM_SYS_CNTREAD_BASE	UL(0x47010000)
-#endif
 
 #include <plat/arm/common/arm_def.h>
 
@@ -142,15 +145,8 @@
  * plat_arm_mmap array defined for each BL stage.
  */
 #if defined(IMAGE_BL31)
-# if SPM_MM
-#  define PLAT_ARM_MMAP_ENTRIES		9
-#  define MAX_XLAT_TABLES		7
-#  define PLAT_SP_IMAGE_MMAP_REGIONS	7
-#  define PLAT_SP_IMAGE_MAX_XLAT_TABLES	10
-# else
-#  define PLAT_ARM_MMAP_ENTRIES		8
-#  define MAX_XLAT_TABLES		8
-# endif
+# define PLAT_ARM_MMAP_ENTRIES		8
+# define MAX_XLAT_TABLES		8
 #elif defined(IMAGE_BL32)
 # define PLAT_ARM_MMAP_ENTRIES		8
 # define MAX_XLAT_TABLES		5
@@ -191,10 +187,10 @@
 /*
  * Since BL31 NOBITS overlays BL2 and BL1-RW, PLAT_ARM_MAX_BL31_SIZE is
  * calculated using the current BL31 PROGBITS debug size plus the sizes of
- * BL2 and BL1-RW. Current size is considering that TRUSTED_BOARD_BOOT and
- * MEASURED_BOOT is enabled.
+ * BL2 and BL1-RW. The chosen number fits the largest possible config:
+ * where TRUSTED_BOARD_BOOT, MEASURED_BOOT, and PLATFORM_TEST are all enabled.
  */
-#define PLAT_ARM_MAX_BL31_SIZE		0x60000
+#define PLAT_ARM_MAX_BL31_SIZE		0x61000
 
 /*
  * Size of cacheable stacks
@@ -206,11 +202,7 @@
 #elif defined(IMAGE_BL2U)
 # define PLATFORM_STACK_SIZE		0x400
 #elif defined(IMAGE_BL31)
-# if SPM_MM
-#  define PLATFORM_STACK_SIZE		0x500
-# else
-#  define PLATFORM_STACK_SIZE		0xb00
-# endif
+# define PLATFORM_STACK_SIZE		0xb00
 #elif defined(IMAGE_BL32)
 # define PLATFORM_STACK_SIZE		0x440
 #endif
@@ -245,6 +237,10 @@
 #define V2M_FLASH0_BASE			UL(0x0C000000)
 #endif
 #define V2M_FLASH0_SIZE			UL(0x02000000)
+#define QSPI_CONTROLLER_BASE_ADDR	0xe000000
+#define QSPI_CONTROLLER_SIZE		0x1000
+#define SCC_BASE_ADDR			0x7ff90000
+#define SCC_SIZE			0x1000
 #endif
 
 // TC_MAP_DEVICE covers different peripherals
@@ -272,32 +268,122 @@
 #define PLAT_ARM_NSRAM_SIZE		0x00008000	/* 64KB */
 #endif /* TARGET_FLAVOUR_FPGA */
 
-#if TARGET_PLATFORM >= 3
+/*
+ *  Memory Layout "Android Loaded into MMC Card" with MTE carveout
+ *
+ *  0x8_8000_0000  ------------------   PLAT_ARM_DRAM2_BASE
+ *                 |                |
+ *                 |  TC_NS_DRAM2   |
+ *                 |    (13.5GB)    |
+ *                 |                |
+ *                 |                |
+ *                 |                |
+ *                 |                |
+ *  0xB_E000_0000  ------------------   PLAT_ARM_DRAM2_END
+ *                 |      MTE       |
+ *                 |   TAGS SPACE   |
+ *                 |    (512MB)     |
+ *  0xC_0000_0000  ------------------
+ *
+ *  ********************************************************
+ *
+ *  Memory Layout "Android Loaded into MMC Card" without MTE carveout
+ *
+ *  0x8_8000_0000  ------------------   PLAT_ARM_DRAM2_BASE
+ *                 |                |
+ *                 |  TC_NS_DRAM2   |
+ *                 |    (14GB)      |
+ *                 |                |
+ *                 |                |
+ *                 |                |
+ *                 |                |
+ *  0xC_0000_0000  ------------------   PLAT_ARM_DRAM2_END
+ *
+ *  ********************************************************
+ *
+ *  Memory Layout "Android In RAM" with MTE carveout
+ *
+ *  0x8_8000_0000  ------------------   DRAM_FS_SIZE
+ *                 |                |
+ *                 |                |
+ *                 |  ANDROID_IMG   |
+ *                 |    (8.5GB)     |
+ *                 |                |
+ *                 |                |
+ *  0xA_A000_0000  ------------------   PLAT_ARM_DRAM2_BASE
+ *                 |                |
+ *                 |  TC_NS_DRAM2   |
+ *                 |     (5GB)      |
+ *                 |                |
+ *  0xB_E000_0000  ------------------   PLAT_ARM_DRAM2_END
+ *                 |      MTE       |
+ *                 |   TAGS SPACE   |
+ *                 |    (512MB)     |
+ *  0xC_0000_0000  ------------------
+ *
+ *  ********************************************************
+ *
+ *  Memory Layout "Buildroot In RAM" with MTE carveout
+ *
+ *  0x8_8000_0000  ------------------   DDK_BASE_ADDR
+ *                 |                |
+ *                 |      DDK       |
+ *                 |   (512 MB)     |
+ *  0x8_A000_0000  ------------------   FREE_REGION_BASE_ADDR
+ *                 |                |
+ *                 |     Free       |
+ *                 |    (13 GB)     |
+ *  0xB_E000_0000  ------------------   MTE_BASE_ADDR
+ *                 |                |
+ *                 |      MTE       |
+ *                 |   TAGS SPACE   |
+ *                 |   (512 MB)     |
+ *  0xC_0000_0000  ------------------   PLAT_ARM_DRAM2_END
+ */
+
+#define TC_DRAM2_BASE			ULL(0x880000000)
+#define TC_TOTAL_DRAM2_SIZE		ULL(0x380000000)
 
 #if TC_FPGA_FS_IMG_IN_RAM
-/* 10GB reserved for system+userdata+vendor images */
-#define SYSTEM_IMAGE_SIZE		0xC0000000	/* 3GB */
-#define USERDATA_IMAGE_SIZE		0x140000000	/* 5GB */
-#define VENDOR_IMAGE_SIZE		0x20000000 	/* 512MB */
-#define RESERVE_IMAGE_SIZE		0x60000000      /* 1.5GB */
-#define ANDROID_FS_SIZE			(SYSTEM_IMAGE_SIZE + \
-					 USERDATA_IMAGE_SIZE + \
-					 VENDOR_IMAGE_SIZE + RESERVE_IMAGE_SIZE)
-
-#define PLAT_ARM_DRAM2_BASE		ULL(0x880000000) + ANDROID_FS_SIZE
-#define PLAT_ARM_DRAM2_SIZE		ULL(0x380000000) - ANDROID_FS_SIZE
+#if defined(TC_TARGET_DISTRO_ANDROID)
+/* 8.5GB reserved for system+userdata+vendor images */
+#define SYSTEM_IMAGE_SIZE		ULL(0xC0000000)		/* 3GB */
+#define USERDATA_IMAGE_SIZE		ULL(0x140000000)	/* 5GB */
+#define VENDOR_IMAGE_SIZE		ULL(0x20000000)		/* 512MB */
+#define DRAM_FS_SIZE			(SYSTEM_IMAGE_SIZE + \
+					USERDATA_IMAGE_SIZE + \
+					VENDOR_IMAGE_SIZE)
+#elif defined(TC_TARGET_DISTRO_BUILDROOT)
+#define DDK_IMAGE_SIZE			ULL(0x20000000)		/* 512MB */
+#define DRAM_FS_SIZE			(DDK_IMAGE_SIZE)
+#endif
 #else
-#define PLAT_ARM_DRAM2_BASE             ULL(0x880000000)
-#define PLAT_ARM_DRAM2_SIZE             ULL(0x180000000)
+#define DRAM_FS_SIZE			ULL(0)
 #endif /* TC_FPGA_FS_IMG_IN_RAM */
 
-#endif /* TARGET_VERSION >= 3 */
+#if defined(TARGET_FLAVOUR_FPGA) && (TARGET_PLATFORM == 4)
+/* To make optimal use of memory, set this to the address equivalent to the top
+ * 3.125% of the available downstream size.
+ * Note that this assumes total memory of 16GiB split across 8 MCN nodes.
+ */
+#define TC_MTU_TAG_ADDR_BASE		ULL(0x7C000000)
 
-#define PLAT_ARM_DRAM2_END		(PLAT_ARM_DRAM2_BASE + PLAT_ARM_DRAM2_SIZE - 1ULL)
+/* Calculate total amount of RAM given over to MTE carveout based on the carveout
+ * address
+ */
+#define TC_TOTAL_DRAM_AVAILABLE		(TC_TOTAL_DRAM2_SIZE + ARM_DRAM1_SIZE)
+#define TC_DRAM_SIZE_PER_MCN_INST	((TC_TOTAL_DRAM_AVAILABLE) / (MCN_INSTANCES))
+#define TC_MTE_SIZE_PER_MCN_INST	(TC_DRAM_SIZE_PER_MCN_INST - TC_MTU_TAG_ADDR_BASE)
+#define TC_MTE_SIZE_TOTAL		((TC_MTE_SIZE_PER_MCN_INST) * (MCN_INSTANCES))
+#else
+#define TC_MTE_SIZE_TOTAL		ULL(0)
+#endif /* defined(TARGET_FLAVOUR_FPGA) && (TARGET_PLATFORM == 4) */
 
-#define TC_NS_MTE_SIZE			(256 * SZ_1M)
-/* the SCP puts the carveout at the end of DRAM2 */
-#define TC_NS_DRAM2_SIZE		(PLAT_ARM_DRAM2_SIZE - TC_NS_MTE_SIZE)
+#define PLAT_ARM_DRAM2_BASE		((TC_DRAM2_BASE) + (DRAM_FS_SIZE))
+#define PLAT_ARM_DRAM2_SIZE				\
+	((TC_TOTAL_DRAM2_SIZE) - (DRAM_FS_SIZE) - (TC_MTE_SIZE_TOTAL))
+
+#define PLAT_ARM_DRAM2_END		(PLAT_ARM_DRAM2_BASE + PLAT_ARM_DRAM2_SIZE)
 
 #define PLAT_ARM_G1S_IRQ_PROPS(grp)	CSS_G1S_INT_PROPS(grp)
 #define PLAT_ARM_G0_IRQ_PROPS(grp)	ARM_G0_IRQ_PROPS(grp),	\
@@ -346,23 +432,25 @@
 
 #define PLATFORM_CORE_COUNT		(PLAT_MAX_CPUS_PER_CLUSTER * PLAT_ARM_CLUSTER_COUNT)
 
+#define PLAT_NUM_PWR_DOMAINS		(ARM_SYSTEM_COUNT + \
+					 PLAT_ARM_CLUSTER_COUNT + \
+					 PLATFORM_CORE_COUNT)
+
+/* The number of nodes in the SFCP system. This must be kept
+ * up to date with the value in other nodes
+ */
+#define SFCP_NUMBER_NODES		(4)
+
 /* Message Handling Unit (MHU) base addresses */
-#if TARGET_PLATFORM >= 3
-	#define PLAT_CSS_MHU_BASE		UL(0x46000000)
-#endif /* TARGET_PLATFORM >= 3 */
+#define PLAT_CSS_MHU_BASE		UL(0x46000000)
 #define PLAT_MHUV2_BASE			PLAT_CSS_MHU_BASE
 
 /* AP<->RSS MHUs */
-#if TARGET_PLATFORM == 3
-#define PLAT_RSE_AP_SND_MHU_BASE	UL(0x49000000)
-#define PLAT_RSE_AP_RCV_MHU_BASE	UL(0x49100000)
-#elif TARGET_PLATFORM == 4
 #define PLAT_RSE_AP_SND_MHU_BASE	UL(0x49000000)
 #define PLAT_RSE_AP_RCV_MHU_BASE	UL(0x49010000)
-#endif
 
 #define CSS_SYSTEM_PWR_DMN_LVL		ARM_PWR_LVL2
-#define PLAT_MAX_PWR_LVL		ARM_PWR_LVL1
+#define PLAT_MAX_PWR_LVL		ARM_PWR_LVL2
 
 /*
  * Physical and virtual address space limits for MMU in AARCH64
@@ -403,11 +491,6 @@
 #define PLAT_ARM_FIP_OFFSET_IN_GPT		0x6000
 #endif /* ARM_GPT_SUPPORT */
 
-/* UART related constants */
-
-#define TC_UART0			0x2a400000
-#define TC_UART1			0x2a410000
-
 /*
  * TODO: if any more undefs are needed, it's better to consider dropping the
  * board_css_def.h include above
@@ -422,41 +505,24 @@
 #undef  ARM_CONSOLE_BAUDRATE
 #define ARM_CONSOLE_BAUDRATE		38400
 
-#if TARGET_PLATFORM == 3
-#define TC_UARTCLK			3750000
-#elif TARGET_PLATFORM == 4
+#define TC_UART1			0x2a410000
+
 #define TC_UARTCLK			4000000
-#endif /* TARGET_PLATFORM == 3 */
 
-
-#if TARGET_FLAVOUR_FVP
 #define PLAT_ARM_BOOT_UART_BASE		TC_UART1
-#else /* TARGET_FLAVOUR_FPGA */
-#define PLAT_ARM_BOOT_UART_BASE		TC_UART0
-#endif /* TARGET_FLAVOUR_FPGA */
-
-#define PLAT_ARM_RUN_UART_BASE		TC_UART0
+#define PLAT_ARM_RUN_UART_BASE		PLAT_ARM_BOOT_UART_BASE
 #define PLAT_ARM_CRASH_UART_BASE	PLAT_ARM_RUN_UART_BASE
 
 #define PLAT_ARM_BOOT_UART_CLK_IN_HZ	TC_UARTCLK
 #define PLAT_ARM_RUN_UART_CLK_IN_HZ	TC_UARTCLK
 
-#if (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4)
 #define NCI_BASE_ADDR			UL(0x4F000000)
-#if (TARGET_PLATFORM == 3) && defined(TARGET_FLAVOUR_FPGA)
-#define MCN_ADDRESS_SPACE_SIZE		0x00120000
-#else
 #define MCN_ADDRESS_SPACE_SIZE		0x00130000
-#endif	/* (TARGET_PLATFORM == 3) && defined(TARGET_FLAVOUR_FPGA) */
-#if TARGET_PLATFORM == 3
-#define MCN_OFFSET_IN_NCI		0x00C90000
-#else	/* TARGET_PLATFORM == 4 */
 #ifdef TARGET_FLAVOUR_FPGA
 #define MCN_OFFSET_IN_NCI		0x00420000
 #else
 #define MCN_OFFSET_IN_NCI		0x00D80000
 #endif	/* TARGET_FLAVOUR_FPGA */
-#endif	/* TARGET_PLATFORM == 3 */
 #define MCN_BASE_ADDR(n)		(NCI_BASE_ADDR + MCN_OFFSET_IN_NCI + \
 								((n) * MCN_ADDRESS_SPACE_SIZE))
 #define MCN_PMU_OFFSET			0x000C4000
@@ -465,11 +531,7 @@
 										MCN_MICROARCH_OFFSET)
 #define MCN_SCR_OFFSET			0x4
 #define MCN_SCR_PMU_BIT			10
-#if TARGET_PLATFORM == 3
-#define MCN_INSTANCES			4
-#else	/* TARGET_PLATFORM == 4 */
 #define MCN_INSTANCES			8
-#endif	/* TARGET_PLATFORM == 3 */
 #define MCN_PMU_ADDR(n)			(MCN_BASE_ADDR(n) + \
 								MCN_PMU_OFFSET)
 #define MCN_MPAM_NS_OFFSET		0x000D0000
@@ -490,15 +552,25 @@
 #define MCN_CONFIG_ADDR(n)			(MCN_BASE_ADDR(n) + MCN_CONFIG_OFFSET)
 #define MCN_CONFIG_SLC_PRESENT_BIT	3
 
+#define MCN_MTU_OFFSET			0x44000
+#define MCN_MTU_BASE_ADDR(n)		(MCN_BASE_ADDR(n) + MCN_MTU_OFFSET)
+#define MTU_TAG_ADDR_BASE_OFFSET	0x0
+
+#define	MCN_CRP_OFFSET			0x24000
+#define	MCN_CRP_BASE_ADDR(n)		(MCN_BASE_ADDR(n) + MCN_CRP_OFFSET)
+#define	MCN_CRP_ARCH_STATE_REQ_OFFSET	0
+#define	MCN_CRP_ARCH_STATE_CUR_OFFSET	8
+
+#define	MCN_CONFIG_STATE		0
+#define	MCN_RUN_STATE			1
+
 /*
- * TC3 CPUs have the same definitions for:
- *   CORTEX_{A520|A725|X925}_CPUECTLR_EL1
- *   CORTEX_{A520|A725|X925}_CPUECTLR_EL1_EXTLLC_BIT
+ * TC CPUs have the same definitions for:
+ * the following.
  * Define the common macros for easier using.
  */
-#define CPUECTLR_EL1			CORTEX_A520_CPUECTLR_EL1
-#define CPUECTLR_EL1_EXTLLC_BIT		CORTEX_A520_CPUECTLR_EL1_EXTLLC_BIT
-#endif /* (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4) */
+#define CPUECTLR_EL1			S3_0_C15_C1_4
+#define CPUECTLR_EL1_EXTLLC_BIT		U(0)
 
 #define CPUACTLR_CLUSTERPMUEN		(ULL(1) << 12)
 

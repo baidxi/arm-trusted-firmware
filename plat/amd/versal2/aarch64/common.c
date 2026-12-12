@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2021-2022, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2018-2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2024, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -19,6 +19,7 @@
 #include <plat_private.h>
 
 uint32_t platform_id, platform_version, rtlversion, psversion, pmcversion;
+uint32_t idcode, version_type;
 
 /*
  * Table of regions to map using the MMU.
@@ -31,10 +32,6 @@ const mmap_region_t plat_mmap[] = {
 	MAP_REGION_FLAT(DEVICE2_BASE, DEVICE2_SIZE, MT_DEVICE | MT_RW | MT_SECURE),
 	MAP_REGION_FLAT(CRF_BASE, CRF_SIZE, MT_DEVICE | MT_RW | MT_SECURE),
 	MAP_REGION_FLAT(IPI_BASE, IPI_SIZE, MT_DEVICE | MT_RW | MT_SECURE),
-#if TRANSFER_LIST
-	MAP_REGION_FLAT(FW_HANDOFF_BASE, FW_HANDOFF_BASE + FW_HANDOFF_SIZE,
-			MT_MEMORY | MT_RW | MT_NS),
-#endif
 	{ 0 }
 };
 
@@ -72,8 +69,7 @@ const char *board_name_decode(void)
 
 void board_detection(void)
 {
-	uint32_t version_type;
-
+	idcode = mmio_read_32(PMC_TAP);
 	version_type = mmio_read_32(PMC_TAP_VERSION);
 	platform_id = FIELD_GET((uint32_t)PLATFORM_MASK, version_type);
 	platform_version = FIELD_GET((uint32_t)PLATFORM_VERSION_MASK, version_type);
@@ -117,13 +113,26 @@ uint32_t get_uart_clk(void)
 	return uart_clock;
 }
 
+/*
+ * sys_counter_config() - Program the FPD system counter frequency register and
+ *                        enable the counter.
+ */
+void sys_counter_config(void)
+{
+	uintptr_t iou_scntrs_base = IOU_SCNTRS_BASE;
+
+	mmio_write_32(iou_scntrs_base + IOU_SCNTRS_BASE_FREQ_OFFSET,
+		      cpu_clock);
+	mmio_write_32(iou_scntrs_base + IOU_SCNTRS_COUNTER_CONTROL_REG_OFFSET,
+		      IOU_SCNTRS_CONTROL_EN);
+}
+
 void config_setup(void)
 {
 	uint32_t val;
-	uintptr_t crl_base, iou_scntrs_base, psx_base;
+	uintptr_t crl_base, psx_base;
 
 	crl_base = CRL;
-	iou_scntrs_base = IOU_SCNTRS_BASE;
 	psx_base = PSX_CRF;
 
 	/* Reset for system timestamp generator in FPX */
@@ -138,10 +147,7 @@ void config_setup(void)
 	mmio_write_32(crl_base + CRL_RST_TIMESTAMP_OFFSET, 0);
 
 	/* Program freq register in System counter and enable system counter. */
-	mmio_write_32(iou_scntrs_base + IOU_SCNTRS_BASE_FREQ_OFFSET,
-		      cpu_clock);
-	mmio_write_32(iou_scntrs_base + IOU_SCNTRS_COUNTER_CONTROL_REG_OFFSET,
-		      IOU_SCNTRS_CONTROL_EN);
+	sys_counter_config();
 
 	/* set cntfrq_el0 value so that software can discover the frequency of the system counter */
 	set_cnt_freq();
@@ -150,4 +156,18 @@ void config_setup(void)
 
 	/* Configure IPI data */
 	soc_ipi_config_table_init();
+}
+
+/*
+ * Versal2-specific implementations of PMC_TAP accessors.
+ * PMC_TAP is mapped in DEVICE2 at runtime on Versal2, so direct read is safe.
+ */
+uint32_t get_pmc_tap_idcode(void)
+{
+	return mmio_read_32(PMC_TAP_IDCODE);
+}
+
+uint32_t get_pmc_tap_version(void)
+{
+	return mmio_read_32(PMC_TAP_VERSION);
 }

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2018-2020, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2021-2022, Xilinx, Inc. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -30,13 +30,11 @@ static void zynqmp_cpu_standby(plat_local_state_t cpu_state)
 	wfi();
 }
 
-#define MPIDR_MT_BIT	(24)
-
 static int32_t zynqmp_nopmu_pwr_domain_on(u_register_t mpidr)
 {
-	int32_t cpu_id = plat_core_pos_by_mpidr(mpidr) & ~BIT(MPIDR_MT_BIT);
-	int32_t cpu = cpu_id % PLATFORM_CORE_COUNT_PER_CLUSTER;
-	int32_t cluster = cpu_id / PLATFORM_CORE_COUNT_PER_CLUSTER;
+	int32_t cpu_id = plat_core_pos_by_mpidr(mpidr);
+	int32_t cpu = cpu_id % plat_cores_per_cluster;
+	int32_t cluster = cpu_id / plat_cores_per_cluster;
 	uintptr_t apu_cluster_base = 0, apu_pcli_base, apu_pcli_cluster = 0;
 	uintptr_t rst_apu_cluster = PSX_CRF + RST_APU0_OFFSET + ((uint64_t)cluster * 0x4U);
 	int32_t ret = PSCI_E_SUCCESS;
@@ -44,12 +42,12 @@ static int32_t zynqmp_nopmu_pwr_domain_on(u_register_t mpidr)
 	VERBOSE("%s: mpidr: 0x%lx, cpuid: %x, cpu: %x, cluster: %x\n",
 		__func__, mpidr, cpu_id, cpu, cluster);
 
-	if (cpu_id == -1) {
+	if (cpu_id < 0) {
 		ret = PSCI_E_INTERN_FAIL;
 		goto exit_label;
 	}
 
-	if (cluster > 3U) {
+	if (cluster >= plat_cluster_count) {
 		panic();
 	}
 
@@ -94,11 +92,8 @@ static void zynqmp_nopmu_pwr_domain_off(const psci_power_state_t *target_state)
 	plat_gic_cpuif_disable();
 }
 
-static void __dead2 zynqmp_nopmu_system_reset(void)
+static void zynqmp_nopmu_system_reset(void)
 {
-	while (ALWAYSTRUE) {
-		wfi();
-	}
 }
 
 static int32_t zynqmp_validate_ns_entrypoint(uint64_t ns_entrypoint)
@@ -120,11 +115,8 @@ static void zynqmp_pwr_domain_on_finish(const psci_power_state_t *target_state)
 	plat_gic_cpuif_enable();
 }
 
-static void __dead2 zynqmp_system_off(void)
+static void zynqmp_system_off(void)
 {
-	while (ALWAYSTRUE) {
-		wfi();
-	}
 }
 
 static int32_t zynqmp_validate_power_state(uint32_t power_state, psci_power_state_t *req_state)
@@ -226,10 +218,6 @@ static uint64_t no_pm_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2, uint64
 	}
 	case PM_GET_CHIPID:
 	{
-		uint32_t idcode, version_type;
-
-		idcode  = mmio_read_32(PMC_TAP);
-		version_type = mmio_read_32(PMC_TAP_VERSION);
 		SMC_RET2(handle, ((uint64_t)idcode << 32), version_type);
 	}
 	default:

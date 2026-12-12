@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2019-2025, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -53,6 +53,8 @@ static union debugfs_parms {
 	} bind;
 } parms;
 
+static volatile union debugfs_parms *shared_ns_buf = DEBUGFS_SHARED_BUF_VIRT;
+
 /* debugfs_access_lock protects shared buffer and internal */
 /* FS functions from concurrent accesses.                 */
 static spinlock_t debugfs_access_lock;
@@ -72,13 +74,13 @@ uintptr_t debugfs_smc_handler(unsigned int smc_fid,
 	int ret;
 
 	/* Allow calls from non-secure only */
-	if (is_caller_secure(flags)) {
+	if (!is_caller_non_secure(flags)) {
 		SMC_RET1(handle, DEBUGFS_E_DENIED);
 	}
 
-	/* Expect a SiP service fast call */
+	/* Expect a vendor specific EL3 service fast call */
 	if ((GET_SMC_TYPE(smc_fid) != SMC_TYPE_FAST) ||
-		(GET_SMC_OEN(smc_fid) != OEN_SIP_START)) {
+		(GET_SMC_OEN(smc_fid) != OEN_VEN_EL3_START)) {
 		SMC_RET1(handle, SMC_UNK);
 	}
 
@@ -93,8 +95,7 @@ uintptr_t debugfs_smc_handler(unsigned int smc_fid,
 
 	if (debugfs_initialized == true) {
 		/* Copy NS shared buffer to internal secure location */
-		memcpy(&parms, (void *)DEBUGFS_SHARED_BUF_VIRT,
-		       sizeof(union debugfs_parms));
+		parms = *shared_ns_buf;
 	}
 
 	switch (cmd) {
@@ -172,8 +173,7 @@ uintptr_t debugfs_smc_handler(unsigned int smc_fid,
 	case STAT:
 		ret = stat(parms.stat.path, &parms.stat.dir);
 		if (ret == 0) {
-			memcpy((void *)DEBUGFS_SHARED_BUF_VIRT, &parms,
-			       sizeof(union debugfs_parms));
+			*shared_ns_buf = parms;
 			smc_ret = SMC_OK;
 			smc_resp = 0;
 		}

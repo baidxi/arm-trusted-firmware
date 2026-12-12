@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -136,7 +136,7 @@ void cm_setup_context(cpu_context_t *ctx, const entry_point_info_t *ep)
  ******************************************************************************/
 static void enable_extensions_nonsecure(bool el2_unused)
 {
-#if IMAGE_BL32
+#ifdef IMAGE_BL32
 	if (is_feat_amu_supported()) {
 		amu_enable(el2_unused);
 	}
@@ -149,7 +149,7 @@ static void enable_extensions_nonsecure(bool el2_unused)
 		trf_init_el3();
 	}
 
-	if (is_feat_pmuv3_present()) {
+	if (is_feat_pmuv3_supported()) {
 		pmuv3_init_el3();
 	}
 #endif /*  IMAGE_BL32 */
@@ -202,8 +202,7 @@ void cm_prepare_el3_exit(size_t security_state)
 
 			write_scr(read_scr() & ~SCR_NS_BIT);
 			isb();
-		} else if ((read_id_pfr1() &
-			(ID_PFR1_VIRTEXT_MASK << ID_PFR1_VIRTEXT_SHIFT)) != 0U) {
+		} else if (GET_VIRT_EXT(read_id_pfr1()) != 0U) {
 			el2_unused = true;
 
 			/*

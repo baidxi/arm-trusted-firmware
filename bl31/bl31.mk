@@ -1,25 +1,12 @@
 #
-# Copyright (c) 2013-2025, Arm Limited and Contributors. All rights reserved.
+# Copyright (c) 2013-2026, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
 
-################################################################################
-# Include Makefile for the SPM-MM implementation
-################################################################################
 ifeq (${SUPPORT_UNKNOWN_MPID},1)
   ifeq (${DEBUG},0)
     $(warning WARNING: SUPPORT_UNKNOWN_MPID enabled)
-  endif
-endif
-
-ifeq (${SPM_MM},1)
-  ifeq (${EL3_EXCEPTION_HANDLING},0)
-    $(error EL3_EXCEPTION_HANDLING must be 1 for SPM-MM support)
-  else
-    $(info Including SPM Management Mode (MM) makefile)
-    include services/std_svc/spm/common/spm.mk
-    include services/std_svc/spm/spm_mm/spm_mm.mk
   endif
 endif
 
@@ -41,18 +28,25 @@ BL31_SOURCES		+=	bl31/bl31_main.c				\
 				bl31/bl31_context_mgmt.c			\
 				bl31/bl31_traps.c				\
 				common/runtime_svc.c				\
+				common/smc_validation.c				\
 				lib/cpus/errata_common.c			\
+				lib/cpus/errata_common_asm.S			\
+				lib/per_cpu/aarch64/per_cpu_asm.S		\
+				lib/per_cpu/per_cpu.c				\
 				plat/common/aarch64/platform_mp_stack.S		\
 				services/arm_arch_svc/arm_arch_svc_setup.c	\
 				services/std_svc/std_svc_setup.c		\
 				lib/el3_runtime/simd_ctx.c			\
 				${PSCI_LIB_SOURCES}				\
 				${SPMD_SOURCES}					\
-				${SPM_MM_SOURCES}				\
 				${SPMC_SOURCES}					\
 				${SPM_SOURCES}
 
+BL31_LIBS		+=	${MBEDTLS_LIBS}
+BL31_INCLUDE_DIRS	+=	${MBEDTLS_INCLUDE_DIRS}
+
 VENDOR_EL3_SRCS		+=	services/el3/ven_el3_svc.c
+CPU_SVC_SRCS		+=	services/cpu/cpu_svc.c
 
 ifeq (${ENABLE_PMF}, 1)
 BL31_SOURCES		+=	lib/pmf/pmf_main.c				\
@@ -109,6 +103,10 @@ ifneq (${ENABLE_FEAT_FGT2},0)
 BL31_SOURCES		+=	lib/extensions/fgt/fgt2.c
 endif
 
+ifneq (${ENABLE_FEAT_IDTE3},0)
+BL31_SOURCES		+=	lib/extensions/idte/idte3.c
+endif
+
 ifneq (${ENABLE_FEAT_TCR2},0)
 BL31_SOURCES		+=	lib/extensions/tcr/tcr2.c
 endif
@@ -144,28 +142,40 @@ ifneq (${ENABLE_TRF_FOR_NS},0)
 BL31_SOURCES		+=	lib/extensions/trf/aarch64/trf.c
 endif
 
-ifneq (${ENABLE_FEAT_FPMR},0)
-BL31_SOURCES		+=	lib/extensions/fpmr/fpmr.c
+ifneq (${ENABLE_FEAT_CPA2}, 0)
+BL31_SOURCES		+=	lib/extensions/cpa2/cpa2.c
 endif
 
 ifeq (${WORKAROUND_CVE_2017_5715},1)
-BL31_SOURCES		+=	lib/cpus/aarch64/wa_cve_2017_5715_bpiall.S	\
-				lib/cpus/aarch64/wa_cve_2017_5715_mmu.S
+BL31_SOURCES		+=	lib/cpus/helpers/aarch64/wa_cve_2017_5715_bpiall.S	\
+				lib/cpus/helpers/aarch64/wa_cve_2017_5715_mmu.S
 endif
 
 ifeq ($(SMC_PCI_SUPPORT),1)
 BL31_SOURCES		+=	services/std_svc/pci_svc.c
 endif
 
-ifeq (${ENABLE_RME},1)
+ifneq (${ENABLE_FEAT_RME},0)
+BL31_SOURCES		+=	lib/extensions/rme/rme.c
 include lib/gpt_rme/gpt_rme.mk
 
-BL31_SOURCES		+=	${GPT_LIB_SRCS}					\
-				${RMMD_SOURCES}
+BL31_SOURCES		+=	${GPT_LIB_SRCS}
+endif
+
+ifeq (${ENABLE_RMM},1)
+BL31_SOURCES		+=	${RMMD_SOURCES}
 endif
 
 ifeq (${USE_DSU_DRIVER},1)
 BL31_SOURCES		+=	drivers/arm/dsu/dsu.c
+endif
+
+# RAS sources
+ifneq (${ENABLE_FEAT_RAS},0)
+ifeq (${FFH_SUPPORT},1)
+BL31_SOURCES		+=	lib/extensions/ras/std_err_record.c		\
+				lib/extensions/ras/ras_common.c
+endif
 endif
 
 ifeq ($(FEATURE_DETECTION),1)
@@ -190,13 +200,34 @@ ifeq ($(CROS_WIDEVINE_SMC),1)
 BL31_SOURCES		+=	services/oem/chromeos/widevine_smc_handlers.c
 endif
 
+ifeq (${FIRME_SUPPORT},1)
+BL31_SOURCES		+=	services/std_svc/firme/firme_svc.c \
+				services/std_svc/firme/firme_base_service.c \
+				services/std_svc/firme/firme_gm_service.c \
+				services/std_svc/firme/firme_gm_gpi.c \
+				services/std_svc/firme/firme_mecid.c
+
+ifeq (${FIRME_SUPPORT_ATTESTATION},1)
+BL31_SOURCES		+=	services/std_svc/firme/firme_attestation.c
+endif
+
+ifeq (${FIRME_SUPPORT_IDE_KM},1)
+BL31_SOURCES		+=	services/std_svc/firme/firme_ide_km_service.c
+endif
+
+endif # (FIRME_SUPPORT)
+
+ifeq (${PFDI_SUPPORT},1)
+BL31_SOURCES		+=	services/std_svc/pfdi/pfdi_svc.c \
+				services/std_svc/pfdi/pfdi_main.c
+endif
+
 BL31_DEFAULT_LINKER_SCRIPT_SOURCE := bl31/bl31.ld.S
 
-ifeq ($($(ARCH)-ld-id),gnu-gcc)
-        BL31_LDFLAGS	+=	-Wl,--sort-section=alignment
-else ifneq ($(filter llvm-lld gnu-ld,$($(ARCH)-ld-id)),)
-        BL31_LDFLAGS	+=	--sort-section=alignment
-endif
+# CRYPTO_SUPPORT
+NEED_AUTH := 0
+NEED_HASH := $(if $(filter 1,$(MEASURED_BOOT) $(DRTM_SUPPORT)),1,)
+$(eval $(call set_crypto_support,NEED_AUTH,NEED_HASH))
 
 # Flag used to indicate if Crash reporting via console should be included
 # in BL31. This defaults to being present in DEBUG builds only
@@ -204,18 +235,26 @@ ifndef CRASH_REPORTING
 CRASH_REPORTING		:=	$(DEBUG)
 endif
 
-$(eval $(call assert_booleans,\
+# BL31_CPPFLAGS
+$(eval BL31_CPPFLAGS += $(call make_defines, \
     $(sort \
-	CRASH_REPORTING \
-	EL3_EXCEPTION_HANDLING \
-	SDEI_SUPPORT \
-	USE_DSU_DRIVER \
+        CRYPTO_SUPPORT \
 )))
 
-$(eval $(call add_defines,\
+$(call assert_booleans,\
     $(sort \
 	CRASH_REPORTING \
 	EL3_EXCEPTION_HANDLING \
-	SDEI_SUPPORT \
-	USE_DSU_DRIVER \
-)))
+))
+
+# Numeric_Flags
+$(call assert_numerics,\
+    $(sort \
+	CRYPTO_SUPPORT \
+))
+
+$(call add_defines,\
+    $(sort \
+	CRASH_REPORTING \
+	EL3_EXCEPTION_HANDLING \
+))

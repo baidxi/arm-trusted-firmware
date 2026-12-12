@@ -1,11 +1,28 @@
 /*
- * Copyright (c) 2014-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2014-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #ifndef PLATFORM_DEF_H
 #define PLATFORM_DEF_H
+
+#if (defined(IMAGE_BL31) && (DRTM_SUPPORT)) ||                           \
+	((MEASURED_BOOT) && (defined(IMAGE_BL1) || defined(IMAGE_BL2) || \
+			     (defined(SPD_tspd) && defined(IMAGE_BL32))))
+#define PLAT_ARM_USING_EVENT_LOG
+#include <event_log_def.h>
+#endif
+
+/*
+ * Override ARM_EL3_TZC_DRAM1_SIZE when firmware update is supported
+ * with StandaloneMm with SPMC_AT_EL3
+ */
+#if !ENABLE_FEAT_RME
+#if SPMC_AT_EL3 && PSA_FWU_SUPPORT
+#define PLAT_ARM_TZC_DRAM1_SIZE			UL(0x04000000) /* 64MB */
+#endif
+#endif /* !ENABLE_FEAT_RME */
 
 #include <drivers/arm/tzc400.h>
 #include <lib/utils_def.h>
@@ -51,21 +68,30 @@
 #define PLAT_ARM_TRUSTED_DRAM_BASE	UL(0x06000000)
 #define PLAT_ARM_TRUSTED_DRAM_SIZE	UL(0x02000000)	/* 32 MB */
 
-#if ENABLE_RME
+#if ENABLE_RMM
 #define PLAT_ARM_RMM_BASE		(RMM_BASE)
 #define PLAT_ARM_RMM_SIZE		(RMM_LIMIT - RMM_BASE)
 
+#define PLAT_ARM_RMM_PAYLOAD_SIZE	UL(0x600000)	/* 2 * 3MB */
+
+#endif /* ENABLE_RMM */
+
+#if ENABLE_FEAT_RME
 /* Protected physical address size */
 #define PLAT_ARM_PPS			(SZ_1T)
-#endif /* ENABLE_RME */
+#endif
 
 /*
- * Max size of SPMC is 2MB for fvp. With SPMD enabled this value corresponds to
+ * Max size of SPMC is 16MB for fvp. With SPMD enabled this value corresponds to
  * max size of BL32 image.
  */
 #if defined(SPD_spmd)
 #define PLAT_ARM_SPMC_BASE		PLAT_ARM_TRUSTED_DRAM_BASE
-#define PLAT_ARM_SPMC_SIZE		UL(0x200000)  /* 2 MB */
+#define PLAT_ARM_SPMC_SIZE		SZ_16M
+
+#if BL2_ENABLE_SP_LOAD
+#define PLAT_ARM_SP_MAX_SIZE		(3 * SZ_1M)
+#endif /* BL2_ENABLE_SP_LOAD */
 #endif
 
 /* Virtual address used by dynamic mem_protect for chunk_base */
@@ -108,6 +134,7 @@
 #define PLAT_ARM_HW_CONFIG_SIZE			U(0x4000)
 
 #if SPMC_AT_EL3
+
 /*
  * Number of Secure Partitions supported.
  * SPMC at EL3, uses this count to configure the maximum number of supported
@@ -137,7 +164,45 @@
 #define PLAT_ARM_NS_IMAGE_BASE		(ARM_DRAM1_BASE + UL(0x8000000))
 
 #if TRANSFER_LIST
-#define PLAT_ARM_FW_HANDOFF_SIZE	U(0x5000)
+
+/* Define maximum size of sp manifest file. */
+#if defined(SPD_spmd)
+#define PLAT_ARM_SPMC_SP_MANIFEST_SIZE	SZ_4K
+
+#if BL2_ENABLE_SP_LOAD
+/*
+ * TODO:
+ *     There is no standard tag_id defined for TB_FW_CONFIG in
+ *     the xferlist. As a temporary measure,
+ *     use the first value in the non-standard range as
+ *     the tag_id for TB_FW_CONFIG in the xferlist.
+ */
+#define PLAT_ARM_TB_FW_CONFIG_TL_TAG	0x00fff000
+#define PLAT_ARM_TB_FW_CONFIG_SIZE	SZ_4K
+
+#else /* !BL2_ENABLE_SP_LOAD */
+#define PLAT_ARM_TB_FW_CONFIG_SIZE	UL(0x0)
+#endif /* BL2_ENABLE_SP_LOAD */
+
+#else /* !SPD_spmd */
+
+#define PLAT_ARM_SPMC_SP_MANIFEST_SIZE	UL(0x0)
+#define PLAT_ARM_TB_FW_CONFIG_SIZE	UL(0x0)
+
+#endif /* SPD_spmd */
+
+/*
+ * PLAT_ARM_FW_HANDOFF_SIZE should be page-aligned to ensure proper xlat mapping.
+ * If it is not, generating the page table mapping for FW_HANDOFF will fail.
+ * Because PLAT_ARM_FW_HANDOFF_EVENT_LOG_SIZE is not guaranteed to be aligned,
+ * PLAT_ARM_FW_HANDOFF_SIZE must be explicitly aligned.
+ */
+#define PLAT_ARM_FW_HANDOFF_SIZE	((((PLAT_ARM_HW_CONFIG_SIZE +		\
+					    PLAT_ARM_FW_HANDOFF_EVENT_LOG_SIZE + \
+					    PLAT_ARM_TB_FW_CONFIG_SIZE +	\
+					    PLAT_ARM_SPMC_SP_MANIFEST_SIZE) +	\
+					    PAGE_SIZE_MASK) >>			\
+					    PAGE_SIZE_SHIFT) << PAGE_SIZE_SHIFT)
 
 #define FW_NS_HANDOFF_BASE		(PLAT_ARM_NS_IMAGE_BASE - PLAT_ARM_FW_HANDOFF_SIZE)
 #define PLAT_ARM_EL3_FW_HANDOFF_BASE	ARM_BL_RAM_BASE
@@ -145,6 +210,22 @@
 
 #if RESET_TO_BL31
 #define PLAT_ARM_TRANSFER_LIST_DTB_OFFSET	FW_NS_HANDOFF_BASE + TRANSFER_LIST_DTB_OFFSET
+#define PLAT_ARM_FW_HANDOFF_RESET_TO_BL31_SIZE	SZ_1K
+#define PLAT_ARM_FW_HANDOFF_EVENT_LOG_SIZE			\
+	((PLAT_ARM_EVENT_LOG_MAX_SIZE >				\
+	  PLAT_ARM_FW_HANDOFF_RESET_TO_BL31_SIZE) ?		\
+	 PLAT_ARM_EVENT_LOG_MAX_SIZE :				\
+	 PLAT_ARM_FW_HANDOFF_RESET_TO_BL31_SIZE)
+#else
+/*
+ * Reserve room for the BL1 event log handed to BL2 and the BL2 extension
+ * handed to BL31.
+ */
+#define PLAT_ARM_FW_HANDOFF_BL1_EVENT_LOG_SIZE	PLAT_ARM_BL1_EVENT_LOG_MAX_SIZE
+#define PLAT_ARM_FW_HANDOFF_BL2_EVENT_LOG_SIZE	PLAT_ARM_BL2_EVENT_LOG_MAX_SIZE
+#define PLAT_ARM_FW_HANDOFF_EVENT_LOG_SIZE		\
+	(PLAT_ARM_FW_HANDOFF_BL1_EVENT_LOG_SIZE +	\
+	 PLAT_ARM_FW_HANDOFF_BL2_EVENT_LOG_SIZE)
 #endif
 
 #else
@@ -156,26 +237,29 @@
  * plat_arm_mmap array defined for each BL stage.
  */
 #if defined(IMAGE_BL31)
-# if SPM_MM
-#  define PLAT_ARM_MMAP_ENTRIES		10
-#  define MAX_XLAT_TABLES		9
-#  define PLAT_SP_IMAGE_MMAP_REGIONS	30
-#  define PLAT_SP_IMAGE_MAX_XLAT_TABLES	12
-# elif SPMC_AT_EL3
+# if SPMC_AT_EL3
 #  define PLAT_ARM_MMAP_ENTRIES		13
 #  define MAX_XLAT_TABLES		11
-#  define PLAT_SP_IMAGE_MMAP_REGIONS	30
-#  define PLAT_SP_IMAGE_MAX_XLAT_TABLES	10
+#  define PLAT_SP_IMAGE_MMAP_REGIONS	31
+#  if PSA_FWU_SUPPORT
+#   define PLAT_SP_IMAGE_MAX_XLAT_TABLES	37
+#  else
+#   define PLAT_SP_IMAGE_MAX_XLAT_TABLES	13
+#  endif
 # else
-#  define PLAT_ARM_MMAP_ENTRIES		9
+#  if ENABLE_LFA_BL31
+#   define PLAT_ARM_MMAP_ENTRIES	12
+#  else
+#   define PLAT_ARM_MMAP_ENTRIES	9
+#  endif
 #  if USE_DEBUGFS
-#   if ENABLE_RME
+#   if ENABLE_RMM
 #    define MAX_XLAT_TABLES		9
 #   else
 #    define MAX_XLAT_TABLES		8
 #   endif
 #  else
-#   if ENABLE_RME
+#   if ENABLE_RMM
 #    define MAX_XLAT_TABLES		8
 #   elif DRTM_SUPPORT
 #    define MAX_XLAT_TABLES		8
@@ -193,13 +277,13 @@
 #  define MAX_XLAT_TABLES		6
 # endif
 #elif !USE_ROMLIB
-# if ENABLE_RME && defined(IMAGE_BL2)
+# if defined(IMAGE_BL2) && (ENABLE_RMM || SPMC_AT_EL3)
 #  define PLAT_ARM_MMAP_ENTRIES		12
 #  define MAX_XLAT_TABLES		6
 # else
 #  define PLAT_ARM_MMAP_ENTRIES		12
 #  define MAX_XLAT_TABLES		5
-# endif /* (IMAGE_BL2 && ENABLE_RME) */
+# endif /* (IMAGE_BL2 && ENABLE_RMM) */
 #else
 # define PLAT_ARM_MMAP_ENTRIES		12
 # if (defined(SPD_tspd) || defined(SPD_opteed) || defined(SPD_spmd)) && \
@@ -213,14 +297,22 @@ defined(IMAGE_BL2) && MEASURED_BOOT
 /*
  * PLAT_ARM_MAX_BL1_RW_SIZE is calculated using the current BL1 RW debug size
  * plus a little space for growth.
- * In case of PSA Crypto API, few algorithms like ECDSA needs bigger BL1 RW
- * area.
+ * In case of PSA Crypto API a few algorithms like ECDSA need bigger BL1 RW
+ * area. Currently, when DECRYPTION_SUPPORT is enabled, BL1 size increases
+ * because it includes code for doing FIP IO decryption.
+ *
+ * TODO: Make inclusion of FIO IO decryption code in BL1 optional and disable
+ * it in the FVP platform, therefore decreasing this size limit.
  */
+#define PLAT_ARM_PAGE_ROUND_UP(S) \
+	(((((S) + PAGE_SIZE_MASK) >> PAGE_SIZE_SHIFT)) << PAGE_SIZE_SHIFT)
 #if TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_RSA_AND_ECDSA || PSA_CRYPTO || \
-FVP_TRUSTED_SRAM_SIZE == 512
-#define PLAT_ARM_MAX_BL1_RW_SIZE	UL(0xD000)
+!defined(DECRYPTION_SUPPORT_none) || FVP_TRUSTED_SRAM_SIZE == 512
+#define PLAT_ARM_MAX_BL1_RW_SIZE \
+	PLAT_ARM_PAGE_ROUND_UP(UL(0xE000) + PLAT_ARM_BL1_EXTRA_SIZE)
 #else
-#define PLAT_ARM_MAX_BL1_RW_SIZE	UL(0xB000)
+#define PLAT_ARM_MAX_BL1_RW_SIZE \
+	PLAT_ARM_PAGE_ROUND_UP(UL(0xB000) + PLAT_ARM_BL1_EXTRA_SIZE)
 #endif
 
 /*
@@ -241,16 +333,16 @@ FVP_TRUSTED_SRAM_SIZE == 512
  * Set the maximum size of BL2 to be close to half of the Trusted SRAM.
  * Maximum size of BL2 increases as Trusted SRAM size increases.
  */
-#if CRYPTO_SUPPORT
-#if (TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_RSA_AND_ECDSA) || COT_DESC_IN_DTB
+#if (defined(TF_MBEDTLS_KEY_ALG_ID) && \
+     (TF_MBEDTLS_KEY_ALG_ID == TF_MBEDTLS_RSA_AND_ECDSA)) || \
+    (TRUSTED_BOARD_BOOT && COT_DESC_IN_DTB)
 # define PLAT_ARM_MAX_BL2_SIZE	((PLAT_ARM_TRUSTED_SRAM_SIZE / 2) - \
 				 (2 * PAGE_SIZE) - \
 				 FVP_BL2_ROMLIB_OPTIMIZATION)
-#else
+#elif TRUSTED_BOARD_BOOT || MEASURED_BOOT
 # define PLAT_ARM_MAX_BL2_SIZE	((PLAT_ARM_TRUSTED_SRAM_SIZE / 2) - \
 				 (3 * PAGE_SIZE) - \
 				 FVP_BL2_ROMLIB_OPTIMIZATION)
-#endif
 #elif ARM_BL31_IN_DRAM
 /* When ARM_BL31_IN_DRAM is set, BL2 can use almost all of Trusted SRAM. */
 # define PLAT_ARM_MAX_BL2_SIZE	(UL(0x1F000) - FVP_BL2_ROMLIB_OPTIMIZATION)
@@ -262,6 +354,17 @@ FVP_TRUSTED_SRAM_SIZE == 512
 #define PLAT_ARM_MAX_BL2_SIZE                                               \
 	(((PLAT_ARM_TRUSTED_SRAM_SIZE / 3) & ~PAGE_SIZE_MASK) - PAGE_SIZE - \
 	 FVP_BL2_ROMLIB_OPTIMIZATION)
+#endif
+
+/*
+ * Enabling CPU library code that requires to set build flags
+ * HW_ASSISTED_COHERENCY=1 and USE_COHERENT_MEM=0 along with RESET_TO_BL2=1
+ * (BL2 in EL3 case) causes increase in resident text size of BL2 beyond 4K.
+ * This is due to FVP including many CPU libs. So set BL2_TEXT_RESIDENT_LIMIT
+ * to 8K.
+ */
+#if defined(IMAGE_BL2) && BL2_RUNS_AT_EL3 && SEPARATE_CODE_AND_RODATA
+#define BL2_TEXT_RESIDENT_LIMIT		(SZ_8K)
 #endif
 
 #if RESET_TO_BL31
@@ -343,14 +446,14 @@ FVP_TRUSTED_SRAM_SIZE == 512
 # define PLATFORM_STACK_SIZE		UL(0x440)
 #endif
 
-#define MAX_IO_DEVICES			3
+#define MAX_IO_DEVICES			4
 #define MAX_IO_HANDLES			4
 
 /* Reserve the last block of flash for PSCI MEM PROTECT flag */
 #define PLAT_ARM_FLASH_IMAGE_BASE	V2M_FLASH0_BASE
 #define PLAT_ARM_FLASH_IMAGE_MAX_SIZE	(V2M_FLASH0_SIZE - V2M_FLASH_BLOCK_SIZE)
 
-#if ARM_GPT_SUPPORT
+#if ARM_GPT_SUPPORT && defined(IMAGE_BL1)
 /*
  * Offset of the FIP in the GPT image. BL1 component uses this option
  * as it does not load the partition table to get the FIP base
@@ -500,19 +603,65 @@ FVP_TRUSTED_SRAM_SIZE == 512
 
 /*
  * Maximum size of Event Log buffer used in Measured Boot Event Log driver
- * TODO: calculate maximum EventLog size using the calculation:
- * Maximum size of Event Log * Number of images
  */
-#if (defined(SPD_spmd)) || (ENABLE_RME && (defined(SPD_tspd) || defined(SPD_opteed)))
+#define PLAT_ARM_EVENT_LOG_BASE_EVENTS \
+	(U(8)) /* BL2, SCP_BL2, BL31, BL32, BL33, +3 configs */
+#define PLAT_ARM_EVENT_LOG_BL1_TL_EVENTS U(1) /* BL2 */
+#define PLAT_ARM_EVENT_LOG_SECURE_EVENTS \
+	(U(10)) /* SPM + up to 8 SPs + 1 safety */
+#define PLAT_ARM_EVENT_LOG_SAFETY_MARGIN U(2) /* for unanticipated events */
+
+#define PLAT_ARM_EVENT_LOG_BL1_EVENT_COUNT		\
+	(PLAT_ARM_EVENT_LOG_BL1_TL_EVENTS +		\
+	 PLAT_ARM_EVENT_LOG_SAFETY_MARGIN)
+
 /*
- * Account for additional measurements of secure partitions and SPM.
- * Also, account for OP-TEE running with maximum number of SPs.
+ * Combine BL2 counts based on build flags.
  */
-#define PLAT_ARM_EVENT_LOG_MAX_SIZE		UL(0x800)
-#elif defined(IMAGE_BL1) && TRANSFER_LIST
-#define PLAT_ARM_EVENT_LOG_MAX_SIZE		UL(0x200)
+#if (defined(SPD_spmd)) || \
+	(ENABLE_RMM && (defined(SPD_tspd) || defined(SPD_opteed)))
+#define PLAT_ARM_EVENT_LOG_BL2_EVENT_COUNT                                  \
+	(PLAT_ARM_EVENT_LOG_BASE_EVENTS + PLAT_ARM_EVENT_LOG_SECURE_EVENTS + \
+	 PLAT_ARM_EVENT_LOG_SAFETY_MARGIN)
 #else
-#define PLAT_ARM_EVENT_LOG_MAX_SIZE		UL(0x400)
+/* Default path: BL2-BL33 with classic FW_CONFIG handling */
+#define PLAT_ARM_EVENT_LOG_BL2_EVENT_COUNT \
+	(PLAT_ARM_EVENT_LOG_BASE_EVENTS + PLAT_ARM_EVENT_LOG_SAFETY_MARGIN)
+#endif
+
+#ifdef PLAT_ARM_USING_EVENT_LOG
+#define PLAT_ARM_EVENT_MAX_NAME_CHARS U(64)
+#define PLAT_ARM_EVENT_LOG_SIZE(_event_count)			\
+	(LOG_MIN_SIZE + ((_event_count) *			\
+			 (EVENT2_HDR_SIZE +			\
+			  PLAT_ARM_EVENT_MAX_NAME_CHARS)))
+#define PLAT_ARM_BL1_EVENT_LOG_MAX_SIZE			\
+	PLAT_ARM_EVENT_LOG_SIZE(PLAT_ARM_EVENT_LOG_BL1_EVENT_COUNT)
+#define PLAT_ARM_BL2_EVENT_LOG_MAX_SIZE			\
+	PLAT_ARM_EVENT_LOG_SIZE(PLAT_ARM_EVENT_LOG_BL2_EVENT_COUNT)
+
+#if defined(IMAGE_BL1) && TRANSFER_LIST
+/* BL1 with TRANSFER_LIST measures BL2 only, then BL2 extends the entry. */
+#define PLAT_ARM_EVENT_LOG_MAX_SIZE	PLAT_ARM_BL1_EVENT_LOG_MAX_SIZE
+#else
+#define PLAT_ARM_EVENT_LOG_MAX_SIZE	PLAT_ARM_BL2_EVENT_LOG_MAX_SIZE
+#endif
+
+#if TRANSFER_LIST
+#define PLAT_ARM_BL1_EXTRA_SIZE		PLAT_ARM_BL1_EVENT_LOG_MAX_SIZE
+#else
+#define PLAT_ARM_BL1_EXTRA_SIZE		PLAT_ARM_EVENT_LOG_MAX_SIZE
+#endif
+
+#else
+/*
+ * These are firmware handoff reservation fallbacks for images that do not
+ * build the event log library and therefore cannot use event_log_def.h.
+ */
+#define PLAT_ARM_BL1_EVENT_LOG_MAX_SIZE	SZ_512
+#define PLAT_ARM_BL2_EVENT_LOG_MAX_SIZE	SZ_4K
+#define PLAT_ARM_EVENT_LOG_MAX_SIZE	U(0)
+#define PLAT_ARM_BL1_EXTRA_SIZE		U(0)
 #endif
 
 /*
@@ -524,5 +673,20 @@ FVP_TRUSTED_SRAM_SIZE == 512
  * Number of MMAP entries used by DRTM implementation
  */
 #define PLAT_DRTM_MMAP_ENTRIES			PLAT_ARM_MMAP_ENTRIES
+
+#if ENABLE_LFA_BL31
+/*
+ * A 16MB carved out shared region with Non-Secure to preload firmware image to
+ * live activate for FVP test platforms.
+ */
+#define PLAT_LFA_STORE_BASE			UL(0xFB000000)
+#define PLAT_LFA_STORE_SIZE			SZ_16M
+
+/*
+ * The errata section is padded to allow for growth without affecting the rest
+ * of the binary.
+ */
+#define PLAT_LFA_ERRATA_SECTION_SIZE		U(0x1000)
+#endif /* ENABLE_LFA_BL31 */
 
 #endif /* PLATFORM_DEF_H */

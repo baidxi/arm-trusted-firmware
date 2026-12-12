@@ -1,11 +1,12 @@
 /*
  * Copyright (c) 2013-2022, Arm Limited and Contributors. All rights reserved.
- * Copyright (c) 2022-2024, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <common/debug.h>
@@ -17,10 +18,12 @@
 #include <services/arm_arch_svc.h>
 
 #include <plat_ipi.h>
+#include <plat_pm_common.h>
 #include <plat_private.h>
 #include <plat_startup.h>
 
 #include "zynqmp_pm_api_sys.h"
+#include "zynqmp_def.h"
 
 /*
  * Table of regions to map using the MMU.
@@ -39,16 +42,23 @@ const mmap_region_t *plat_get_mmap(void)
 	return plat_zynqmp_mmap;
 }
 
-static uint32_t zynqmp_get_silicon_ver(void)
+static uint32_t zynqmp_get_csu_version(void)
 {
 	static uint32_t ver;
 
 	if (ver == 0U) {
-		ver = mmio_read_32(ZYNQMP_CSU_BASEADDR +
-				   ZYNQMP_CSU_VERSION_OFFSET);
-		ver &= ZYNQMP_SILICON_VER_MASK;
-		ver >>= ZYNQMP_SILICON_VER_SHIFT;
+		ver = mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_VERSION_OFFSET);
 	}
+
+	return ver;
+}
+
+static uint32_t zynqmp_get_silicon_ver(void)
+{
+	uint32_t ver = zynqmp_get_csu_version();
+
+	ver &= ZYNQMP_SILICON_VER_MASK;
+	ver >>= ZYNQMP_SILICON_VER_SHIFT;
 
 	return ver;
 }
@@ -230,14 +240,17 @@ static const struct {
 
 #define SILICON_ID_XCK24	0x4712093U
 #define SILICON_ID_XCK26	0x4724093U
+/* length to safely hold device name with "EG/EV" suffix and '\0' */
+#define ZYNQMP_IDCODE_NAME_LEN	16U
 
 static char *zynqmp_get_silicon_idcode_name(void)
 {
+	static char idcode_name[ZYNQMP_IDCODE_NAME_LEN];
 	uint32_t id, ver, chipid[2];
-	size_t i, j, len;
+	size_t i;
 	const char *name = "EG/EV";
 
-	if (pm_get_chipid(chipid) != PM_RET_SUCCESS) {
+	if (pm_get_chipid(chipid, SECURE) != PM_RET_SUCCESS) {
 		return "XCZUUNKN";
 	}
 
@@ -272,21 +285,17 @@ static char *zynqmp_get_silicon_idcode_name(void)
 		return zynqmp_devices[i].name;
 	}
 
-	len = strlen(zynqmp_devices[i].name) - 2U;
-	for (j = 0; j < strlen(name); j++) {
-		zynqmp_devices[i].name[len] = name[j];
-		len++;
-	}
-	zynqmp_devices[i].name[len] = '\0';
+	/* Copy device name prefix (drop last 2 chars "EV"/"EG"), then append "EG/EV" */
+	strlcpy(idcode_name, zynqmp_devices[i].name,
+		strlen(zynqmp_devices[i].name) - 1U);
+	strlcat(idcode_name, name, sizeof(idcode_name));
 
-	return zynqmp_devices[i].name;
+	return idcode_name;
 }
 
 static unsigned int zynqmp_get_rtl_ver(void)
 {
-	uint32_t ver;
-
-	ver = mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_VERSION_OFFSET);
+	uint32_t ver = zynqmp_get_csu_version();
 	ver &= ZYNQMP_RTL_VER_MASK;
 	ver >>= ZYNQMP_RTL_VER_SHIFT;
 
@@ -329,21 +338,50 @@ int32_t plat_is_smccc_feature_available(u_register_t fid)
 
 int32_t plat_get_soc_version(void)
 {
-	uint32_t chip_id = zynqmp_get_silicon_ver();
+	uint32_t idcode = mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_IDCODE_OFFSET);
 	uint32_t manfid = SOC_ID_SET_JEP_106(JEDEC_XILINX_BKID, JEDEC_XILINX_MFID);
-	uint32_t result = (manfid | (chip_id & 0xFFFFU));
+	/*
+	 * IDCODE[27:12] = FAMILY(7) + SUB_FAMILY(2) + DEVICE_CODE(4) + SVD(3)
+	 * = stable 16-bit SoC part-number, does not change across steppings.
+	 */
+	uint32_t soc_id = (idcode >> ZYNQMP_CSU_IDCODE_SVD_SHIFT) &
+			  SOC_ID_IMPL_DEF_MASK;
+	uint32_t result = manfid | soc_id;
 
 	return (int32_t)result;
 }
 
 int32_t plat_get_soc_revision(void)
 {
-	return (int32_t)mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_IDCODE_OFFSET);
+	/*
+	 * CSU_VERSION[30:0] carries PS_VER[3:0], RTL_VER[11:4], and
+	 * SILICON_VER[15:12]. PS_VER and RTL_VER change across silicon
+	 * steppings, satisfying the SMCCC revision stability requirement.
+	 */
+	uint32_t ver = zynqmp_get_csu_version();
+	uint32_t result = ver & SOC_ID_REV_MASK;
+
+	return (int32_t)result;
+}
+
+int32_t plat_get_soc_name(char *soc_name)
+{
+	uint32_t idcode = mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_IDCODE_OFFSET);
+	int32_t ret = SMC_ARCH_CALL_SUCCESS;
+	int rc = snprintf(soc_name, SMCCC_SOC_NAME_LEN, PLAT_SOC_NAME " %08x",
+			  idcode);
+
+	/* snprintf return value should be checked to detect truncation */
+	if (rc < 0 || rc >= (int)SMCCC_SOC_NAME_LEN) {
+		ret = SMC_ARCH_CALL_NOT_SUPPORTED;
+	}
+
+	return ret;
 }
 
 static uint32_t zynqmp_get_ps_ver(void)
 {
-	uint32_t ver = mmio_read_32(ZYNQMP_CSU_BASEADDR + ZYNQMP_CSU_VERSION_OFFSET);
+	uint32_t ver = zynqmp_get_csu_version();
 
 	ver &= ZYNQMP_PS_VER_MASK;
 	ver >>= ZYNQMP_PS_VER_SHIFT;
@@ -383,7 +421,7 @@ uint32_t zynqmp_get_bootmode(void)
 	uint32_t r;
 	enum pm_ret_status ret;
 
-	ret = pm_mmio_read(CRL_APB_BOOT_MODE_USER, &r);
+	ret = pm_mmio_read(CRL_APB_BOOT_MODE_USER, &r, SECURE);
 
 	if (ret != PM_RET_SUCCESS) {
 		r = mmio_read_32(CRL_APB_BOOT_MODE_USER);

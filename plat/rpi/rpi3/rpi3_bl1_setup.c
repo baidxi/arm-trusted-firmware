@@ -15,7 +15,6 @@
 #include <lib/xlat_tables/xlat_tables_defs.h>
 #include <drivers/generic_delay_timer.h>
 #include <plat/common/platform.h>
-
 #include <rpi_shared.h>
 
 /* Data structure which holds the extents of the trusted SRAM for BL1 */
@@ -51,6 +50,11 @@ void bl1_early_platform_setup(void)
 	/* Allow BL1 to see the whole Trusted RAM */
 	bl1_tzram_layout.total_base = BL_RAM_BASE;
 	bl1_tzram_layout.total_size = BL_RAM_SIZE;
+
+#if TRANSFER_LIST
+	/* Initialize the secure transfer list in the reserved FW handoff region */
+	rpi_bl1_transfer_list_init();
+#endif /* TRANSFER_LIST */
 }
 
 /******************************************************************************
@@ -76,6 +80,10 @@ void bl1_platform_setup(void)
 {
 	uint32_t __unused rev;
 	int __unused rc;
+
+#if TRANSFER_LIST
+	rpi_bl1_set_bl2_transfer_list();
+#endif
 
 	rc = rpi3_vc_hardware_get_board_revision(&rev);
 

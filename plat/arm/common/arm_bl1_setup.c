@@ -77,8 +77,11 @@ struct meminfo *bl1_plat_sec_mem_layout(void)
 void arm_bl1_early_platform_setup(void)
 {
 
-#if !ARM_DISABLE_TRUSTED_WDOG
-	/* Enable watchdog */
+	/*
+	 * If BL2 is compiled to run at EL3, then it boots BL31, never returning
+	 * control to BL1, so the watchdog is not enabled.
+	 */
+#if !ARM_DISABLE_TRUSTED_WDOG && !BL2_RUNS_AT_EL3
 	plat_arm_secure_wdt_start();
 #endif
 
@@ -99,7 +102,7 @@ void arm_bl1_early_platform_setup(void)
 void bl1_early_platform_setup(void)
 {
 	arm_bl1_early_platform_setup();
-
+#if !HW_ASSISTED_COHERENCY
 	/*
 	 * Initialize Interconnect for this cluster during cold boot.
 	 * No need for locks as no other CPU is active.
@@ -109,6 +112,7 @@ void bl1_early_platform_setup(void)
 	 * Enable Interconnect coherency for the primary CPU's cluster.
 	 */
 	plat_arm_interconnect_enter_coherency();
+#endif
 }
 
 /******************************************************************************
@@ -187,6 +191,25 @@ void arm_bl1_platform_setup(void)
 
 	desc = bl1_plat_get_image_desc(BL2_IMAGE_ID);
 
+#if BL2_ENABLE_SP_LOAD && defined(PLAT_ARM_TB_FW_CONFIG_TL_TAG)
+	/*
+	 * To populate the sp_mem_params_descs, load TB_FW_CONFIG.
+	 */
+	te = transfer_list_add(secure_tl, PLAT_ARM_TB_FW_CONFIG_TL_TAG,
+			       PLAT_ARM_TB_FW_CONFIG_SIZE, NULL);
+	assert(te != NULL);
+
+	SET_PARAM_HEAD(&config_image_info, PARAM_IMAGE_BINARY, VERSION_2, 0);
+	config_image_info.image_base = (uintptr_t) transfer_list_entry_data(te);
+	config_image_info.image_max_size = PLAT_ARM_HW_CONFIG_SIZE;
+
+	err = load_auth_image(TB_FW_CONFIG_ID, &config_image_info);
+	if (err < 0) {
+		ERROR("Loading of TB_FW_CONFIG failed %d\n", err);
+		plat_error_handler(err);
+	}
+#endif
+
 	/*
 	 * The event log might have been updated prior to this, make sure we have an
 	 * up to date tl before setting the handoff arguments.
@@ -254,7 +277,7 @@ void arm_bl1_platform_setup(void)
 
 void bl1_plat_prepare_exit(entry_point_info_t *ep_info)
 {
-#if !ARM_DISABLE_TRUSTED_WDOG
+#if !ARM_DISABLE_TRUSTED_WDOG && !BL2_RUNS_AT_EL3
 	/* Disable watchdog before leaving BL1 */
 	plat_arm_secure_wdt_stop();
 #endif
@@ -316,3 +339,9 @@ int bl1_plat_handle_post_image_load(unsigned int image_id)
 	return 0;
 }
 #endif /* TRANSFER_LIST*/
+
+/* For ARM platform, the NV ctr is shared among all components */
+bool bl1_plat_is_shared_nv_ctr(void)
+{
+	return true;
+}

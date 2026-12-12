@@ -84,12 +84,20 @@ Platform Guide
 
   - plat_spmc_shmem_begin
   - plat_spmc_shmem_reclaim
+  - plat_spmc_rxtx_validate
 
 SPMC provides platform hooks related to memory management interfaces.
-These hooks can be used for platform specific implementations like
-for managing access control, programming TZ Controller or MPUs.
-These hooks are called by SPMC before the initial share request completes,
-and after the final reclaim has been completed.
+Platforms enabling ``SPMC_AT_EL3`` must implement all the hooks.
+These hooks can be used for platform specific implementations such as
+managing access control, programming TZ Controllers or MPUs, and
+validating ownership and security state of memory regions supplied
+during FF-A ABI calls such as FFA_RXTX_MAP, FFA_MEM_SHARE and
+FFA_MEM_LEND requests.
+
+Platform implementations are expected to ensure that memory regions
+provided for FF-A ABI calls comply with the platform security model
+and enforce any ownership, access control, and security-state checks
+required by the platform.
 
 - Datastore
 
@@ -222,10 +230,16 @@ The following additional interfaces are forwarded from SPMD to support NS Client
 
 FFA_VERSION
 -----------
+For a normal-world endpoint, ``FFA_VERSION`` takes the caller's
+*requested_version*. The SPMD forwards the call to the SPMC, which returns
+its implemented version. If the requested version is compatible, the SPMC
+records it as the endpoint's negotiated version.
 
-``FFA_VERSION`` requires a *requested_version* parameter from the caller.
-SPMD forwards call to SPMC, the SPMC returns its own implemented version.
-SPMC asserts SP and SPMC are at same FF-A Version.
+Once an endpoint invokes any FF-A ABI other than ``FFA_VERSION``, version
+negotiation is complete and its version cannot be changed for the endpoint's
+lifetime. A normal-world endpoint must therefore successfully invoke
+``FFA_VERSION`` before invoking another FF-A ABI. An SP's initial version is
+obtained from and validated against its manifest.
 
 FFA_FEATURES
 ------------
@@ -594,4 +608,4 @@ Client <https://developer.arm.com/documentation/den0006/d/>`__
 
 --------------
 
-*Copyright (c) 2020-2022, Arm Limited and Contributors. All rights reserved.*
+*Copyright (c) 2020-2026, Arm Limited and Contributors. All rights reserved.*

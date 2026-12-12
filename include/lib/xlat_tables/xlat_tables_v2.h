@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -135,6 +135,13 @@
 #define MT_RO_DATA		(MT_MEMORY | MT_RO | MT_EXECUTE_NEVER)
 #define MT_RW_DATA		(MT_MEMORY | MT_RW | MT_EXECUTE_NEVER)
 
+#if ENABLE_FEAT_MORELLO
+/* Capbility load, store and track permission attribute */
+#define MT_CAP_LD_ST_TRACK	(U(1) << 31)
+#else
+#define MT_CAP_LD_ST_TRACK      U(0)
+#endif
+
 /*
  * Structure for specifying a single region of memory.
  */
@@ -157,11 +164,11 @@ typedef struct mmap_region {
 #define EL_REGIME_INVALID	-1
 
 /* Memory type for EL3 regions. With RME, EL3 is in ROOT PAS */
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #define EL3_PAS			MT_ROOT
 #else
 #define EL3_PAS			MT_SECURE
-#endif /* ENABLE_RME */
+#endif /* ENABLE_FEAT_RME */
 
 /*
  * Declare the translation context type.
@@ -291,7 +298,7 @@ void mmap_add_region_alloc_va_ctx(xlat_ctx_t *ctx, mmap_region_t *mm);
  */
 void mmap_add_alloc_va(mmap_region_t *mm);
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 /*
  * Add a dynamic region with defined base PA and base VA. This type of region
  * can be added and removed even after the translation tables are initialized.
@@ -383,7 +390,12 @@ int xlat_change_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 				   size_t size, uint32_t attr);
 int xlat_change_mem_attributes(uintptr_t base_va, size_t size, uint32_t attr);
 
-#if PLAT_RO_XLAT_TABLES
+#if ENABLE_LFA_BL31
+/* Returns a pointer to the current xlat table, only used during BL31 LFA */
+const xlat_ctx_t *get_xlat_tables(void);
+#endif
+
+#ifdef PLAT_RO_XLAT_TABLES
 /*
  * Change the memory attributes of the memory region encompassing the higher
  * level translation tables to secure read-only data.

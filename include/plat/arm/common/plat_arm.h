@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -8,14 +8,15 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-
 #include <common/desc_image_load.h>
+#include <common/interrupt_props.h>
 #include <drivers/arm/gic.h>
 #include <drivers/arm/tzc_common.h>
+#include <drivers/partition/efi.h>
 #include <lib/bakery_lock.h>
 #include <lib/cassert.h>
 #include <lib/el3_runtime/cpu_data.h>
-#include <lib/gpt_rme/gpt_rme.h>
+#include <lib/extensions/rme.h>
 #include <lib/spinlock.h>
 #include <lib/utils_def.h>
 #include <lib/xlat_tables/xlat_tables_compat.h>
@@ -57,20 +58,17 @@ typedef struct arm_gpt_info {
  *   - the remaining DRAM regions access from the given Non-Secure masters.
  ******************************************************************************/
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #define ARM_TZC_RME_REGIONS_DEF						    \
 	{ARM_AP_TZC_DRAM1_BASE, ARM_AP_TZC_DRAM1_END, TZC_REGION_S_RDWR, 0},\
 	{ARM_EL3_TZC_DRAM1_BASE, ARM_L1_GPT_END, TZC_REGION_S_RDWR, 0},	    \
 	{ARM_NS_DRAM1_BASE, ARM_NS_DRAM1_END, ARM_TZC_NS_DRAM_S_ACCESS,	    \
 		PLAT_ARM_TZC_NS_DEV_ACCESS},				    \
-	/* Realm and Shared area share the same PAS */		    \
-	{ARM_REALM_BASE, ARM_EL3_RMM_SHARED_END, ARM_TZC_NS_DRAM_S_ACCESS,  \
-		PLAT_ARM_TZC_NS_DEV_ACCESS},				    \
 	{ARM_DRAM2_BASE, ARM_DRAM2_END, ARM_TZC_NS_DRAM_S_ACCESS,	    \
 		PLAT_ARM_TZC_NS_DEV_ACCESS}
-#endif
+#endif /* ENABLE_FEAT_RME */
 
-#if ENABLE_RME
+#if ENABLE_FEAT_RME
 #if (defined(SPD_tspd) || defined(SPD_opteed) || defined(SPD_spmd)) &&  \
 MEASURED_BOOT
 #define ARM_TZC_REGIONS_DEF					        \
@@ -204,8 +202,9 @@ void arm_setup_romlib(void);
 int arm_io_setup(void);
 
 /* Set image specification in IO block policy */
-int arm_set_image_source(unsigned int image_id, const char *part_name,
-			 uintptr_t *dev_handle, uintptr_t *image_spec);
+int arm_set_image_source(unsigned int image_id, const struct efi_guid *part_guid,
+			 const char *part_name, uintptr_t *dev_handle,
+			 uintptr_t *image_spec);
 void arm_set_fip_addr(uint32_t active_fw_bank_idx);
 
 /* Security utility functions */
@@ -249,20 +248,11 @@ void arm_bl1_plat_arch_setup(void);
 void arm_bl2_early_platform_setup(u_register_t arg0, u_register_t arg1,
 				   u_register_t arg2, u_register_t arg3);
 void arm_bl2_platform_setup(void);
-void arm_bl2_plat_arch_setup(void);
-uint32_t arm_get_spsr_for_bl32_entry(void);
-uint32_t arm_get_spsr_for_bl33_entry(void);
+uint32_t arm_get_spsr(unsigned int image_id);
 int arm_bl2_plat_handle_post_image_load(unsigned int image_id);
 int arm_bl2_handle_post_image_load(unsigned int image_id);
 struct bl_params *arm_get_next_bl_params(void);
 void arm_bl2_setup_next_ep_info(bl_mem_params_node_t *next_param_node);
-
-/* BL2 at EL3 functions */
-void arm_bl2_el3_early_platform_setup(void);
-void arm_bl2_el3_plat_arch_setup(void);
-#if ARM_FW_CONFIG_LOAD_ENABLE
-void arm_bl2_el3_plat_config_load(void);
-#endif /* ARM_FW_CONFIG_LOAD_ENABLE */
 
 /* BL2U utility functions */
 void arm_bl2u_early_platform_setup(struct meminfo *mem_layout,
@@ -307,7 +297,7 @@ bool arm_io_is_toc_valid(void);
 void arm_bl1_set_mbedtls_heap(void);
 int arm_get_mbedtls_heap(void **heap_addr, size_t *heap_size);
 
-#if IMAGE_BL2
+#ifdef IMAGE_BL2
 void arm_bl2_dyn_cfg_init(void);
 #endif /* IMAGE_BL2 */
 
@@ -362,22 +352,29 @@ void plat_arm_gic_redistif_off(void);
 void plat_arm_gic_pcpu_init(void);
 void plat_arm_gic_save(void);
 void plat_arm_gic_resume(void);
+#elif USE_GIC_DRIVER == 3
+extern uintptr_t arm_gicr_base_addrs[];
 #endif
 void plat_arm_security_setup(void);
 void plat_arm_pwrc_setup(void);
+#if !HW_ASSISTED_COHERENCY
 void plat_arm_interconnect_init(void);
 void plat_arm_interconnect_enter_coherency(void);
 void plat_arm_interconnect_exit_coherency(void);
+#endif /* HW_ASSISTED_COHERENCY */
 void plat_arm_program_trusted_mailbox(uintptr_t address);
 bool plat_arm_bl1_fwu_needed(void);
 int plat_arm_ni_setup(uintptr_t global_cfg);
 __dead2 void plat_arm_error_handler(int err);
-__dead2 void plat_arm_system_reset(void);
 
 /*
  * Optional functions in ARM standard platforms
  */
-void plat_arm_override_gicr_frames(const uintptr_t *plat_gicr_frames);
+void gic_set_gicr_frames(const uintptr_t *plat_gicr_frames);
+void gic_set_gicd_base(uintptr_t gicd_base);
+void gic_set_gicr_base(uintptr_t gicr_base);
+void gic_set_interrupt_props(const interrupt_prop_t *interrupt_props,
+			     unsigned int interrupt_props_num);
 int arm_get_rotpk_info(void *cookie, void **key_ptr, unsigned int *key_len,
 	unsigned int *flags);
 int arm_get_rotpk_info_regs(void **key_ptr, unsigned int *key_len,
@@ -387,9 +384,7 @@ int arm_get_rotpk_info_cc(void **key_ptr, unsigned int *key_len,
 int arm_get_rotpk_info_dev(void **key_ptr, unsigned int *key_len,
 	unsigned int *flags);
 
-#if ARM_PLAT_MT
 unsigned int plat_arm_get_cpu_pe_count(u_register_t mpidr);
-#endif
 
 unsigned int plat_cluster_id_by_mpidr(u_register_t mpidr);
 

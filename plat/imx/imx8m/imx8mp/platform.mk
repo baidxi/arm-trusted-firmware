@@ -1,5 +1,6 @@
 #
 # Copyright 2019-2022 NXP
+# Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -30,6 +31,7 @@ BL31_SOURCES		+=	common/desc_image_load.c			\
 				plat/imx/common/imx8_helpers.S			\
 				plat/imx/imx8m/gpc_common.c			\
 				plat/imx/imx8m/imx_hab.c			\
+				plat/imx/imx8m/imx8m_smc_validation.c		\
 				plat/imx/imx8m/imx_aipstz.c			\
 				plat/imx/imx8m/imx_rdc.c			\
 				plat/imx/imx8m/imx8m_caam.c			\
@@ -56,7 +58,7 @@ ifeq (${NEED_BL2},yes)
 BL2_SOURCES		+=	common/desc_image_load.c			\
 				plat/imx/common/imx8_helpers.S			\
 				plat/imx/common/imx_uart_console.S		\
-				plat/imx/imx8m/imx8mp/imx8mp_bl2_el3_setup.c	\
+				plat/imx/imx8m/imx8mp/imx8mp_bl2_setup.c	\
 				plat/imx/imx8m/imx8mp/gpc.c			\
 				plat/imx/imx8m/imx_aipstz.c			\
 				plat/imx/imx8m/imx_rdc.c			\
@@ -153,7 +155,7 @@ ERRATA_A53_855873	:=	1
 ERRATA_A53_1530924	:=	1
 
 IMX_DRAM_RETENTION	?=	1
-$(eval $(call assert_boolean,IMX_DRAM_RETENTION))
+$(call assert_boolean,IMX_DRAM_RETENTION)
 $(eval $(call add_define,IMX_DRAM_RETENTION))
 
 ifeq (${IMX_DRAM_RETENTION},1)

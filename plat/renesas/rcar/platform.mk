@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2018-2021, Renesas Electronics Corporation. All rights reserved.
+# Copyright (c) 2018-2025, Renesas Electronics Corporation. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -81,6 +81,21 @@ else
       ifeq (${LSI_CUT},10)
         RCAR_LSI_CUT:=0
       else ifeq (${LSI_CUT},11)
+        RCAR_LSI_CUT:=1
+      else
+        $(error "Error: ${LSI_CUT} is not supported.")
+      endif
+      $(eval $(call add_define,RCAR_LSI_CUT))
+    endif
+  else ifeq (${LSI},M3L)
+    RCAR_LSI:=${RCAR_M3N}
+    ifndef LSI_CUT
+      # enable compatible function.
+      RCAR_LSI_CUT_COMPAT := 1
+      $(eval $(call add_define,RCAR_LSI_CUT_COMPAT))
+    else
+      # disable compatible function.
+      ifeq (${LSI_CUT},11)
         RCAR_LSI_CUT:=1
       else
         $(error "Error: ${LSI_CUT} is not supported.")
@@ -201,9 +216,17 @@ $(eval $(call add_define,LIFEC_DBSC_PROTECT_ENABLE))
 
 # Process PMIC_ROHM_BD9571 flag
 ifndef PMIC_ROHM_BD9571
+ifeq (${LSI},M3L)
+PMIC_RAA271003 := 1
+else
 PMIC_ROHM_BD9571 := 1
 endif
+endif
+ifeq (${PMIC_RAA271003},1)
+$(eval $(call add_define,PMIC_RAA271003))
+else
 $(eval $(call add_define,PMIC_ROHM_BD9571))
+endif
 
 # Process PMIC_LEVEL_MODE flag
 ifndef PMIC_LEVEL_MODE
@@ -244,7 +267,9 @@ $(eval $(call add_define,RCAR_SYSTEM_SUSPEND))
 # processing equivalent to that implemented in PMIC_ROHM_BD9571 is necessary.
 ifeq (${RCAR_SYSTEM_SUSPEND},1)
   ifeq (${PMIC_ROHM_BD9571},0)
+  ifeq (${PMIC_RAA271003},0)
     $(error "Error: When you want RCAR_SYSTEM_SUSPEND to be enable, please also set PMIC_ROHM_BD9571 to enable.")
+  endif
   endif
 endif
 
@@ -318,7 +343,9 @@ include drivers/renesas/rcar/qos/qos.mk
 include drivers/renesas/rcar/pfc/pfc.mk
 include lib/libfdt/libfdt.mk
 
-PLAT_INCLUDES	+=	-Idrivers/renesas/common/ddr		\
+PLAT_INCLUDES	+=	-Iplat/renesas/rcar/include		\
+			-Iplat/renesas/common/include		\
+			-Idrivers/renesas/common/ddr		\
 			-Idrivers/renesas/rcar/qos		\
 			-Idrivers/renesas/rcar/board		\
 			-Idrivers/renesas/rcar/cpld/		\
@@ -330,6 +357,7 @@ PLAT_INCLUDES	+=	-Idrivers/renesas/common/ddr		\
 			-Idrivers/renesas/common/scif		\
 			-Idrivers/renesas/common/emmc		\
 			-Idrivers/renesas/common/pwrc		\
+			-Idrivers/renesas/common/timer		\
 			-Idrivers/renesas/common/io
 
 BL2_SOURCES	+=	plat/renesas/rcar/bl2_plat_setup.c	\
@@ -338,12 +366,11 @@ BL2_SOURCES	+=	plat/renesas/rcar/bl2_plat_setup.c	\
 ifeq (${RCAR_GEN3_BL33_GZIP},1)
 include lib/zlib/zlib.mk
 
-BL2_SOURCES	+=	common/image_decompress.c               \
-			$(ZLIB_SOURCES)
+BL2_SOURCES	+=	common/image_decompress.c
 endif
 
 ifneq (${ENABLE_STACK_PROTECTOR},0)
-BL_COMMON_SOURCES	+=	plat/renesas/rcar/rcar_stack_protector.c
+BL_COMMON_SOURCES	+=	plat/renesas/common/rcar_stack_protector.c
 endif
 
 ifeq (${RCAR_GEN3_ULCB},1)

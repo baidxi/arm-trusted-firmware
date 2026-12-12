@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2023, ARM Limited. All rights reserved.
+ * Copyright (c) 2019-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -25,11 +25,15 @@ static io_block_spec_t fwu_metadata_spec;
 
 io_block_spec_t fip_block_spec = {
 /*
- * This is fixed FIP address used by BL1, BL2 loads partition table
- * to get FIP address.
+ *  - With ARM_GPT_SUPPORT and BL1: a fixed FIP offset within the GPT image is used.
+ *  - With ARM_GPT_SUPPORT and BL2: the FIP offset is derived from
+ *    the partition table entries at runtime.
+ *  - Without ARM_GPT_SUPPORT: both BL1 and BL2 use the fixed FIP base address.
  */
 #if ARM_GPT_SUPPORT
+#ifdef IMAGE_BL1
 	.offset = PLAT_ARM_FLASH_IMAGE_BASE + PLAT_ARM_FIP_OFFSET_IN_GPT,
+#endif /* IMAGE_BL1 */
 #else
 	.offset = PLAT_ARM_FLASH_IMAGE_BASE,
 #endif /* ARM_GPT_SUPPORT */
@@ -56,10 +60,12 @@ static const io_block_spec_t gpt_spec = {
  * are last 32 blocks starts at LBA-33, On runtime update these
  * before device usage. Update offset to beginning LBA-33 and
  * length to LBA-33.
+ * Each LBA holds 4 GPT entries (128B), and the +1 LBA accounts
+ * for the backup GPT header at LBA-1.
  */
 static io_block_spec_t bkup_gpt_spec = {
 	.offset         = PLAT_ARM_FLASH_IMAGE_BASE,
-	.length         = 0,
+	.length         = LBA(PLAT_PARTITION_MAX_ENTRIES / 4 + 1),
 };
 #endif /* ARM_GPT_SUPPORT */
 
@@ -143,6 +149,13 @@ struct plat_io_policy policies[MAX_NUMBER_IDS] = {
 		(uintptr_t)&fip_block_spec,
 		open_memmap
 	},
+#if !defined(DECRYPTION_SUPPORT_none)
+	[ENC_IMAGE_ID] = {
+		&fip_dev_handle,
+		(uintptr_t)NULL,
+		open_fip
+	},
+#endif
 	[BL2_IMAGE_ID] = {
 		&fip_dev_handle,
 		(uintptr_t)&arm_uuid_spec[BL2_IMAGE_ID],
@@ -164,11 +177,36 @@ struct plat_io_policy policies[MAX_NUMBER_IDS] = {
 		(uintptr_t)&arm_uuid_spec[SCP_BL2_IMAGE_ID],
 		open_fip
 	},
+#if ENCRYPT_BL31 && !defined(DECRYPTION_SUPPORT_none)
+	[BL31_IMAGE_ID] = {
+		&enc_dev_handle,
+		(uintptr_t)&arm_uuid_spec[BL31_IMAGE_ID],
+		open_enc_fip
+	},
+#else
 	[BL31_IMAGE_ID] = {
 		&fip_dev_handle,
 		(uintptr_t)&arm_uuid_spec[BL31_IMAGE_ID],
 		open_fip
 	},
+#endif
+#if ENCRYPT_BL32 && !defined(DECRYPTION_SUPPORT_none)
+	[BL32_IMAGE_ID] = {
+		&enc_dev_handle,
+		(uintptr_t)&arm_uuid_spec[BL32_IMAGE_ID],
+		open_enc_fip
+	},
+	[BL32_EXTRA1_IMAGE_ID] = {
+		&enc_dev_handle,
+		(uintptr_t)&arm_uuid_spec[BL32_EXTRA1_IMAGE_ID],
+		open_enc_fip
+	},
+	[BL32_EXTRA2_IMAGE_ID] = {
+		&enc_dev_handle,
+		(uintptr_t)&arm_uuid_spec[BL32_EXTRA2_IMAGE_ID],
+		open_enc_fip
+	},
+#else
 	[BL32_IMAGE_ID] = {
 		&fip_dev_handle,
 		(uintptr_t)&arm_uuid_spec[BL32_IMAGE_ID],
@@ -184,11 +222,20 @@ struct plat_io_policy policies[MAX_NUMBER_IDS] = {
 		(uintptr_t)&arm_uuid_spec[BL32_EXTRA2_IMAGE_ID],
 		open_fip
 	},
+#endif
+#if ENCRYPT_BL33 && !defined(DECRYPTION_SUPPORT_none)
+	[BL33_IMAGE_ID] = {
+		&enc_dev_handle,
+		(uintptr_t)&arm_uuid_spec[BL33_IMAGE_ID],
+		open_enc_fip
+	},
+#else
 	[BL33_IMAGE_ID] = {
 		&fip_dev_handle,
 		(uintptr_t)&arm_uuid_spec[BL33_IMAGE_ID],
 		open_fip
 	},
+#endif
 	[RMM_IMAGE_ID] = {
 		&fip_dev_handle,
 		(uintptr_t)&arm_uuid_spec[RMM_IMAGE_ID],

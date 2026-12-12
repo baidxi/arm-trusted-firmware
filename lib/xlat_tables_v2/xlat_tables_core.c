@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -25,11 +25,12 @@
 /* Helper function that cleans the data cache only if it is enabled. */
 static inline __attribute__((unused)) void xlat_clean_dcache_range(uintptr_t addr, size_t size)
 {
-	if (is_dcache_enabled())
+	if (is_dcache_enabled()) {
 		clean_dcache_range(addr, size);
+	}
 }
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 
 /*
  * The following functions assume that they will be called using subtables only.
@@ -119,6 +120,10 @@ uint64_t xlat_desc(const xlat_ctx_t *ctx, uint32_t attr,
 	/*
 	 * There are different translation table descriptors for level 3 and the
 	 * rest.
+	 *
+	 * Keep descriptors independent. This library does not set the
+	 * contiguous hint, which avoids one of the conditions described by
+	 * C1 Ultra erratum 3683289.
 	 */
 	desc |= (level == XLAT_TABLE_LEVEL_MAX) ? PAGE_DESC : BLOCK_DESC;
 	/*
@@ -128,7 +133,7 @@ uint64_t xlat_desc(const xlat_ctx_t *ctx, uint32_t attr,
 	desc |= LOWER_ATTRS(ACCESS_FLAG);
 
 	/* Determine the physical address space this region belongs to. */
-	desc |= xlat_arch_get_pas(attr);
+	desc |= xlat_arch_get_pas(ctx, attr);
 
 	/*
 	 * Deduce other fields of the descriptor based on the MT_RW memory
@@ -285,7 +290,7 @@ static inline unsigned int  xlat_tables_va_to_index(const uintptr_t table_base_v
 	return (unsigned int)((va - table_base_va) >> XLAT_ADDR_SHIFT(level));
 }
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 
 /*
  * From the given arguments, it decides which action to take when unmapping the
@@ -386,6 +391,11 @@ static void xlat_tables_unmap_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 
 		if (action == ACTION_WRITE_BLOCK_ENTRY) {
 
+			/*
+			 * Remove the mapping before invalidating the TLB entry.
+			 * Keeping this ordering avoids the stale-translation
+			 * condition described by C1 Ultra erratum 3683289.
+			 */
 			table_base[table_idx] = INVALID_DESC;
 			xlat_arch_tlbi_va(table_idx_va, ctx->xlat_regime);
 
@@ -405,6 +415,10 @@ static void xlat_tables_unmap_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 			 * If the subtable is now empty, remove its reference.
 			 */
 			if (xlat_table_is_empty(ctx, subtable)) {
+				/*
+				 * Remove the table reference before invalidating
+				 * the TLB entry, as above.
+				 */
 				table_base[table_idx] = INVALID_DESC;
 				xlat_arch_tlbi_va(table_idx_va,
 						  ctx->xlat_regime);
@@ -486,6 +500,11 @@ static action_t xlat_tables_map_region_action(const mmap_region_t *mm,
 				 * There's nothing mapped here, create a new
 				 * entry.
 				 *
+				 * Dynamic mappings must not replace an existing
+				 * block/page descriptor. Mapping only invalid
+				 * entries avoids the block-size replacement
+				 * condition described by C1 Ultra erratum 3683289.
+				 *
 				 * Check if the destination granularity allows
 				 * us to use a block descriptor or we need a
 				 * finer table for it.
@@ -495,15 +514,18 @@ static action_t xlat_tables_map_region_action(const mmap_region_t *mm,
 				 */
 				if (((dest_pa & XLAT_BLOCK_MASK(level)) != 0U)
 				    || (level < MIN_LVL_BLOCK_DESC) ||
-				    (mm->granularity < XLAT_BLOCK_SIZE(level)))
+				    (mm->granularity < XLAT_BLOCK_SIZE(level))) {
 					return ACTION_CREATE_NEW_TABLE;
-				else
+				} else {
 					return ACTION_WRITE_BLOCK_ENTRY;
+				}
 
 			} else {
 				/*
 				 * There's another region mapped here, don't
-				 * overwrite.
+				 * overwrite. In particular, do not replace an
+				 * existing block descriptor with a different
+				 * block/page mapping without break-before-make.
 				 */
 				assert(desc_type == BLOCK_DESC);
 
@@ -586,7 +608,7 @@ static uintptr_t xlat_tables_map_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 	table_idx_va = xlat_tables_find_start_va(mm, table_base_va, level);
 	table_idx = xlat_tables_va_to_index(table_base_va, table_idx_va, level);
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 	if (level > ctx->base_level)
 		xlat_table_inc_regions_count(ctx, table_base);
 #endif
@@ -606,6 +628,11 @@ static uintptr_t xlat_tables_map_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 			table_base[table_idx] =
 				xlat_desc(ctx, (uint32_t)mm->attr, table_idx_pa,
 					  level);
+		if (is_feat_morello_supported()) {
+			if (mm->attr & MT_CAP_LD_ST_TRACK) {
+				table_base[table_idx] |= (SC_BIT | LC0_BIT);
+			}
+		}
 
 		} else if (action == ACTION_CREATE_NEW_TABLE) {
 			uintptr_t end_va;
@@ -629,8 +656,9 @@ static uintptr_t xlat_tables_map_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 				XLAT_TABLE_ENTRIES * sizeof(uint64_t));
 #endif
 			if (end_va !=
-				(table_idx_va + XLAT_BLOCK_SIZE(level) - 1U))
+				(table_idx_va + XLAT_BLOCK_SIZE(level) - 1U)) {
 				return end_va;
+			}
 
 		} else if (action == ACTION_RECURSE_INTO_TABLE) {
 			uintptr_t end_va;
@@ -645,8 +673,9 @@ static uintptr_t xlat_tables_map_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 				XLAT_TABLE_ENTRIES * sizeof(uint64_t));
 #endif
 			if (end_va !=
-				(table_idx_va + XLAT_BLOCK_SIZE(level) - 1U))
+				(table_idx_va + XLAT_BLOCK_SIZE(level) - 1U)) {
 				return end_va;
+			}
 
 		} else {
 
@@ -658,8 +687,9 @@ static uintptr_t xlat_tables_map_region(xlat_ctx_t *ctx, mmap_region_t *mm,
 		table_idx_va += XLAT_BLOCK_SIZE(level);
 
 		/* If reached the end of the region, exit */
-		if (mm_end_va <= table_idx_va)
+		if (mm_end_va <= table_idx_va) {
 			break;
+		}
 	}
 
 	return table_idx_va - 1U;
@@ -685,8 +715,9 @@ static int mmap_add_region_check(const xlat_ctx_t *ctx, const mmap_region_t *mm)
 	uintptr_t end_va = base_va + size - 1U;
 
 	if (!IS_PAGE_ALIGNED(base_pa) || !IS_PAGE_ALIGNED(base_va) ||
-			!IS_PAGE_ALIGNED(size))
+			!IS_PAGE_ALIGNED(size)) {
 		return -EINVAL;
+	}
 
 	if ((granularity != XLAT_BLOCK_SIZE(1U)) &&
 		(granularity != XLAT_BLOCK_SIZE(2U)) &&
@@ -695,18 +726,22 @@ static int mmap_add_region_check(const xlat_ctx_t *ctx, const mmap_region_t *mm)
 	}
 
 	/* Check for overflows */
-	if ((base_pa > end_pa) || (base_va > end_va))
+	if ((base_pa > end_pa) || (base_va > end_va)) {
 		return -ERANGE;
+	}
 
-	if (end_va > ctx->va_max_address)
+	if (end_va > ctx->va_max_address) {
 		return -ERANGE;
+	}
 
-	if (end_pa > ctx->pa_max_address)
+	if (end_pa > ctx->pa_max_address) {
 		return -ERANGE;
+	}
 
 	/* Check that there is space in the ctx->mmap array */
-	if (ctx->mmap[ctx->mmap_num - 1].size != 0U)
+	if (ctx->mmap[ctx->mmap_num - 1].size != 0U) {
 		return -ENOMEM;
+	}
 
 	/* Check for PAs and VAs overlaps with all other regions */
 	for (const mmap_region_t *mm_cursor = ctx->mmap;
@@ -733,18 +768,21 @@ static int mmap_add_region_check(const xlat_ctx_t *ctx, const mmap_region_t *mm)
 		 */
 		if (fully_overlapped_va) {
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 			if (((mm->attr & MT_DYNAMIC) != 0U) ||
-			    ((mm_cursor->attr & MT_DYNAMIC) != 0U))
+			    ((mm_cursor->attr & MT_DYNAMIC) != 0U)) {
 				return -EPERM;
+			}
 #endif /* PLAT_XLAT_TABLES_DYNAMIC */
 			if ((mm_cursor->base_va - mm_cursor->base_pa) !=
-							(base_va - base_pa))
+							(base_va - base_pa)) {
 				return -EPERM;
+			}
 
 			if ((base_va == mm_cursor->base_va) &&
-						(size == mm_cursor->size))
+						(size == mm_cursor->size)) {
 				return -EPERM;
+			}
 
 		} else {
 			/*
@@ -761,8 +799,9 @@ static int mmap_add_region_check(const xlat_ctx_t *ctx, const mmap_region_t *mm)
 			bool separated_va = (end_va < mm_cursor->base_va) ||
 				(base_va > mm_cursor_end_va);
 
-			if (!separated_va || !separated_pa)
+			if (!separated_va || !separated_pa) {
 				return -EPERM;
+			}
 		}
 	}
 
@@ -779,8 +818,9 @@ void mmap_add_region_ctx(xlat_ctx_t *ctx, const mmap_region_t *mm)
 	int ret;
 
 	/* Ignore empty regions */
-	if (mm->size == 0U)
+	if (mm->size == 0U) {
 		return;
+	}
 
 	/* Static regions must be added before initializing the xlat tables. */
 	assert(!ctx->initialized);
@@ -855,10 +895,13 @@ void mmap_add_region_ctx(xlat_ctx_t *ctx, const mmap_region_t *mm)
 
 	*mm_cursor = *mm;
 
-	if (end_pa > ctx->max_pa)
+	if (end_pa > ctx->max_pa) {
 		ctx->max_pa = end_pa;
-	if (end_va > ctx->max_va)
+	}
+
+	if (end_va > ctx->max_va) {
 		ctx->max_va = end_va;
+	}
 }
 
 /*
@@ -913,8 +956,9 @@ static void mmap_alloc_va_align_ctx(xlat_ctx_t *ctx, mmap_region_t *mm)
 	 */
 	for (unsigned int level = ctx->base_level; level <= 2U; ++level) {
 
-		if ((align_check & XLAT_BLOCK_MASK(level)) != 0U)
+		if ((align_check & XLAT_BLOCK_MASK(level)) != 0U) {
 			continue;
+		}
 
 		mm->base_va = round_up(mm->base_va, XLAT_BLOCK_SIZE(level));
 		return;
@@ -945,7 +989,7 @@ void mmap_add_ctx(xlat_ctx_t *ctx, const mmap_region_t *mm)
 	}
 }
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 
 int mmap_add_dynamic_region_ctx(xlat_ctx_t *ctx, mmap_region_t *mm)
 {
@@ -1204,7 +1248,7 @@ void __init init_xlat_tables_ctx(xlat_ctx_t *ctx)
 	/* All tables must be zeroed before mapping any region. */
 	zeromem(ctx->base_table, ctx->base_table_entries * sizeof(uint64_t));
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 	zeromem(ctx->tables_mapped_regions, ctx->tables_num * sizeof(uint32_t));
 #endif
 	for (int i = 0; i < ctx->tables_num; i++) {

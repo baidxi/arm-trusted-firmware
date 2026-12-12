@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,8 +10,10 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <arch_helpers.h>
+#include "rmmd_private.h"
+
 #include <arch_features.h>
+#include <arch_helpers.h>
 #include <bl31/bl31.h>
 #include <common/debug.h>
 #include <common/runtime_svc.h>
@@ -21,22 +23,29 @@
 #include <lib/el3_runtime/pubsub.h>
 #include <lib/extensions/mpam.h>
 #include <lib/extensions/pmuv3.h>
+#include <lib/extensions/sme.h>
+#include <lib/extensions/spe.h>
+#include <lib/extensions/sve.h>
 #include <lib/extensions/sys_reg_trace.h>
+#include <lib/extensions/trbe.h>
 #include <lib/gpt_rme/gpt_rme.h>
-
-#include <lib/spinlock.h>
+#include <lib/per_cpu/per_cpu.h>
 #include <lib/utils.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 #include <plat/common/common_def.h>
 #include <plat/common/platform.h>
-#include <platform_def.h>
+#include <services/firme/firme_mecid.h>
+#include <services/firme_svc.h>
 #include <services/rmmd_svc.h>
 #include <smccc_helpers.h>
-#include <lib/extensions/sme.h>
-#include <lib/extensions/sve.h>
-#include <lib/extensions/spe.h>
-#include <lib/extensions/trbe.h>
-#include "rmmd_private.h"
+
+#include <platform_def.h>
+
+#define MECID_SHIFT			U(32)
+#define MECID_MASK			0xFFFFU
+
+#define MEC_REFRESH_REASON_SHIFT	U(0)
+#define MEC_REFRESH_REASON_MASK		BIT(0)
 
 /*******************************************************************************
  * RMM boot failure flag
@@ -46,13 +55,18 @@ static bool rmm_boot_failed;
 /*******************************************************************************
  * RMM context information.
  ******************************************************************************/
-rmmd_rmm_context_t rmm_context[PLATFORM_CORE_COUNT];
+PER_CPU_DEFINE(rmmd_rmm_context_t, rmm_context);
 
 /*******************************************************************************
  * RMM entry point information. Discovered on the primary core and reused
  * on secondary cores.
  ******************************************************************************/
 static entry_point_info_t *rmm_ep_info;
+
+/*******************************************************************************
+ * Flag to indicate whether LFA is allowed or not.
+ ******************************************************************************/
+static bool allow_lfa = true;
 
 /*******************************************************************************
  * Static function declaration.
@@ -73,6 +87,9 @@ uint64_t rmmd_rmm_sync_entry(rmmd_rmm_context_t *rmm_ctx)
 
 	/* Restore the realm context assigned above */
 	cm_el2_sysregs_context_restore(REALM);
+#if RMM_V1_COMPAT
+	cm_el2_sysregs_context_restore_gic(REALM);
+#endif
 	cm_set_next_eret_context(REALM);
 
 	/* Enter RMM */
@@ -84,6 +101,9 @@ uint64_t rmmd_rmm_sync_entry(rmmd_rmm_context_t *rmm_ctx)
 	 * to clear EL2 context registers.
 	 */
 	cm_el2_sysregs_context_save(REALM);
+#if RMM_V1_COMPAT
+	cm_el2_sysregs_context_save_gic(REALM);
+#endif
 
 	return rc;
 }
@@ -94,7 +114,7 @@ uint64_t rmmd_rmm_sync_entry(rmmd_rmm_context_t *rmm_ctx)
  ******************************************************************************/
 __dead2 void rmmd_rmm_sync_exit(uint64_t rc)
 {
-	rmmd_rmm_context_t *ctx = &rmm_context[plat_my_core_pos()];
+	rmmd_rmm_context_t *ctx = PER_CPU_CUR(rmm_context);
 
 	/* Get context of the RMM in use by this CPU. */
 	assert(cm_get_context(REALM) == &(ctx->cpu_ctx));
@@ -115,21 +135,29 @@ __dead2 void rmmd_rmm_sync_exit(uint64_t rc)
 static int32_t rmm_init(void)
 {
 	long rc;
-	rmmd_rmm_context_t *ctx = &rmm_context[plat_my_core_pos()];
+	rmmd_rmm_context_t *ctx = PER_CPU_CUR(rmm_context);
 
 	INFO("RMM init start.\n");
 
+#if !RMM_V1_COMPAT
+	/*
+	 * The SPMD could init before. RMMD doesn't restore GIC context so it
+	 * can be shared with NS, so just this once restore GIC context. Use the
+	 * NS copy as the Realm copy will be unused.
+	 */
+	cm_el2_sysregs_context_restore_gic(NON_SECURE);
+#endif
 	rc = rmmd_rmm_sync_entry(ctx);
 	if (rc != E_RMM_BOOT_SUCCESS) {
 		ERROR("RMM init failed: %ld\n", rc);
 		/* Mark the boot as failed for all the CPUs */
 		rmm_boot_failed = true;
-		return 0;
+		return -1;
 	}
 
 	INFO("RMM init end.\n");
 
-	return 1;
+	return 0;
 }
 
 /*******************************************************************************
@@ -141,12 +169,12 @@ int rmmd_setup(void)
 	uintptr_t shared_buf_base;
 	uint32_t ep_attr;
 	unsigned int linear_id = plat_my_core_pos();
-	rmmd_rmm_context_t *rmm_ctx = &rmm_context[linear_id];
+
+	rmmd_rmm_context_t *rmm_ctx = PER_CPU_CUR(rmm_context);
 	struct rmm_manifest *manifest;
 	int rc;
 
-	/* Make sure RME is supported. */
-	if (is_feat_rme_present() == 0U) {
+	if (!is_feat_rme_supported()) {
 		/* Mark the RMM boot as failed for all the CPUs */
 		rmm_boot_failed = true;
 		return -ENOTSUP;
@@ -182,7 +210,7 @@ int rmmd_setup(void)
 
 	/* Zero out and load the boot manifest at the beginning of the share area */
 	manifest = (struct rmm_manifest *)shared_buf_base;
-	(void)memset((void *)manifest, 0, sizeof(struct rmm_manifest));
+	*manifest = (struct rmm_manifest) { 0 };
 
 	rc = plat_rmmd_load_manifest(manifest);
 	if (rc != 0) {
@@ -200,11 +228,13 @@ int rmmd_setup(void)
 	 * arg2: PLATFORM_CORE_COUNT.
 	 * arg3: Base address for the EL3 <-> RMM shared area. The boot
 	 *       manifest will be stored at the beginning of this area.
+	 * arg4: opaque activation token, as returned by previous calls
 	 */
 	rmm_ep_info->args.arg0 = linear_id;
 	rmm_ep_info->args.arg1 = RMM_EL3_INTERFACE_VERSION;
 	rmm_ep_info->args.arg2 = PLATFORM_CORE_COUNT;
 	rmm_ep_info->args.arg3 = shared_buf_base;
+	rmm_ep_info->args.arg4 = rmm_ctx->activation_token;
 
 	/* Initialise RMM context with this entry point information */
 	cm_setup_context(&rmm_ctx->cpu_ctx, rmm_ep_info);
@@ -223,33 +253,50 @@ int rmmd_setup(void)
 static uint64_t	rmmd_smc_forward(uint32_t src_sec_state,
 				 uint32_t dst_sec_state, uint64_t x0,
 				 uint64_t x1, uint64_t x2, uint64_t x3,
-				 uint64_t x4, void *handle)
+				 uint64_t x4, uint64_t x5, uint64_t x6,
+				 uint64_t x7, void *handle)
 {
 	cpu_context_t *ctx = cm_get_context(dst_sec_state);
 
 	/* Save incoming security state */
 	cm_el2_sysregs_context_save(src_sec_state);
+#if RMM_V1_COMPAT
+	cm_el2_sysregs_context_save_gic(src_sec_state);
+#endif
 
 	/* Restore outgoing security state */
 	cm_el2_sysregs_context_restore(dst_sec_state);
+#if RMM_V1_COMPAT
+	cm_el2_sysregs_context_restore_gic(dst_sec_state);
+#endif
+
 	cm_set_next_eret_context(dst_sec_state);
 
 	/*
 	 * As per SMCCCv1.2, we need to preserve x4 to x7 unless
-	 * being used as return args. Hence we differentiate the
-	 * onward and backward path. Support upto 8 args in the
-	 * onward path and 4 args in return path.
+	 * being used as return args.
+	 */
+#if RMM_V1_COMPAT
+	/*
+	 * We differentiate the onward and backward path. Support
+	 * upto 8 args in the onward path and 4 args in return path.
 	 * Register x4 will be preserved by RMM in case it is not
 	 * used in return path.
 	 */
 	if (src_sec_state == NON_SECURE) {
-		SMC_RET8(ctx, x0, x1, x2, x3, x4,
-			 SMC_GET_GP(handle, CTX_GPREG_X5),
-			 SMC_GET_GP(handle, CTX_GPREG_X6),
-			 SMC_GET_GP(handle, CTX_GPREG_X7));
+		SMC_RET8(ctx, x0, x1, x2, x3, x4, x5, x6, x7);
 	}
 
 	SMC_RET5(ctx, x0, x1, x2, x3, x4);
+#else
+	/*
+	 * Expand return registers to x0-x7 for RMM 2.x
+	 * Register x4-x7 will be preserved by RMM in case they are not
+	 * used in return path.
+	 */
+
+	SMC_RET8(ctx, x0, x1, x2, x3, x4, x5, x6, x7);
+#endif
 }
 
 /*******************************************************************************
@@ -292,7 +339,11 @@ uint64_t rmmd_rmi_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 		}
 		VERBOSE("RMMD: RMI call from non-secure world.\n");
 		return rmmd_smc_forward(NON_SECURE, REALM, smc_fid,
-					x1, x2, x3, x4, handle);
+					x1, x2, x3, x4,
+					SMC_GET_GP(handle, CTX_GPREG_X5),
+					SMC_GET_GP(handle, CTX_GPREG_X6),
+					SMC_GET_GP(handle, CTX_GPREG_X7),
+					handle);
 	}
 
 	if (src_sec_state != SMC_FROM_REALM) {
@@ -304,7 +355,11 @@ uint64_t rmmd_rmi_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 		uint64_t x5 = SMC_GET_GP(handle, CTX_GPREG_X5);
 
 		return rmmd_smc_forward(REALM, NON_SECURE, x1,
-					x2, x3, x4, x5, handle);
+					x2, x3, x4, x5,
+					SMC_GET_GP(handle, CTX_GPREG_X6),
+					SMC_GET_GP(handle, CTX_GPREG_X7),
+					SMC_GET_GP(handle, CTX_GPREG_X8),
+					handle);
 	}
 	default:
 		WARN("RMMD: Unsupported RMM call 0x%08x\n", smc_fid);
@@ -321,7 +376,13 @@ static void *rmmd_cpu_on_finish_handler(const void *arg)
 {
 	long rc;
 	uint32_t linear_id = plat_my_core_pos();
-	rmmd_rmm_context_t *ctx = &rmm_context[linear_id];
+	rmmd_rmm_context_t *ctx = PER_CPU_CUR(rmm_context);
+	/* Create a local copy of ep info to avoid race conditions */
+	entry_point_info_t local_rmm_ep_info;
+
+	if (!is_feat_rme_supported()) {
+		return NULL;
+	}
 
 	if (rmm_boot_failed) {
 		/* RMM Boot failed on a previous CPU. Abort. */
@@ -333,21 +394,27 @@ static void *rmmd_cpu_on_finish_handler(const void *arg)
 	/*
 	 * Prepare warmboot arguments for RMM:
 	 * arg0: This CPUID.
-	 * arg1 to arg3: Not used.
+	 * arg1: opaque activation token, as returned by previous calls
+	 * arg2 to arg3: Not used.
 	 */
-	rmm_ep_info->args.arg0 = linear_id;
-	rmm_ep_info->args.arg1 = 0ULL;
-	rmm_ep_info->args.arg2 = 0ULL;
-	rmm_ep_info->args.arg3 = 0ULL;
+	local_rmm_ep_info = *rmm_ep_info;
+	local_rmm_ep_info.args.arg0 = linear_id;
+	local_rmm_ep_info.args.arg1 = ctx->activation_token;
+	local_rmm_ep_info.args.arg2 = 0ULL;
+	local_rmm_ep_info.args.arg3 = 0ULL;
 
 	/* Initialise RMM context with this entry point information */
-	cm_setup_context(&ctx->cpu_ctx, rmm_ep_info);
+	cm_setup_context(&ctx->cpu_ctx, &local_rmm_ep_info);
 
 	rc = rmmd_rmm_sync_entry(ctx);
 
 	if (rc != E_RMM_BOOT_SUCCESS) {
 		ERROR("RMM init failed on CPU%d: %ld\n", linear_id, rc);
-		/* Mark the boot as failed for any other booting CPU */
+		/*
+		 * TODO: Investigate handling of rmm_boot_failed under
+		 * concurrent access, or explore alternative approaches
+		 * to fixup the logic.
+		 */
 		rmm_boot_failed = true;
 	}
 
@@ -391,41 +458,6 @@ static int rmm_el3_ifc_get_feat_register(uint64_t feat_reg_idx,
 #if RMMD_ENABLE_EL3_TOKEN_SIGN
 	*feat_reg |= RMM_EL3_FEAT_REG_0_EL3_TOKEN_SIGN_MASK;
 #endif
-	return E_RMM_OK;
-}
-
-/*
- * Update encryption key associated with @mecid.
- */
-static int rmmd_mecid_key_update(uint64_t mecid)
-{
-	uint64_t mecid_width, mecid_width_mask;
-	int ret;
-
-	/*
-	 * Check whether FEAT_MEC is supported by the hardware. If not, return
-	 * unknown SMC.
-	 */
-	if (is_feat_mec_supported() == false) {
-		return E_RMM_UNK;
-	}
-
-	/*
-	 * Check whether the mecid parameter is at most MECIDR_EL2.MECIDWidthm1 + 1
-	 * in length.
-	 */
-	mecid_width = ((read_mecidr_el2() >> MECIDR_EL2_MECIDWidthm1_SHIFT) &
-		MECIDR_EL2_MECIDWidthm1_MASK) + 1;
-	mecid_width_mask = ((1 << mecid_width) - 1);
-	if ((mecid & ~mecid_width_mask) != 0U) {
-		return E_RMM_INVAL;
-	}
-
-	ret = plat_rmmd_mecid_key_update(mecid);
-
-	if (ret != 0) {
-		return E_RMM_UNK;
-	}
 	return E_RMM_OK;
 }
 
@@ -505,15 +537,72 @@ uint64_t rmmd_rmm_el3_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 		SMC_RET4(handle, ret, req_resp, req_id, cookie_var);
 	}
 #endif /* RMMD_ENABLE_IDE_KEY_PROG */
+	case RMM_RESERVE_MEMORY:
+		ret = rmmd_reserve_memory(x1, &x2);
+		SMC_RET2(handle, ret, x2);
+
 	case RMM_BOOT_COMPLETE:
+	{
+		rmmd_rmm_context_t *ctx = PER_CPU_CUR(rmm_context);
+
+		ctx->activation_token = x2;
 		VERBOSE("RMMD: running rmmd_rmm_sync_exit\n");
 		rmmd_rmm_sync_exit(x1);
-
-	case RMM_MECID_KEY_UPDATE:
-		ret = rmmd_mecid_key_update(x1);
+	}
+	case RMM_MEC_REFRESH:
+		ret = firme_handler(FIRME_MEC_REFRESH_FID, x1, x2, x3, x4,
+				    cookie, handle, flags);
 		SMC_RET1(handle, ret);
+	case RMM_LFA_ALLOW:
+		__atomic_store_n(&allow_lfa, (x1 & BIT(0)) != 0U,
+				 __ATOMIC_RELAXED);
+		SMC_RET1(handle, E_RMM_OK);
 	default:
 		WARN("RMMD: Unsupported RMM-EL3 call 0x%08x\n", smc_fid);
 		SMC_RET1(handle, SMC_UNK);
 	}
+}
+
+/**
+ * Helper to activate Primary CPU with the updated RMM, mainly used during
+ * LFA of RMM.
+ */
+int rmmd_primary_activate(void)
+{
+	int rc;
+
+	/*
+	 * All other cores are held at EL3 at this point, so no need to serialize
+	 * access to variable `allow_lfa`.
+	 */
+	if (!allow_lfa) {
+		return -EPERM;
+	}
+
+	rc = rmmd_setup();
+	if (rc != 0) {
+		ERROR("rmmd_setup failed during LFA: %d\n", rc);
+		return rc;
+	}
+
+	rc = rmm_init();
+	if (rc != 0) {
+		ERROR("rmm_init failed during LFA: %d\n", rc);
+		return rc;
+	}
+
+	INFO("RMM warm reset done on primary during LFA. \n");
+
+	return 0;
+}
+
+/**
+ * Helper to activate Primary CPU with the updated RMM, mainly used during
+ * LFA of RMM.
+ */
+int rmmd_secondary_activate(void)
+{
+	rmmd_cpu_on_finish_handler(NULL);
+
+	return 0;
 }

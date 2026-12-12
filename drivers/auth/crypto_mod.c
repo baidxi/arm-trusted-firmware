@@ -1,13 +1,18 @@
 /*
- * Copyright (c) 2015-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2015-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include <assert.h>
+#include <stdint.h>
 
 #include <common/debug.h>
 #include <drivers/auth/crypto_mod.h>
+#if CRYPTO_SUPPORT == CRYPTO_HASH_CALC_ONLY || \
+	CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_AND_HASH_CALC
+#include <tcg.h>
+#endif
 
 /* Variable exported by the crypto library through REGISTER_CRYPTO_LIB() */
 
@@ -139,6 +144,33 @@ int crypto_mod_calc_hash(enum crypto_md_algo alg, void *data_ptr,
 
 	return crypto_lib_desc.calc_hash(alg, data_ptr, data_len, output);
 }
+
+int crypto_mod_tcg_hash(uint32_t alg_id, void *data_ptr, unsigned int data_len,
+			uint8_t *digest)
+{
+	enum crypto_md_algo crypto_alg_id;
+
+	assert(data_ptr != NULL);
+	assert(data_len != 0U);
+	assert(digest != NULL);
+
+	switch (alg_id) {
+	case EVLOG_TPM_ALG_SHA256:
+		crypto_alg_id = CRYPTO_MD_SHA256;
+		break;
+	case EVLOG_TPM_ALG_SHA384:
+		crypto_alg_id = CRYPTO_MD_SHA384;
+		break;
+	case EVLOG_TPM_ALG_SHA512:
+		crypto_alg_id = CRYPTO_MD_SHA512;
+		break;
+	default:
+		ERROR("Unsupported TCG algorithm ID %u.\n", alg_id);
+		return -1;
+	}
+
+	return crypto_mod_calc_hash(crypto_alg_id, data_ptr, data_len, digest);
+}
 #endif /* CRYPTO_SUPPORT == CRYPTO_HASH_CALC_ONLY || \
 	  CRYPTO_SUPPORT == CRYPTO_AUTH_VERIFY_AND_HASH_CALC */
 
@@ -173,15 +205,13 @@ int crypto_mod_auth_decrypt(enum crypto_dec_algo dec_algo, void *data_ptr,
 			    unsigned int iv_len, const void *tag,
 			    unsigned int tag_len)
 {
-	assert(crypto_lib_desc.auth_decrypt != NULL);
-	assert(data_ptr != NULL);
-	assert(len != 0U);
-	assert(key != NULL);
-	assert(key_len != 0U);
-	assert(iv != NULL);
-	assert((iv_len != 0U) && (iv_len <= CRYPTO_MAX_IV_SIZE));
-	assert(tag != NULL);
-	assert((tag_len != 0U) && (tag_len <= CRYPTO_MAX_TAG_SIZE));
+	if ((crypto_lib_desc.auth_decrypt == NULL) || (data_ptr == NULL) ||
+	    (len == 0U) || (key == NULL) || (key_len == 0U) || (iv == NULL) ||
+	    (iv_len == 0U) || (iv_len > CRYPTO_MAX_IV_SIZE) || (tag == NULL) ||
+	    (tag_len == 0U) || (tag_len > CRYPTO_MAX_TAG_SIZE)) {
+		WARN("Invalid parameters for authenticated decryption\n");
+		return CRYPTO_ERR_DECRYPTION;
+	}
 
 	return crypto_lib_desc.auth_decrypt(dec_algo, data_ptr, len, key,
 					    key_len, key_flags, iv, iv_len, tag,

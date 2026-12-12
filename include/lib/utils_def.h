@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2026, Arm Limited and Contributors. All rights reserved.
  * Copyright (c) 2020, NVIDIA Corporation. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
@@ -64,22 +64,26 @@
  * REG_FIELD_SHIFT must be defined.
  */
 #define MASK(regfield)							\
-	((~0ULL >> (64ULL - (regfield##_WIDTH))) << (regfield##_SHIFT))
+	((~ULL(0) >> (ULL(64) - (regfield##_WIDTH))) << (regfield##_SHIFT))
 
+#if defined(__LINKER__) || defined(__ASSEMBLER__)
 #define HI(addr)			(addr >> 32)
 #define LO(addr)			(addr & 0xffffffff)
+#else
+#define HI(addr)                        (addr >> 32)
+#define LO(addr)                        (uint32_t)((addr) & (0xffffffffU))
+#endif
 
 #define HI_64(addr)			(addr >> 64)
-#define LO_64(addr)			(addr & 0xffffffffffffffff)
+#define LO_64(addr)			(addr & ULL(0xffffffffffffffff))
 
 /**
- * EXTRACT_FIELD - Extracts a specific bit field from a value.
+ * EXTRACT - Extracts a specific bit field from a value.
  *
- * @reg:      The input value containing the field.
-
  * @regfield: A bitmask representing the field. For a register field REG_FIELD,
  *            the macros REG_FIELD_WIDTH and REG_FIELD_SHIFT must be defined.
-
+ * @reg:      The input value containing the field.
+ *
  * The result of this macro is the contents of the field right shifted to the
  * least significant bit positions, with the rest being zero.
  */
@@ -97,6 +101,9 @@
  * be used in C code as the `div` parameter is evaluated twice.
  */
 #define DIV_ROUND_UP_2EVAL(n, d)	(((n) + (d) - 1) / (d))
+
+/* round `n` up to a multiple of `r` */
+#define ROUND_UP_2EVAL(n, r)		((((n) + (r) - 1) / (r)) * (r))
 
 #define div_round_up(val, div) __extension__ ({	\
 	__typeof__(div) _div = (div);		\
@@ -135,10 +142,10 @@
  * round_down() is similar but rounds the value down instead.
  */
 #define round_boundary(value, boundary)		\
-	((__typeof__(value))((boundary) - 1))
+	((__typeof__(value))((boundary) - ((__typeof__(value))1U)))
 
 #define round_up(value, boundary)		\
-	((((value) - 1) | round_boundary(value, boundary)) + 1)
+	((((value) - ((__typeof__(value))1U)) | round_boundary(value, boundary)) + ((__typeof__(value))1U))
 
 #define round_down(value, boundary)		\
 	((value) & ~round_boundary(value, boundary))
@@ -199,20 +206,26 @@
 #define check_u32_overflow(_u32, _inc) \
 	((_u32) > (UINT32_MAX - (_inc)))
 
+/*
+ * Evaluates to 1 if (u64 + inc) overflows, 0 otherwise.
+ * Both arguments must be 64-bit unsigned integers (i.e. effectively uint64_t).
+ */
+#define check_u64_overflow(_u64, _inc) \
+	((_u64) > (UINT64_MAX - (_inc)))
+
+/*
+ * Evaluates to 1 if (_size_t + _inc) overflows, 0 otherwise.
+ * Both arguments must be size_t (i.e. effectively unsigned long integers).
+ */
+#define check_size_t_overflow(_size_t, _inc) \
+	((_size_t) > (SIZE_MAX - (_inc)))
+
 /* Register size of the current architecture. */
 #ifdef __aarch64__
 #define REGSZ		U(8)
 #else
 #define REGSZ		U(4)
 #endif
-
-/*
- * Test for the current architecture version to be at least the version
- * expected.
- */
-#define ARM_ARCH_AT_LEAST(_maj, _min) \
-	((ARM_ARCH_MAJOR > (_maj)) || \
-	 ((ARM_ARCH_MAJOR == (_maj)) && (ARM_ARCH_MINOR >= (_min))))
 
 /*
  * Import an assembly or linker symbol as a C expression with the specified

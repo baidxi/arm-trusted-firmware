@@ -37,6 +37,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 /*
@@ -98,8 +99,7 @@ unsigned long long strtoull(const char *nptr, char **endptr, int base)
 			any = -1;
 		else {
 			any = 1;
-			acc *= base;
-			acc += c;
+			acc = acc * (unsigned long long)base + (unsigned long long)c;
 		}
 	}
 	if (any < 0) {

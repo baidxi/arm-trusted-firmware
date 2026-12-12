@@ -16,10 +16,9 @@
 #include <lib/xlat_tables/xlat_tables_v2.h>
 #include <services/arm_arch_svc.h>
 
+#include <drivers/qti/chipinfo/chipinfo.h>
 #include <platform_def.h>
-#include <qti_map_chipinfo.h>
 #include <qti_plat.h>
-#include <qtiseclib_interface.h>
 
 /*
  * Table of regions for various BL stages to map using the MMU.
@@ -30,20 +29,50 @@
 const mmap_region_t plat_qti_mmap[] = {
 	MAP_REGION_FLAT(QTI_DEVICE_BASE, QTI_DEVICE_SIZE,
 			MT_DEVICE | MT_RW | MT_SECURE),
+#ifdef QTI_AOP_CMD_DB_BASE
 	MAP_REGION_FLAT(QTI_AOP_CMD_DB_BASE, QTI_AOP_CMD_DB_SIZE,
 			MT_NS | MT_RO | MT_EXECUTE_NEVER),
+#endif
+#ifdef QTI_SMEM_BASE
+	MAP_REGION_FLAT(QTI_SMEM_BASE, QTI_SMEM_SIZE,
+			MT_NON_CACHEABLE | MT_RW | MT_EXECUTE_NEVER),
+#endif
 	{0}
 };
 
 CASSERT(ARRAY_SIZE(plat_qti_mmap) <= MAX_MMAP_REGIONS, assert_max_mmap_regions);
 
+static const struct {
+	uintptr_t start;
+	uintptr_t end;
+} sec_regions[] = {
+	{ BL31_BASE, BL31_LIMIT },
+#if defined(BL32_BASE) && defined(BL32_LIMIT)
+/* TEE region */
+	{ BL32_BASE, BL32_LIMIT },
+/* TA region */
+#if defined(QTI_PIMEM_BASE) && defined(QTI_PIMEM_LIMIT)
+	{ QTI_PIMEM_BASE, QTI_PIMEM_LIMIT },
+#endif
+#endif
+#if defined(BL2_BASE) && defined(BL2_LIMIT)
+	{ BL2_BASE, BL2_LIMIT },
+#endif
+};
 
-bool qti_is_overlap_atf_rg(unsigned long long addr, size_t size)
+static bool qti_is_overlap_secure_rg(uintptr_t addr, size_t size)
 {
-	if (addr > addr + size
-			|| (BL31_BASE < addr + size && BL31_LIMIT > addr)) {
+	uintptr_t end = addr + size;
+
+	if (addr > end)
 		return true;
+
+	for (size_t i = 0; i < ARRAY_SIZE(sec_regions); i++) {
+		if (addr < sec_regions[i].end && end > sec_regions[i].start) {
+			return true;
+		}
 	}
+
 	return false;
 }
 
@@ -131,8 +160,8 @@ int qti_mmap_add_dynamic_region(uintptr_t base_pa, size_t size,
 
 	qti_align_mem_region(base_pa, size, &aligned_pa, &aligned_size);
 
-	if (qti_is_overlap_atf_rg(base_pa, size)) {
-		/* Memory shouldn't overlap with TF-A range. */
+	if (qti_is_overlap_secure_rg(base_pa, size)) {
+		/* Memory shouldn't overlap with secure ranges. */
 		return -EPERM;
 	}
 
@@ -155,22 +184,10 @@ int qti_mmap_remove_dynamic_region(uintptr_t base_va, size_t size)
  */
 int32_t plat_get_soc_version(void)
 {
-	int i = 0;
-	/* Variant other than in mapped g_map_jtag_chipinfo_id variable will have
-	 * default chipinfo id as 0xFFFF
-	 */
-	uint32_t soc_version = (QTI_DEFAULT_CHIPINFO_ID & QTI_SOC_VERSION_MASK);
+	uint32_t soc_version = (chipinfo_get_chip_id() & QTI_SOC_VERSION_MASK);
 	uint32_t jep106az_code = (JEDEC_QTI_BKID << QTI_SOC_CONTINUATION_SHIFT)
 			 | (JEDEC_QTI_MFID << QTI_SOC_IDENTIFICATION_SHIFT);
-	uint32_t jtag_id = mmio_read_32(QTI_JTAG_ID_REG);
-	uint32_t jtag_id_val = (jtag_id >> QTI_JTAG_ID_SHIFT)
-			 & QTI_SOC_VERSION_MASK;
 
-	for (i = 0; i < ARRAY_SIZE(g_map_jtag_chipinfo_id); i++) {
-		if (g_map_jtag_chipinfo_id[i].jtag_id == jtag_id_val)
-			soc_version = g_map_jtag_chipinfo_id[i].chipinfo_id
-			 & QTI_SOC_VERSION_MASK;
-	}
 	return (int32_t)(jep106az_code | (soc_version));
 }
 

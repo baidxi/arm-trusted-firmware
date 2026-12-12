@@ -71,8 +71,8 @@ It is also assumed copy of mbedtls is available on the path path ../mbedtls
 
     make CROSS_COMPILE=${CROSS_COMPILE} PLAT=warp7 ARCH=aarch32 ARM_ARCH_MAJOR=7 \
          ARM_CORTEX_A7=yes AARCH32_SP=optee PLAT_WARP7_UART=1 GENERATE_COT=1 \
-         TRUSTED_BOARD_BOOT=1 USE_TBBR_DEFS=1 MBEDTLS_DIR=../mbedtls \
-         NEED_BL32=yes BL32=fiptool_images/tee-header_v2.bin \
+         TRUSTED_BOARD_BOOT=1 USE_TBBR_DEFS=1 NEED_BL32=yes \
+         BL32=fiptool_images/tee-header_v2.bin \
          BL32_EXTRA1=fiptool_images/tee-pager_v2.bin \
          BL32_EXTRA2=fiptool_images/tee-pageable_v2.bin \
          BL33=fiptool_images/u-boot.bin certificates all
@@ -87,7 +87,7 @@ FIP
     cp /path/to/uboot/u-boot.bin fiptool_images
     cp /path/to/linux/arch/boot/dts/imx7s-warp.dtb fiptool_images
 
-    tools/cert_create/cert_create -n --rot-key "build/warp7/debug/rot_key.pem" \
+    ./build/warp7/debug/tools/cert_create/cert_create -n --rot-key "build/warp7/debug/rot_key.pem" \
                --tfw-nvctr 0 \
                --ntfw-nvctr 0 \
                --trusted-key-cert fiptool_images/trusted-key-cert.key-crt \
@@ -103,7 +103,7 @@ FIP
                --nt-fw-key-cert fiptool_images/u-boot.bin.key-crt \
                --hw-config fiptool_images/imx7s-warp.dtb
 
-    tools/fiptool/fiptool create --tos-fw fiptool_images/tee-header_v2.bin \
+    ./build/warp7/debug/tools/fiptool/fiptool create --tos-fw fiptool_images/tee-header_v2.bin \
               --tos-fw-extra1 fiptool_images/tee-pager_v2.bin \
               --tos-fw-extra2 fiptool_images/tee-pageable_v2.bin \
               --nt-fw fiptool_images/u-boot.bin \

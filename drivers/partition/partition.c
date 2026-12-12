@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2016-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -16,7 +16,24 @@
 #include <drivers/partition/partition.h>
 #include <drivers/partition/gpt.h>
 #include <drivers/partition/mbr.h>
+#include <lib/utils_def.h>
 #include <plat/common/platform.h>
+
+static int validate_gpt_entry_array(const gpt_header_t *header)
+{
+	assert(header != NULL);
+
+	if ((header->list_num == 0U) ||
+	    (header->part_size != sizeof(gpt_entry_t))) {
+		return -EINVAL;
+	}
+
+	if ((size_t)header->list_num > (SIZE_MAX / (size_t)header->part_size)) {
+		return -EOVERFLOW;
+	}
+
+	return 0;
+}
 
 static uint8_t mbr_sector[PLAT_PARTITION_BLOCK_SIZE];
 static partition_entry_list_t list;
@@ -131,6 +148,12 @@ static int load_gpt_header(uintptr_t image_handle, size_t header_offset,
 	}
 
 	header->header_crc = header_crc;
+
+	result = validate_gpt_entry_array(header);
+	if (result != 0) {
+		ERROR("Invalid GPT partition entry layout\n");
+		return result;
+	}
 
 	/* partition numbers can't exceed PLAT_PARTITION_MAX_ENTRIES */
 	list.entry_count = header->list_num;
@@ -247,8 +270,13 @@ static int load_partition_gpt(uintptr_t image_handle, gpt_header_t header)
 			return result;
 		}
 
-		result = parse_gpt_entry(&entry, &list.list[i]);
+		result = parse_gpt_entry(&header, &entry, &list.list[i]);
 		if (result != 0) {
+			if (result != -ENOENT) {
+				VERBOSE("Invalid GPT entry %u\n", i);
+				return result;
+			}
+
 			result = io_seek(image_handle, IO_SEEK_SET,
 					(gpt_entry_offset + (i * sizeof(gpt_entry_t))));
 			if (result != 0) {
@@ -313,7 +341,12 @@ static int load_backup_gpt(unsigned int image_id, unsigned int sector_nums)
 	size_t gpt_header_offset;
 	uintptr_t dev_handle, image_spec, image_handle;
 	io_block_spec_t *block_spec;
-	int part_num_entries;
+	size_t backup_gpt_base;
+	size_t backup_gpt_length;
+	size_t mapped_offset;
+	size_t orig_offset;
+	size_t orig_length;
+	unsigned int part_num_entries;
 
 	result = plat_get_image_source(image_id, &dev_handle, &image_spec);
 	if (result != 0) {
@@ -323,24 +356,42 @@ static int load_backup_gpt(unsigned int image_id, unsigned int sector_nums)
 	}
 
 	block_spec = (io_block_spec_t *)image_spec;
+	orig_offset = block_spec->offset;
+	orig_length = block_spec->length;
 	/*
 	 * We need to read 32 blocks of GPT entries and one block of GPT header
 	 * try mapping only last 33 last blocks from the image to read the
 	 * Backup-GPT header and its entries.
 	 */
-	part_num_entries = (PLAT_PARTITION_MAX_ENTRIES / 4);
+	part_num_entries = PLAT_PARTITION_MAX_ENTRIES / 4U;
+	if (sector_nums <= part_num_entries) {
+		ERROR("Invalid GPT sector count %u for backup GPT\n",
+		      sector_nums);
+		return -EINVAL;
+	}
+
+	backup_gpt_base = (size_t)LBA(sector_nums - part_num_entries);
+	backup_gpt_length = (size_t)LBA(part_num_entries + 1U);
+	if ((backup_gpt_base != LBA(sector_nums - part_num_entries)) ||
+	    (backup_gpt_length != LBA(part_num_entries + 1U)) ||
+	    add_overflow(orig_offset, backup_gpt_base, &mapped_offset)) {
+		ERROR("Backup GPT mapping overflow for sector count %u\n",
+		      sector_nums);
+		return -EOVERFLOW;
+	}
+
 	/* Move the offset base to LBA-33 */
-	block_spec->offset += LBA(sector_nums - part_num_entries);
+	block_spec->offset = mapped_offset;
 	/*
 	 * Set length as LBA-33, 32 blocks of backup-GPT entries and one
 	 * block of backup-GPT header.
 	 */
-	block_spec->length = LBA(part_num_entries + 1);
+	block_spec->length = backup_gpt_length;
 
 	result = io_open(dev_handle, image_spec, &image_handle);
 	if (result != 0) {
 		VERBOSE("Failed to access image id (%i)\n", result);
-		return result;
+		goto restore;
 	}
 
 	INFO("Trying to retrieve back-up GPT header\n");
@@ -362,6 +413,9 @@ static int load_backup_gpt(unsigned int image_id, unsigned int sector_nums)
 
 out:
 	io_close(image_handle);
+restore:
+	block_spec->offset = orig_offset;
+	block_spec->length = orig_length;
 	return result;
 }
 
@@ -386,6 +440,20 @@ static int load_primary_gpt(uintptr_t image_handle, unsigned int first_lba)
 	}
 
 	return load_partition_gpt(image_handle, header);
+}
+
+static void handle_gpt_corruption(void)
+{
+	uint8_t flags;
+
+	if ((plat_log_gpt_ptr == NULL) ||
+	    (plat_log_gpt_ptr->plat_set_gpt_corruption == NULL)) {
+		return;
+	}
+
+	flags = plat_log_gpt_ptr->gpt_corrupted_info | PRIMARY_GPT_CORRUPTED;
+	plat_log_gpt_ptr->plat_set_gpt_corruption((uintptr_t)&plat_log_gpt_ptr->gpt_corrupted_info,
+						  flags);
 }
 
 /*
@@ -424,6 +492,7 @@ int load_partition_table(unsigned int image_id)
 		result = load_primary_gpt(image_handle, mbr_entry.first_lba);
 		if (result != 0) {
 			io_close(image_handle);
+			handle_gpt_corruption();
 			return load_backup_gpt(BKUP_GPT_IMAGE_ID,
 					       mbr_entry.sector_nums);
 		}
@@ -468,6 +537,28 @@ const partition_entry_t *get_partition_entry_by_type(
 	return NULL;
 }
 
+const partition_entry_t *get_partition_entry_by_type_index(
+	const struct efi_guid *type_guid, unsigned int index)
+{
+	unsigned int i;
+	unsigned int match = 0U;
+
+	if (type_guid == NULL) {
+		return NULL;
+	}
+
+	for (i = 0U; i < list.entry_count; i++) {
+		if (guidcmp(type_guid, &list.list[i].type_guid) == 0) {
+			if (match == index) {
+				return &list.list[i];
+			}
+			match++;
+		}
+	}
+
+	return NULL;
+}
+
 /*
  * Try retrieving a partition table entry based on the unique partition GUID.
  */
@@ -478,6 +569,25 @@ const partition_entry_t *get_partition_entry_by_guid(
 
 	for (i = 0U; i < list.entry_count; i++) {
 		if (guidcmp(part_guid, &list.list[i].part_guid) == 0) {
+			return &list.list[i];
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * Try retrieving a partition table entry based on the partition type and part
+ * GUID.
+ */
+const partition_entry_t *get_partition_entry_by_type_and_guid(
+	const struct efi_guid *type_guid, const struct efi_guid *part_guid)
+{
+	unsigned int i;
+
+	for (i = 0U; i < list.entry_count; i++) {
+		if (guidcmp(type_guid, &list.list[i].type_guid) == 0 &&
+		    guidcmp(part_guid, &list.list[i].part_guid) == 0) {
 			return &list.list[i];
 		}
 	}

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2022-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -30,14 +30,29 @@
 #include "spm_common.h"
 #include "spm_shim_private.h"
 #include "spmc.h"
+#if TRANSFER_LIST
+#include <transfer_list.h>
+#include <tpm_event_log.h>
+#endif
 #include <tools_share/firmware_image_package.h>
 
 #include <platform_def.h>
 
+#define FFA_BOOT_INFO_SIZE	(PAGE_SIZE * 2)
+
+#define TPM_CRB_LOCALITY_COUNT       U(5)
+#define TPM_CRB_NS_LOCALITY_COUNT    U(4)
+#define TPM_CRB_S_LOCALITY_INDEX     TPM_CRB_NS_LOCALITY_COUNT
+
 /*
  * Statically allocate a page of memory for passing boot information to an SP.
  */
-static uint8_t ffa_boot_info_mem[PAGE_SIZE] __aligned(PAGE_SIZE);
+static uint8_t ffa_boot_info_mem[FFA_BOOT_INFO_SIZE] __aligned(PAGE_SIZE);
+
+#if HOB_LIST
+static void *tpm_evtlog_addr;
+static size_t tpm_evtlog_size;
+#endif
 
 /*
  * We need to choose one execution context from all those available for a S-EL0
@@ -59,8 +74,41 @@ enum sp_memory_region_type {
 	SP_MEM_REGION_NOT_SPECIFIED
 };
 
-
 #if HOB_LIST
+#if TRANSFER_LIST
+static void get_tpm_event_log(void *secure_tl)
+{
+	struct transfer_list_entry *te;
+	void *evlog;
+
+	if (secure_tl == NULL) {
+		tpm_evtlog_addr = NULL;
+		tpm_evtlog_size = 0;
+		return;
+	}
+
+	te = transfer_list_find((struct transfer_list_header *)secure_tl,
+				TL_TAG_TPM_EVLOG);
+	if (te == NULL) {
+		tpm_evtlog_addr = NULL;
+		tpm_evtlog_size = 0;
+		return;
+	}
+
+	evlog = transfer_list_entry_data(te);
+	assert(evlog != NULL);
+
+	tpm_evtlog_addr = evlog + EVENT_LOG_RESERVED_BYTES;
+	tpm_evtlog_size = te->data_size - EVENT_LOG_RESERVED_BYTES;
+}
+#else
+static void get_tpm_event_log(void *secure_tl)
+{
+	tpm_evtlog_addr = NULL;
+	tpm_evtlog_size = 0;
+}
+#endif
+
 static int get_memory_region_info(void *sp_manifest, int mem_region_node,
 		const char *name, uint32_t granularity,
 		uint64_t *base_address, uint32_t *size)
@@ -102,19 +150,26 @@ static int get_memory_region_info(void *sp_manifest, int mem_region_node,
 }
 
 static struct efi_hob_handoff_info_table *build_sp_boot_hob_list(
-		void *sp_manifest, uintptr_t hob_table_start, size_t *hob_table_size)
+		void *secure_tl, void *sp_manifest,
+		uintptr_t hob_table_start, size_t *hob_table_size)
 {
 	struct efi_hob_handoff_info_table *hob_table;
 	uintptr_t base_address;
-	int mem_region_node;
+	int mem_region_node, dev_region_node;
+	int i;
 	int32_t node, ret;
+	int32_t ns_crb_node, s_crb_node;
 	const char *name;
 	uint32_t granularity, size;
 	uint32_t mem_region_num;
 	struct efi_guid ns_buf_guid = MM_NS_BUFFER_GUID;
 	struct efi_guid mmram_resv_guid = MM_PEI_MMRAM_MEMORY_RESERVE_GUID;
+	struct efi_guid tpm_evtlog_guid = MM_TPM_EVENT_LOG_GUID;
+	struct efi_guid tpm_crb_info_guid = MM_TPM_CRB_INFO_GUID;
 	struct efi_mmram_descriptor *mmram_desc_data;
 	struct efi_mmram_hob_descriptor_block *mmram_hob_desc_data;
+	struct tpm_crb_info_hob_data *crb_info_hob_data;
+	struct tpm_crb_region_desc *crb_desc;
 
 	if (sp_manifest == NULL || hob_table_size == NULL || *hob_table_size == 0) {
 		return NULL;
@@ -139,9 +194,15 @@ static struct efi_hob_handoff_info_table *build_sp_boot_hob_list(
 
 	mem_region_node = fdt_subnode_offset_namelen(sp_manifest, 0, "memory-regions",
 			sizeof("memory-regions") - 1);
-	if (node < 0) {
+	if (mem_region_node < 0) {
 		ERROR("Not found memory-region configuration for SP.\n");
 		return NULL;
+	}
+
+	dev_region_node = fdt_subnode_offset_namelen(sp_manifest, 0, "device-regions",
+			sizeof("device-regions") - 1);
+	if (dev_region_node < 0) {
+		VERBOSE("Not found device-regions configuration for SP.\n");
 	}
 
 	INFO("Generating PHIT_HOB...\n");
@@ -215,7 +276,7 @@ static struct efi_hob_handoff_info_table *build_sp_boot_hob_list(
 
 	ret = create_guid_hob(hob_table, &mmram_resv_guid,
 			(sizeof(struct efi_mmram_hob_descriptor_block) +
-			 (sizeof(struct efi_mmram_descriptor) * mem_region_num)),
+			 (sizeof(struct efi_mmram_descriptor) * (mem_region_num))),
 			(void **) &mmram_hob_desc_data);
 	if (ret < 0) {
 		ERROR("Failed to create mmram_resv hob. ret: %d\n", ret);
@@ -243,14 +304,94 @@ static struct efi_hob_handoff_info_table *build_sp_boot_hob_list(
 		}
 	}
 
+	/*
+	 * Add tpm mmram descriptor.
+	 */
+	get_tpm_event_log(secure_tl);
+
+	if (tpm_evtlog_addr != NULL && tpm_evtlog_size != 0) {
+		ret = create_guid_hob(hob_table, &tpm_evtlog_guid,
+				sizeof(struct efi_mmram_descriptor), (void **) &mmram_desc_data);
+		if (ret < 0) {
+			ERROR("Failed to create tpm_event_log hob\n");
+			return NULL;
+		}
+
+		mmram_desc_data->physical_start = (uintptr_t)tpm_evtlog_addr;
+		mmram_desc_data->physical_size = tpm_evtlog_size;
+		mmram_desc_data->cpu_start = (uintptr_t)tpm_evtlog_addr;
+		mmram_desc_data->region_state = EFI_CACHEABLE | EFI_ALLOCATED;
+	}
+
+	/*
+	 * Add tpm crb information.
+	 */
+	ns_crb_node = s_crb_node = -1;
+	if (dev_region_node >= 0) {
+		for (node = fdt_first_subnode(sp_manifest, dev_region_node);
+				node >= 0;
+				node = fdt_next_subnode(sp_manifest, node)) {
+			name = fdt_get_name(sp_manifest, node, NULL);
+
+			if (!strcmp(name, "tpm_ns_crb")) {
+				ns_crb_node = node;
+			}
+
+			if (!strcmp(name, "tpm_s_crb")) {
+				s_crb_node = node;
+			}
+		}
+	}
+
+	if (ns_crb_node >= 0 && s_crb_node >= 0) {
+		ret = create_guid_hob(hob_table, &tpm_crb_info_guid,
+				sizeof(struct tpm_crb_info_hob_data) +
+				(TPM_CRB_LOCALITY_COUNT *
+				sizeof(struct tpm_crb_region_desc)),
+				(void **) &crb_info_hob_data);
+		if (ret < 0) {
+			ERROR("Failed to create tpm_crb_info hob\n");
+			return NULL;
+		}
+
+		ret = get_memory_region_info(sp_manifest, ns_crb_node, NULL,
+				granularity, &base_address, &size);
+		if (ret < 0 || size != 4 * PAGE_SIZE) {
+			ERROR("Invalid non-secure CRB regions\n");
+			return NULL;
+		}
+
+		for (i = 0; i < TPM_CRB_NS_LOCALITY_COUNT; i++) {
+			crb_desc = &crb_info_hob_data->crb_regions[i];
+			crb_desc->paddr = base_address + i * PAGE_SIZE;
+			crb_desc->vaddr = crb_desc->paddr;
+			crb_desc->size = PAGE_SIZE;
+		}
+
+		ret = get_memory_region_info(sp_manifest, s_crb_node, NULL,
+				granularity, &base_address, &size);
+		if (ret < 0 || size != PAGE_SIZE) {
+			ERROR("Invalid secure CRB regions\n");
+			return NULL;
+		}
+
+		crb_desc = &crb_info_hob_data->crb_regions[TPM_CRB_S_LOCALITY_INDEX];
+		crb_desc->paddr = base_address;
+		crb_desc->vaddr = crb_desc->paddr;
+		crb_desc->size = PAGE_SIZE;
+
+		crb_info_hob_data->number_of_locality = TPM_CRB_LOCALITY_COUNT;
+	} else if (ns_crb_node >= 0 || s_crb_node >= 0) {
+		ERROR("missing CRB information\n");
+		return NULL;
+	}
+
 	*hob_table_size = hob_table->efi_free_memory_bottom -
 		(efi_physical_address_t) hob_table;
 
   return hob_table;
 }
 #endif
-
-
 
 /*
  * This function creates a initialization descriptor in the memory reserved
@@ -264,6 +405,21 @@ static void spmc_create_boot_info(entry_point_info_t *ep_info,
 	struct ffa_boot_info_header *boot_header;
 	struct ffa_boot_info_desc *boot_descriptor;
 	uintptr_t content_addr;
+	void *sp_manifest;
+	void *tl __maybe_unused;
+#if TRANSFER_LIST && !RESET_TO_BL31
+	struct transfer_list_entry *te;
+
+	tl = (void *)((uintptr_t)ep_info->args.arg3);
+	te = transfer_list_find((struct transfer_list_header *)tl,
+				TL_TAG_DT_FFA_MANIFEST);
+	assert(te != NULL);
+
+	sp_manifest = (void *)transfer_list_entry_data(te);
+#else
+	tl = NULL;
+	sp_manifest = (void *)ep_info->args.arg0;
+#endif
 
 	/*
 	 * Calculate the maximum size of the manifest that can be accommodated
@@ -284,7 +440,7 @@ static void spmc_create_boot_info(entry_point_info_t *ep_info,
 	}
 
 	/* Zero the memory region before populating. */
-	memset(ffa_boot_info_mem, 0, PAGE_SIZE);
+	memset(ffa_boot_info_mem, 0, FFA_BOOT_INFO_SIZE);
 
 	/*
 	 * Populate the ffa_boot_info_header at the start of the boot info
@@ -329,7 +485,7 @@ static void spmc_create_boot_info(entry_point_info_t *ep_info,
 		FFA_BOOT_INFO_TYPE_ID(FFA_BOOT_INFO_TYPE_ID_HOB);
 
 	content_addr = (uintptr_t) build_sp_boot_hob_list(
-			(void *) ep_info->args.arg0, content_addr, &max_sz);
+			tl, sp_manifest, content_addr, &max_sz);
 	if (content_addr == (uintptr_t) NULL) {
 		WARN("Unable to create phit hob properly.");
 		return;
@@ -360,9 +516,7 @@ static void spmc_create_boot_info(entry_point_info_t *ep_info,
 	 */
 	boot_descriptor->size_boot_info = (uint32_t) ep_info->args.arg1;
 
-
-	memcpy((void *) content_addr, (void *) ep_info->args.arg0,
-	       boot_descriptor->size_boot_info);
+	memcpy((void *) content_addr, sp_manifest, boot_descriptor->size_boot_info);
 
 	boot_descriptor->content = content_addr;
 #endif
@@ -605,10 +759,8 @@ static void spmc_el0_sp_setup_system_registers(struct secure_partition_desc *sp,
 	/* Shim Exception Vector Base Address */
 	write_el1_ctx_common(get_el1_sysregs_ctx(ctx), vbar_el1,
 			SPM_SHIM_EXCEPTIONS_PTR);
-#if NS_TIMER_SWITCH
 	write_el1_ctx_arch_timer(get_el1_sysregs_ctx(ctx), cntkctl_el1,
 		      EL0PTEN_BIT | EL0VTEN_BIT | EL0PCTEN_BIT | EL0VCTEN_BIT);
-#endif
 
 	/*
 	 * FPEN: Allow the Secure Partition to access FP/SIMD registers.
@@ -633,6 +785,7 @@ void spmc_el0_sp_setup(struct secure_partition_desc *sp,
 	cpu_context_t *ctx;
 	int node;
 	int offset = 0;
+	struct mmap_region sp_mem_regions __unused = {0};
 
 	ctx = &sp->ec[SEL0_SP_EC_INDEX].cpu_ctx;
 
@@ -650,7 +803,7 @@ void spmc_el0_sp_setup(struct secure_partition_desc *sp,
 	if (boot_info_reg >= 0) {
 		mmap_region_t ffa_boot_info_region = MAP_REGION_FLAT(
 			(uintptr_t) ffa_boot_info_mem,
-			PAGE_SIZE,
+			FFA_BOOT_INFO_SIZE,
 			MT_RO_DATA | MT_SECURE | MT_USER);
 		mmap_add_region_ctx(sp->xlat_ctx_handle, &ffa_boot_info_region);
 	}
@@ -682,6 +835,31 @@ void spmc_el0_sp_setup(struct secure_partition_desc *sp,
 		populate_sp_regions(sp, sp_manifest, node,
 				    SP_MEM_REGION_MEMORY);
 	}
+
+#if HOB_LIST
+	/*
+	 * Add tpm event log region with RO permission.
+	 */
+	if (tpm_evtlog_addr != NULL && tpm_evtlog_size != 0) {
+		INFO("Mapping SP's TPM event log\n");
+		INFO("TPM event log addr(0x%lx), size(0x%lx)\n",
+				(uintptr_t)tpm_evtlog_addr, tpm_evtlog_size);
+		sp_mem_regions.base_pa = (uintptr_t)
+			((unsigned long)tpm_evtlog_addr & ~(PAGE_SIZE_MASK));
+		sp_mem_regions.base_va = sp_mem_regions.base_pa;
+		sp_mem_regions.size = (tpm_evtlog_size & ~(PAGE_SIZE_MASK)) + PAGE_SIZE;
+		sp_mem_regions.attr = MT_USER | MT_SECURE | MT_RO_DATA;
+		sp_mem_regions.granularity = XLAT_BLOCK_SIZE(3);
+
+		INFO("Adding PA: 0x%llx VA: 0x%lx Size: 0x%lx attr:0x%x\n",
+		     sp_mem_regions.base_pa,
+		     sp_mem_regions.base_va,
+		     sp_mem_regions.size,
+		     sp_mem_regions.attr);
+
+		mmap_add_region_ctx(sp->xlat_ctx_handle, &sp_mem_regions);
+	}
+#endif
 
 	spmc_el0_sp_setup_system_registers(sp, ctx);
 }

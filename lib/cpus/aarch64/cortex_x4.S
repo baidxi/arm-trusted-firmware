@@ -1,17 +1,24 @@
 /*
- * Copyright (c) 2022-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2022-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/102484/latest
+ * SDEN: https://support.arm.com/documentation/109148/latest
+ * MinRevision: r0p1
  */
 
 #include <arch.h>
+#include <arm_impdef_regs.h>
 #include <asm_macros.S>
 #include <common/bl_common.h>
 #include <cortex_x4.h>
 #include <cpu_macros.S>
-#include <dsu_macros.S>
-#include <plat_macros.S>
 #include "wa_cve_2022_23960_bhb_vector.S"
+
+#include <dsu_macros.S>
+
+#include <plat_macros.S>
 
 /* Hardware handled coherency */
 #if HW_ASSISTED_COHERENCY == 0
@@ -28,9 +35,50 @@ cpu_reset_prologue cortex_x4
 .global check_erratum_cortex_x4_2726228
 .global check_erratum_cortex_x4_3701758
 
-#if WORKAROUND_CVE_2022_23960
-        wa_cve_2022_23960_bhb_vector_table CORTEX_X4_BHB_LOOP_COUNT, cortex_x4
-#endif /* WORKAROUND_CVE_2022_23960 */
+workaround_reset_start cortex_x4, ERRATUM(2302507), ERRATA_X4_2302507
+	sysreg_bit_set CORTEX_X4_CPUACTLR2_EL1, BIT(0)
+workaround_reset_end cortex_x4, ERRATUM(2302507)
+
+check_erratum_ls cortex_x4, ERRATUM(2302507), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x4, ERRATUM(2620954), ERRATA_X4_2620954
+	ldr x0, =0x0
+	msr s3_6_c15_c8_0, x0
+	ldr x0, =0xD5030020
+	msr s3_6_c15_c8_2, x0
+	ldr x0, =0xFFFFCFA0
+	msr s3_6_c15_c8_3, x0
+	ldr x0, =0x40000004003FF
+	msr s3_6_c15_c8_1, x0
+workaround_reset_end cortex_x4, ERRATUM(2620954)
+
+check_erratum_ls cortex_x4, ERRATUM(2620954), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x4, ERRATUM(2631888), ERRATA_X4_2631888
+	sysreg_bit_set CORTEX_X4_CPUACTLR6_EL1, BIT(41)
+workaround_reset_end cortex_x4, ERRATUM(2631888)
+
+check_erratum_ls cortex_x4, ERRATUM(2631888), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x4, ERRATUM(2646977), ERRATA_X4_2646977
+	sysreg_bitfield_insert CORTEX_X4_CPUACTLR5_EL1, \
+	CORTEX_X4_CPUACTLR5_EL1_BIT_55, \
+	CORTEX_X4_CPUACTLR5_EL1_BIT_55_SHIFT, \
+	CORTEX_X4_CPUACTLR5_EL1_BIT_55_WIDTH
+workaround_reset_end cortex_x4, ERRATUM(2646977)
+
+check_erratum_ls cortex_x4, ERRATUM(2646977), CPU_REV(0, 0)
+
+add_erratum_entry cortex_x4, ERRATUM(2701112), ERRATUM_NO_EL3_WA
+
+check_erratum_custom_start cortex_x4, ERRATUM(2701112)
+#if ERRATA_NON_ARM_INTERCONNECT
+	cpu_rev_var_ls	CPU_REV(0, 0)
+#else
+	mov	x0, #ERRATA_NOT_APPLIES
+#endif
+	ret
+check_erratum_custom_end cortex_x4, ERRATUM(2701112)
 
 add_erratum_entry cortex_x4, ERRATUM(2726228), ERRATA_X4_2726228
 
@@ -95,29 +143,67 @@ workaround_reset_end cortex_x4, ERRATUM(2957258)
 
 check_erratum_ls cortex_x4, ERRATUM(2957258), CPU_REV(0, 1)
 
+/* SCTLR_EL3.IESB is set to 1 in el3_entrypoint_common */
+add_erratum_entry cortex_x4, ERRATUM(2959655), ERRATUM_ALWAYS_CHOSEN
+check_erratum_chosen cortex_x4, ERRATUM(2959655), ERRATUM_ALWAYS_CHOSEN
+
 workaround_reset_start cortex_x4, ERRATUM(3076789), ERRATA_X4_3076789
-	sysreg_bit_set CORTEX_X4_CPUACTLR3_EL1, BIT(14)
-	sysreg_bit_set CORTEX_X4_CPUACTLR3_EL1, BIT(13)
+	sysreg_lazy_start CORTEX_X4_CPUACTLR3_EL1
+	sysreg_lazy_set BIT(14)
+	sysreg_lazy_set BIT(13)
+	sysreg_lazy_commit CORTEX_X4_CPUACTLR3_EL1
 	sysreg_bit_set CORTEX_X4_CPUACTLR_EL1, BIT(52)
 workaround_reset_end cortex_x4, ERRATUM(3076789)
 
 check_erratum_ls cortex_x4, ERRATUM(3076789), CPU_REV(0, 1)
 
+workaround_reset_start cortex_x4, ERRATUM(3133195), ERRATA_X4_3133195
+	ldr x0,=0x2
+	msr s3_6_c15_c8_0,x0 /* msr cpupselr_el3, x0 */
+	ldr x0,=0xd503225f
+	msr s3_6_c15_c8_2,x0 /* msr cpupor_el3, x0 */
+	ldr x0,=0xffffffff
+	msr s3_6_c15_c8_3,x0 /* msr cpupmr_el3, x0 */
+	ldr x0,=0x00000000404003fd
+	msr s3_6_c15_c8_1,x0 /* msr cpupcr_el3, x0 */
+workaround_reset_end cortex_x4, ERRATUM(3133195)
+
+check_erratum_range cortex_x4, ERRATUM(3133195), CPU_REV(0, 2), CPU_REV(0, 2)
+
 add_erratum_entry cortex_x4, ERRATUM(3701758), ERRATA_X4_3701758
 
 check_erratum_ls cortex_x4, ERRATUM(3701758), CPU_REV(0, 3)
 
-workaround_reset_start cortex_x4, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
-	/*
-	 * The Cortex X4 generic vectors are overridden to apply errata
-	 * mitigation on exception entry from lower ELs.
-	 */
-	override_vector_table wa_cve_vbar_cortex_x4
-#endif /* IMAGE_BL31 */
-workaround_reset_end cortex_x4, CVE(2022, 23960)
+workaround_reset_start cortex_x4, ERRATUM(3841338), ERRATA_X4_3841338
+	sysreg_bit_set CORTEX_X4_CPUACTLR_EL1, BIT(1)
+workaround_reset_end cortex_x4, ERRATUM(3841338)
 
-check_erratum_chosen cortex_x4, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
+check_erratum_ls cortex_x4, ERRATUM(3841338), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x4, ERRATUM(3887999), ERRATA_X4_3887999
+	sysreg_bit_set CORTEX_X4_CPUACTLR2_EL1, BIT(22)
+workaround_reset_end cortex_x4, ERRATUM(3887999)
+
+check_erratum_ls cortex_x4, ERRATUM(3887999), CPU_REV(0, 3)
+
+/*
+ * Erratum avoided by the generic MDCR_EL3.{EDADE, ETADE, EPMADE}
+ * initialization.
+ */
+add_erratum_entry cortex_x4, ERRATUM(4011463), ERRATUM_ALWAYS_CHOSEN
+check_erratum_chosen cortex_x4, ERRATUM(4011463), ERRATUM_ALWAYS_CHOSEN
+
+workaround_reset_start cortex_x4, ERRATUM(4302964), ERRATA_X4_4302964
+	sysreg_bit_set CORTEX_X4_CPUACTLR5_EL1, BIT(50)
+workaround_reset_end cortex_x4, ERRATUM(4302964)
+
+check_erratum_chosen cortex_x4, ERRATUM(4302964), ERRATA_X4_4302964
+
+workaround_reset_start cortex_x4, ERRATUM(4430903), ERRATA_X4_4430903
+	sysreg_bit_set CORTEX_X4_CPUACTLR3_EL1, BIT(23)
+workaround_reset_end cortex_x4, ERRATUM(4430903)
+
+check_erratum_chosen cortex_x4, ERRATUM(4430903), ERRATA_X4_4430903
 
 /* Disable hardware page aggregation. Enables mitigation for `CVE-2024-5660` */
 workaround_reset_start cortex_x4, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
@@ -126,16 +212,34 @@ workaround_reset_end cortex_x4, CVE(2024, 5660)
 
 check_erratum_ls cortex_x4, CVE(2024, 5660), CPU_REV(0, 2)
 
-workaround_reset_start cortex_x4, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
-	/* ---------------------------------
-	 * Sets BIT41 of CPUACTLR6_EL1 which
-	 * disables L1 Data cache prefetcher
-	 * ---------------------------------
+	/* --------------------------------------------------------------
+	 * CVE-2024-7881 is mitigated for Cortex-X4 using erratum 3692983
+	 * workaround by disabling the affected prefetcher setting
+	 * CPUACTLR6_EL1[41].
+	 * --------------------------------------------------------------
 	 */
+workaround_reset_start cortex_x4, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
 	sysreg_bit_set CORTEX_X4_CPUACTLR6_EL1, BIT(41)
 workaround_reset_end cortex_x4, CVE(2024, 7881)
 
-check_erratum_chosen cortex_x4, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
+check_erratum_ls cortex_x4, CVE(2024, 7881), CPU_REV(0, 2)
+
+	/*
+	 * Instruction patch sequence to trap 'cpp rctx' instructions to EL3.
+	 * Enables mitigation for CVE-2025-0647.
+	 */
+workaround_reset_start cortex_x4, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+#ifdef IMAGE_BL31
+	/* Set up instruction trap for CPP RCTX instruction. */
+	setup_multiple_instruction_patch cortex_x4, 3, 0xD50B73E0, 0xFFFFFFE0, 0x800002001FF, \
+		cve_2025_0647_cpp_wa
+#endif /* IMAGE_BL31 */
+workaround_reset_end cortex_x4, CVE(2025, 647)
+
+check_erratum_chosen cortex_x4, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+
+add_erratum_entry cortex_x4, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen cortex_x4, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
 
 cpu_reset_func_start cortex_x4
 	/* Disable speculative loads */
@@ -160,25 +264,14 @@ func cortex_x4_core_pwr_dwn
 	ret
 endfunc cortex_x4_core_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides Cortex X4-specific
-	 * register information for crash reporting.
-	 * It needs to return with x6 pointing to
-	 * a list of register names in ascii and
-	 * x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_x4_regs, "aS"
-cortex_x4_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
 
-func cortex_x4_cpu_reg_dump
-	adr	x6, cortex_x4_regs
-	mrs	x8, CORTEX_X4_CPUECTLR_EL1
-	ret
-endfunc cortex_x4_cpu_reg_dump
-
+#if defined(IMAGE_BL31) && WORKAROUND_CVE_2025_0647
+declare_cpu_ops_eh_traps cortex_x4, CORTEX_X4_MIDR, \
+	cortex_x4_reset_func, \
+	4, \
+	cortex_x4_core_pwr_dwn
+#else
 declare_cpu_ops cortex_x4, CORTEX_X4_MIDR, \
 	cortex_x4_reset_func, \
 	cortex_x4_core_pwr_dwn
+#endif

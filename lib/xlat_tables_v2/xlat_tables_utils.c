@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2017-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -22,8 +22,10 @@
 
 #include "xlat_tables_private.h"
 
-#if LOG_LEVEL < LOG_LEVEL_VERBOSE
+/* Uncomment, when xlat mmap details prints required*/
+//#define LOG_DEBUG
 
+#ifndef LOG_DEBUG
 void xlat_mmap_print(__unused const mmap_region_t *mmap)
 {
 	/* Empty */
@@ -34,7 +36,7 @@ void xlat_tables_print(__unused xlat_ctx_t *ctx)
 	/* Empty */
 }
 
-#else /* if LOG_LEVEL >= LOG_LEVEL_VERBOSE */
+#else /* ifndef LOG_DEBUG */
 
 void xlat_mmap_print(const mmap_region_t *mmap)
 {
@@ -97,30 +99,54 @@ static void xlat_desc_print(const xlat_ctx_t *ctx, uint64_t desc)
 			  ? "-USER" : "-PRIV");
 	}
 
-#if ENABLE_RME
-	switch (desc & LOWER_ATTRS(EL3_S1_NSE | NS)) {
-	case 0ULL:
-		printf("-S");
-		break;
-	case LOWER_ATTRS(NS):
-		printf("-NS");
-		break;
-	case LOWER_ATTRS(EL3_S1_NSE):
-		printf("-RT");
-		break;
-	default: /* LOWER_ATTRS(EL3_S1_NSE | NS) */
-		printf("-RL");
-	}
+	if (is_feat_rme_supported()) {
+		/*
+		 * When RME is enabled xlat library do not support any
+		 * translation regimes other than EL3 stage1.
+		 */
+		assert(ctx->xlat_regime == EL3_REGIME);
+
+		switch (desc & LOWER_ATTRS(EL3_S1_NSE | NS)) {
+		case LOWER_ATTRS(NS):
+			printf("-NS");
+			break;
+		case LOWER_ATTRS(EL3_S1_NSE):
+			printf("-RT");
+			break;
+		case LOWER_ATTRS(EL3_S1_NSE | NS):
+#if ENABLE_RMM
+			printf("-RL");
 #else
-	printf(((LOWER_ATTRS(NS) & desc) != 0ULL) ? "-NS" : "-S");
+			assert(false);
 #endif
+			break;
+		default:
+			/*
+			 * Secure PAS is supported only when SEL2 is
+			 * implemented
+			 */
+			assert(is_feat_sel2_supported());
+			printf("-S");
+			break;
+		}
+	} else {
+		/*
+		 * If RME not supported, desc should not have NSE bit set in
+		 * EL3 stage 1.
+		 */
+		if (ctx->xlat_regime == EL3_REGIME) {
+			assert((LOWER_ATTRS(EL3_S1_NSE) & desc) == 0);
+		}
+
+		printf(((LOWER_ATTRS(NS) & desc) != 0ULL) ? "-NS" : "-S");
+	}
 
 #ifdef __aarch64__
 	/* Check Guarded Page bit */
 	if ((desc & GP) != 0ULL) {
 		printf("-GP");
 	}
-#endif
+#endif /* __aarch64__ */
 }
 
 static const char * const level_spacers[] = {
@@ -244,7 +270,7 @@ void xlat_tables_print(xlat_ctx_t *ctx)
 	VERBOSE("  Entries @initial lookup level: %u\n",
 		ctx->base_table_entries);
 
-#if PLAT_XLAT_TABLES_DYNAMIC
+#if defined(PLAT_XLAT_TABLES_DYNAMIC) && PLAT_XLAT_TABLES_DYNAMIC
 	used_page_tables = 0;
 	for (int i = 0; i < ctx->tables_num; ++i) {
 		if (ctx->tables_mapped_regions[i] != 0)
@@ -261,7 +287,7 @@ void xlat_tables_print(xlat_ctx_t *ctx)
 				   ctx->base_table_entries, ctx->base_level);
 }
 
-#endif /* LOG_LEVEL >= LOG_LEVEL_VERBOSE */
+#endif /* ifndef LOG_DEBUG */
 
 /*
  * Do a translation table walk to find the block or page descriptor that maps
@@ -279,7 +305,7 @@ void xlat_tables_print(xlat_ctx_t *ctx)
  *   Size in bytes of the virtual address space.
  */
 static uint64_t *find_xlat_table_entry(uintptr_t virtual_addr,
-				       void *xlat_table_base,
+				       uint64_t *xlat_table_base,
 				       unsigned int xlat_table_base_entries,
 				       unsigned long long virt_addr_space_size,
 				       unsigned int *out_level)
@@ -388,11 +414,11 @@ static int xlat_get_mem_attributes_internal(const xlat_ctx_t *ctx,
 
 	desc = *entry;
 
-#if LOG_LEVEL >= LOG_LEVEL_VERBOSE
+#ifdef LOG_DEBUG
 	VERBOSE("Attributes: ");
 	xlat_desc_print(ctx, desc);
 	printf("\n");
-#endif /* LOG_LEVEL >= LOG_LEVEL_VERBOSE */
+#endif
 
 	assert(attributes != NULL);
 	*attributes = 0U;
@@ -420,60 +446,6 @@ static int xlat_get_mem_attributes_internal(const xlat_ctx_t *ctx,
 			*attributes |= MT_USER;
 	}
 
-	uint64_t ns_bit = (desc >> NS_SHIFT) & 1ULL;
-
-#if ENABLE_RME
-	uint64_t nse_bit = (desc >> NSE_SHIFT) & 1ULL;
-	uint32_t sec_state = (uint32_t)(ns_bit | (nse_bit << 1ULL));
-
-/*
- * =========================================================
- *  NSE    NS  |  Output PA space
- * =========================================================
- *    0    0   |  Secure (if S-EL2 is present, else invalid)
- *    0    1   |  Non-secure
- *    1    0   |  Root
- *    1    1   |  Realm
- *==========================================================
- */
-	switch (sec_state) {
-	case 0U:
-		/*
-		 * We expect to get Secure mapping on an RME system only if
-		 * S-EL2 is enabled.
-		 * Hence panic() if we hit the case without EEL2 being enabled.
-		 */
-		if ((read_scr_el3() & SCR_EEL2_BIT) == 0ULL) {
-			ERROR("A secure descriptor is not supported when"
-			      "FEAT_RME is implemented and FEAT_SEL2 is"
-			      "not enabled\n");
-			panic();
-		} else {
-			*attributes |= MT_SECURE;
-		}
-		break;
-	case 1U:
-		*attributes |= MT_NS;
-		break;
-	case 2U:
-		*attributes |= MT_ROOT;
-		break;
-	case 3U:
-		*attributes |= MT_REALM;
-		break;
-	default:
-		/* unreachable code */
-		assert(false);
-		break;
-	}
-#else /* !ENABLE_RME */
-	if (ns_bit == 1ULL) {
-		*attributes |= MT_NS;
-	} else {
-		*attributes |= MT_SECURE;
-	}
-#endif /* ENABLE_RME */
-
 	uint64_t xn_mask = xlat_arch_regime_get_xn_desc(ctx->xlat_regime);
 
 	if ((desc & xn_mask) == xn_mask) {
@@ -493,7 +465,11 @@ int xlat_get_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 				NULL, NULL, table_level);
 }
 
-
+/*
+ * From argument 'attr', only flags MT_RO/MT_RW, MT_EXECUTE/MT_EXECUTE_NEVER and
+ * MT_USER/MT_PRIVILEGED are taken into account. Any other flags like memory
+ * type, memory security state information are ignored.
+ */
 int xlat_change_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 				   size_t size, uint32_t attr)
 {
@@ -591,17 +567,14 @@ int xlat_change_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 
 		uint32_t old_attr = 0U, new_attr;
 		uint64_t *entry = NULL;
+		uint64_t new_desc, old_desc;
 		unsigned int level = 0U;
 		unsigned long long addr_pa = 0ULL;
 
 		(void) xlat_get_mem_attributes_internal(ctx, base_va, &old_attr,
 					    &entry, &addr_pa, &level);
 
-		/*
-		 * From attr, only MT_RO/MT_RW, MT_EXECUTE/MT_EXECUTE_NEVER and
-		 * MT_USER/MT_PRIVILEGED are taken into account. Any other
-		 * information is ignored.
-		 */
+		old_desc = *entry;
 
 		/* Clean the old attributes so that they can be rebuilt. */
 		new_attr = old_attr & ~(MT_RW | MT_EXECUTE_NEVER | MT_USER);
@@ -612,10 +585,24 @@ int xlat_change_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 		 */
 		new_attr |= attr & (MT_RW | MT_EXECUTE_NEVER | MT_USER);
 
+		/* Create new descriptor */
+		new_desc = xlat_desc(ctx, new_attr, addr_pa, level);
+
+		/* Retain NS bit */
+		new_desc |= old_desc & LOWER_ATTRS(NS);
+
+		/* Retain NSE bit */
+		if (is_feat_rme_supported() &&
+		    (ctx->xlat_regime == EL3_REGIME)) {
+			new_desc |= old_desc & LOWER_ATTRS(EL3_S1_NSE);
+		}
+
 		/*
 		 * The break-before-make sequence requires writing an invalid
 		 * descriptor and making sure that the system sees the change
-		 * before writing the new descriptor.
+		 * before writing the new descriptor. This is the ordering
+		 * required to avoid the stale-translation condition described
+		 * by C1 Ultra erratum 3683289.
 		 */
 		*entry = INVALID_DESC;
 #if !HW_ASSISTED_COHERENCY
@@ -628,7 +615,8 @@ int xlat_change_mem_attributes_ctx(const xlat_ctx_t *ctx, uintptr_t base_va,
 		xlat_arch_tlbi_va_sync();
 
 		/* Write new descriptor */
-		*entry = xlat_desc(ctx, new_attr, addr_pa, level);
+		*entry = new_desc;
+
 #if !HW_ASSISTED_COHERENCY
 		dccvac((uintptr_t)entry);
 #endif

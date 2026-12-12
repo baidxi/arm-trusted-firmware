@@ -36,7 +36,10 @@
 
 #define MAP_NS_DRAM0	MAP_REGION_FLAT(NS_DRAM0_BASE, NS_DRAM0_SIZE,	\
 					MT_MEMORY | MT_RW | MT_NS)
-
+#ifdef FW_HANDOFF_BASE
+#define MAP_FW_HANDOFF MAP_REGION_FLAT(FW_HANDOFF_BASE, FW_HANDOFF_SIZE, \
+				       MT_MEMORY | MT_RW | EL3_PAS)
+#endif
 #define MAP_FIP		MAP_REGION_FLAT(PLAT_RPI3_FIP_BASE,		\
 					PLAT_RPI3_FIP_MAX_SIZE,		\
 					MT_MEMORY | MT_RO | MT_NS)
@@ -57,6 +60,7 @@
 #ifdef IMAGE_BL1
 static const mmap_region_t plat_rpi3_mmap[] = {
 #ifdef MAP_SHARED_RAM
+	/* Mapping used by both legacy convention and firmware handoff*/
 	MAP_SHARED_RAM,
 #endif
 	MAP_DEVICE0,
@@ -75,12 +79,16 @@ static const mmap_region_t plat_rpi3_mmap[] = {
 #endif
 	MAP_DEVICE0,
 	MAP_FIP,
-#if MEASURED_BOOT
+#if MEASURED_BOOT && !TRANSFER_LIST
+	/* Legacy measured boot path: need BL1 RW mapping to access event log */
 	RPI3_MAP_BL1_RW,
 #endif
 	MAP_NS_DRAM0,
 #ifdef BL32_BASE
 	MAP_BL32_MEM,
+#endif
+#ifdef MAP_FW_HANDOFF
+	MAP_FW_HANDOFF,
 #endif
 	{0}
 };
@@ -97,6 +105,9 @@ static const mmap_region_t plat_rpi3_mmap[] = {
 #endif
 #ifdef BL32_BASE
 	MAP_BL32_MEM,
+#endif
+#ifdef MAP_FW_HANDOFF
+	MAP_FW_HANDOFF,
 #endif
 	{0}
 };
@@ -236,3 +247,56 @@ int plat_get_mbedtls_heap(void **heap_addr, size_t *heap_size)
 	return get_mbedtls_heap_helper(heap_addr, heap_size);
 }
 #endif
+
+#if defined(SPD_spmd)
+#ifndef RPI_HAVE_GIC
+unsigned int plat_ic_acknowledge_interrupt(void)
+{
+	return INTR_ID_UNAVAILABLE;
+}
+
+unsigned int plat_ic_get_interrupt_id(unsigned int id)
+{
+	return INTR_ID_UNAVAILABLE;
+}
+
+void plat_ic_end_of_interrupt(uint32_t id)
+{
+
+}
+#endif /* !RPI_HAVE_GIC */
+
+#if (SPMC_AT_EL3 == 0)
+/*
+ * A dummy implementation of the platform handler for Group0 secure interrupt.
+ */
+int plat_spmd_handle_group0_interrupt(uint32_t intid)
+{
+	(void)intid;
+	return -1;
+}
+#endif /* (SPMC_AT_EL3 == 0) */
+#endif /* defined(SPD_spmd) */
+
+#ifndef RPI_HAVE_GIC
+/*
+ * This function is from plat_gicv2.c - this is done instead of including the file
+ *  to avoid pulling in the GIC code and its dependencies for the RPI3 platform.
+ */
+bool plat_ic_has_interrupt_type(unsigned int type)
+{
+	bool has_interrupt_type = false;
+
+	switch (type) {
+	case INTR_TYPE_S_EL1:
+	case INTR_TYPE_NS:
+		has_interrupt_type = true;
+		break;
+	default: // case INTR_TYPE_EL3:
+		/* Do nothing in default case */
+		break;
+	}
+
+	return has_interrupt_type;
+}
+#endif /* RPI_HAVE_GIC */

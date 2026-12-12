@@ -1,16 +1,23 @@
 /*
- * Copyright (c) 2021-2025, Arm Limited. All rights reserved.
+ * Copyright (c) 2021-2026, Arm Limited. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * TRM: https://support.arm.com/documentation/101593/latest
+ * SDEN: https://support.arm.com/documentation/SDEN-2055130/latest
+ * MinRevision: r1p0
  */
 
 #include <arch.h>
+#include <arm_impdef_regs.h>
 #include <asm_macros.S>
 #include <common/bl_common.h>
 #include <cortex_x3.h>
-#include <cpu_macros.S>
-#include <plat_macros.S>
 #include "wa_cve_2022_23960_bhb_vector.S"
+
+#include <cpu_macros.S>
+
+#include <plat_macros.S>
 
 /* Hardware handled coherency */
 #if HW_ASSISTED_COHERENCY == 0
@@ -29,6 +36,39 @@
 #endif /* WORKAROUND_CVE_2022_23960 */
 
 cpu_reset_prologue cortex_x3
+
+workaround_reset_start cortex_x3, ERRATUM(2138930), ERRATA_X3_2138930
+	sysreg_bit_set CORTEX_X3_CPUACTLR5_EL1, BIT(44)
+workaround_reset_end cortex_x3, ERRATUM(2138930)
+
+check_erratum_ls cortex_x3, ERRATUM(2138930), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x3, ERRATUM(2147714), ERRATA_X3_2147714
+	sysreg_bit_set CORTEX_X3_CPUACTLR_EL1, BIT(22)
+workaround_reset_end cortex_x3, ERRATUM(2147714)
+
+check_erratum_ls cortex_x3, ERRATUM(2147714), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x3, ERRATUM(2184829), ERRATA_X3_2184829
+	sysreg_bit_set CORTEX_X3_CPUACTLR_EL1, BIT(14)
+workaround_reset_end cortex_x3, ERRATUM(2184829)
+
+check_erratum_ls cortex_x3, ERRATUM(2184829), CPU_REV(0, 0)
+
+workaround_reset_start cortex_x3, ERRATUM(2214778), ERRATA_X3_2214778
+	sysreg_bit_set CORTEX_X3_CPUACTLR5_EL1, BIT(17)
+
+	ldr x0, =0x0
+	msr S3_6_C15_C8_0, x0
+	ldr x0, =0x005400000E
+	msr S3_6_C15_C8_2, x0
+	ldr x0, =0x00FF00001E
+	msr S3_6_C15_C8_3, x0
+	ldr x0, =0x80000000003FF
+	msr S3_6_C15_C8_1, x0
+workaround_reset_end cortex_x3, ERRATUM(2214778)
+
+check_erratum_ls cortex_x3, ERRATUM(2214778), CPU_REV(0, 0)
 
 workaround_reset_start cortex_x3, ERRATUM(2266875), ERRATA_X3_2266875
         sysreg_bit_set CORTEX_X3_CPUACTLR_EL1, BIT(22)
@@ -74,10 +114,23 @@ workaround_reset_end cortex_x3, ERRATUM(2641945)
 
 check_erratum_ls cortex_x3, ERRATUM(2641945), CPU_REV(1, 0)
 
+add_erratum_entry cortex_x3, ERRATUM(2701951), ERRATUM_NO_EL3_WA
+
+check_erratum_custom_start cortex_x3, ERRATUM(2701951)
+#if ERRATA_NON_ARM_INTERCONNECT
+	cpu_rev_var_ls	CPU_REV(1, 1)
+#else
+	mov	x0, #ERRATA_NOT_APPLIES
+#endif
+	ret
+check_erratum_custom_end cortex_x3, ERRATUM(2701951)
+
 workaround_reset_start cortex_x3, ERRATUM(2742421), ERRATA_X3_2742421
 	/* Set CPUACTLR5_EL1[56:55] to 2'b01 */
-	sysreg_bit_set CORTEX_X3_CPUACTLR5_EL1, CORTEX_X3_CPUACTLR5_EL1_BIT_55
-	sysreg_bit_clear CORTEX_X3_CPUACTLR5_EL1, CORTEX_X3_CPUACTLR5_EL1_BIT_56
+	sysreg_lazy_start CORTEX_X3_CPUACTLR5_EL1
+	sysreg_lazy_set CORTEX_X3_CPUACTLR5_EL1_BIT_55
+	sysreg_lazy_clear CORTEX_X3_CPUACTLR5_EL1_BIT_56
+	sysreg_lazy_commit CORTEX_X3_CPUACTLR5_EL1
 workaround_reset_end cortex_x3, ERRATUM(2742421)
 
 check_erratum_ls cortex_x3, ERRATUM(2742421), CPU_REV(1, 1)
@@ -118,31 +171,59 @@ workaround_reset_end cortex_x3, ERRATUM(3827463)
 
 check_erratum_ls cortex_x3, ERRATUM(3827463), CPU_REV(1, 1)
 
+workaround_reset_start cortex_x3, ERRATUM(3888125), ERRATA_X3_3888125
+	sysreg_bit_set	CORTEX_X3_CPUACTLR2_EL1, BIT(22)
+workaround_reset_end cortex_x3, ERRATUM(3888125)
+
+check_erratum_ls cortex_x3, ERRATUM(3888125), CPU_REV(1, 2)
+
+workaround_reset_start cortex_x3, ERRATUM(4302966), ERRATA_X3_4302966
+	sysreg_bit_set	CORTEX_X3_CPUACTLR5_EL1, BIT(50)
+workaround_reset_end cortex_x3, ERRATUM(4302966)
+
+check_erratum_ls cortex_x3, ERRATUM(4302966), CPU_REV(1, 2)
+
 workaround_reset_start cortex_x3, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
-#if IMAGE_BL31
+#ifdef IMAGE_BL31
 	override_vector_table wa_cve_vbar_cortex_x3
 #endif /* IMAGE_BL31 */
 workaround_reset_end cortex_x3, CVE(2022, 23960)
 
-check_erratum_chosen cortex_x3, CVE(2022, 23960), WORKAROUND_CVE_2022_23960
+check_erratum_ls cortex_x3, CVE(2022, 23960), CPU_REV(1, 0)
 
 /* Disable hardware page aggregation. Enables mitigation for `CVE-2024-5660` */
 workaround_reset_start cortex_x3, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
 	sysreg_bit_set CORTEX_X3_CPUECTLR_EL1, BIT(46)
 workaround_reset_end cortex_x3, CVE(2024, 5660)
 
-check_erratum_ls cortex_x3, CVE(2024, 5660), CPU_REV(1, 2)
+check_erratum_chosen cortex_x3, CVE(2024, 5660), WORKAROUND_CVE_2024_5660
 
-workaround_reset_start cortex_x3, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
-	/* ---------------------------------
-	 * Sets BIT41 of CPUACTLR6_EL1 which
-	 * disables L1 Data cache prefetcher
-	 * ---------------------------------
+	/* --------------------------------------------------------------
+	 * CVE-2024-7881 is mitigated for Cortex-X3 using erratum 3692984
+	 * workaround by disabling the affected prefetcher setting
+	 * CPUACTLR6_EL1[41].
+	 * --------------------------------------------------------------
 	 */
+workaround_reset_start cortex_x3, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
 	sysreg_bit_set CORTEX_X3_CPUACTLR6_EL1, BIT(41)
 workaround_reset_end cortex_x3, CVE(2024, 7881)
 
-check_erratum_chosen cortex_x3, CVE(2024, 7881), WORKAROUND_CVE_2024_7881
+check_erratum_ls cortex_x3, CVE(2024, 7881), CPU_REV(1, 2)
+
+	/*
+	 * Instruction patch sequence to trap 'cpp rctx' instructions to EL3.
+	 * Enables mitigation for CVE-2025-0647.
+	 */
+workaround_reset_start cortex_x3, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+#ifdef IMAGE_BL31
+	setup_instruction_patch 3 0xD50B73E0 0xFFFFFFE0 0x800002001FF
+#endif /* IMAGE_BL31 */
+workaround_reset_end cortex_x3, CVE(2025, 647)
+
+check_erratum_chosen cortex_x3, CVE(2025, 647), WORKAROUND_CVE_2025_0647
+
+add_erratum_entry cortex_x3, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
+check_erratum_chosen cortex_x3, CVE(2025, 10263), WORKAROUND_CVE_2025_10263
 
 cpu_reset_func_start cortex_x3
 	/* Disable speculative loads */
@@ -166,25 +247,14 @@ func cortex_x3_core_pwr_dwn
 	ret
 endfunc cortex_x3_core_pwr_dwn
 
-	/* ---------------------------------------------
-	 * This function provides Cortex-X3-
-	 * specific register information for crash
-	 * reporting. It needs to return with x6
-	 * pointing to a list of register names in ascii
-	 * and x8 - x15 having values of registers to be
-	 * reported.
-	 * ---------------------------------------------
-	 */
-.section .rodata.cortex_x3_regs, "aS"
-cortex_x3_regs:  /* The ascii list of register names to be reported */
-	.asciz	"cpuectlr_el1", ""
 
-func cortex_x3_cpu_reg_dump
-	adr	x6, cortex_x3_regs
-	mrs	x8, CORTEX_X3_CPUECTLR_EL1
-	ret
-endfunc cortex_x3_cpu_reg_dump
-
+#if defined(IMAGE_BL31) && WORKAROUND_CVE_2025_0647
+declare_cpu_ops_eh cortex_x3, CORTEX_X3_MIDR, \
+	cortex_x3_reset_func, \
+	cve_2025_0647_cpp_no_gating_wa, \
+	cortex_x3_core_pwr_dwn
+#else
 declare_cpu_ops cortex_x3, CORTEX_X3_MIDR, \
 	cortex_x3_reset_func, \
 	cortex_x3_core_pwr_dwn
+#endif

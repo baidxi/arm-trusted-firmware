@@ -6,7 +6,6 @@
 
 include lib/xlat_tables_v2/xlat_tables.mk
 include lib/libfdt/libfdt.mk
-include drivers/arm/gic/v2/gicv2.mk
 
 AW_PLAT			:=	plat/allwinner
 
@@ -20,11 +19,8 @@ PLAT_BL_COMMON_SOURCES	:=	drivers/ti/uart/${ARCH}/16550_console.S	\
 				${AW_PLAT}/common/sunxi_common.c
 
 BL31_SOURCES		+=	drivers/allwinner/axp/common.c		\
-				${GICV2_SOURCES}			\
 				drivers/delay_timer/delay_timer.c	\
 				drivers/delay_timer/generic_delay_timer.c \
-				lib/cpus/${ARCH}/cortex_a53.S		\
-				plat/common/plat_gicv2.c		\
 				plat/common/plat_psci_common.c		\
 				${AW_PLAT}/common/sunxi_bl31_setup.c	\
 				${AW_PLAT}/${PLAT}/sunxi_idle_states.c	\
@@ -42,8 +38,8 @@ BL31_SOURCES		+=	drivers/allwinner/axp/common.c		\
 SUNXI_PSCI_USE_NATIVE	?=	1
 SUNXI_PSCI_USE_SCPI	?=	1
 
-$(eval $(call assert_boolean,SUNXI_PSCI_USE_NATIVE))
-$(eval $(call assert_boolean,SUNXI_PSCI_USE_SCPI))
+$(call assert_boolean,SUNXI_PSCI_USE_NATIVE)
+$(call assert_boolean,SUNXI_PSCI_USE_SCPI)
 $(eval $(call add_define,SUNXI_PSCI_USE_NATIVE))
 $(eval $(call add_define,SUNXI_PSCI_USE_SCPI))
 
@@ -63,11 +59,11 @@ BL31_SOURCES		+=	drivers/allwinner/sunxi_msgbox.c	\
 endif
 
 SUNXI_SETUP_REGULATORS	?=	1
-$(eval $(call assert_boolean,SUNXI_SETUP_REGULATORS))
+$(call assert_boolean,SUNXI_SETUP_REGULATORS)
 $(eval $(call add_define,SUNXI_SETUP_REGULATORS))
 
 SUNXI_BL31_IN_DRAM	?=	0
-$(eval $(call assert_boolean,SUNXI_BL31_IN_DRAM))
+$(call assert_boolean,SUNXI_BL31_IN_DRAM)
 
 ifeq (${SUNXI_BL31_IN_DRAM},1)
 SUNXI_AMEND_DTB		:=	1
@@ -75,7 +71,7 @@ $(eval $(call add_define,SUNXI_BL31_IN_DRAM))
 endif
 
 SUNXI_AMEND_DTB		?=	0
-$(eval $(call assert_boolean,SUNXI_AMEND_DTB))
+$(call assert_boolean,SUNXI_AMEND_DTB)
 $(eval $(call add_define,SUNXI_AMEND_DTB))
 
 ifeq (${SUNXI_AMEND_DTB},1)
@@ -86,17 +82,16 @@ endif
 # The bootloader is guaranteed to only run on CPU 0 by the boot ROM.
 COLD_BOOT_SINGLE_CPU		:=	1
 
-# Do not enable SPE (not supported on ARM v8.0).
+# Disable SPE, SVE and MPAM, since they are not supported on Allwinner CPUs.
 ENABLE_SPE_FOR_NS		:=	0
-
-# Do not enable SVE (not supported on ARM v8.0).
 ENABLE_SVE_FOR_NS		:=	0
+ENABLE_FEAT_MPAM		:=	0
 
-# Enable workarounds for Cortex-A53 errata. Allwinner uses at least r0p4.
-ERRATA_A53_835769		:=	1
-ERRATA_A53_843419		:=	1
-ERRATA_A53_855873		:=	1
-ERRATA_A53_1530924		:=	1
+WORKAROUND_CVE_2017_5715	:=	0
+WORKAROUND_CVE_2018_3639	:=	0
+WORKAROUND_CVE_2022_23960	:=	0
+WORKAROUND_CVE_2024_7881	:=	0
+WORKAROUND_CVE_2024_5660	:=	0
 
 # The traditional U-Boot load address is 160MB into DRAM.
 PRELOADED_BL33_BASE		?=	0x4a000000
@@ -109,6 +104,3 @@ SEPARATE_CODE_AND_RODATA	:=	1
 
 # BL31 gets loaded alongside BL33 (U-Boot) by U-Boot's SPL
 RESET_TO_BL31			:=	1
-
-# This platform is single-cluster and does not require coherency setup.
-WARMBOOT_ENABLE_DCACHE_EARLY	:=	1

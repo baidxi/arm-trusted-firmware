@@ -1,3 +1,5 @@
+.. _build_marvell:
+
 TF-A Build Instructions for Marvell Platforms
 =============================================
 
@@ -61,6 +63,7 @@ There are several build options:
             - a70x0_mochabin - Globalscale MOCHAbin
             - a80x0
             - a80x0_mcbin  - MacchiatoBin
+            - a80x0_nbx    - Free Mobile Nodebox10G
             - a80x0_puzzle - IEI Puzzle-M801
             - t9130        - CN913x
             - t9130_cex7_eval - CN913x CEx7 Evaluation Board
@@ -108,16 +111,14 @@ There are several build options:
 
 - MV_DDR_PATH
 
-        This parameter is required for ``mrvl_flash`` and ``mrvl_uart`` targets.
-        For A7K/A8K/CN913x it is used for BLE build and for Armada37x0 it used
-        for ddr_tool build.
+        This parameter is deprecated. It's an optional flag for ``mrvl_flash`` and
+        ``mrvl_uart`` targets. For A7K/A8K/CN913x it is used for BLE build and for
+        Armada37x0 it used for ``ddr_tool`` build.
 
-        Specify path to the full checkout of Marvell mv-ddr-marvell git
-        repository. Checkout must contain also .git subdirectory because
-        mv-ddr build process calls git commands.
-
-        Do not remove any parts of git checkout becuase build process and other
-        applications need them for correct building and version determination.
+        By default, TF-A uses the in-tree ``contrib/mv-ddr`` submodule. To use a
+        different checkout, specify the path to a full checkout of the Marvell
+        ``mv-ddr-marvell`` Git repository. This checkout must also contain a ``.git``
+        subdirectory because the ``mv-ddr`` build process calls Git commands.
 
 
 CN913x specific build options:
@@ -168,22 +169,20 @@ Armada37x0 specific build options:
 - HANDLE_EA_EL3_FIRST_NS
 
         When ``HANDLE_EA_EL3_FIRST_NS=1``, External Aborts and SError Interrupts, resulting from errors
-        in NS world, will be always trapped in TF-A. TF-A in this case enables dirty hack / workaround for
-        a bug found in U-Boot and Linux kernel PCIe controller driver pci-aardvark.c, traps and then masks
-        SError interrupt caused by AXI SLVERR on external access (syndrome 0xbf000002).
+        in NS world, will be always trapped in TF-A.
 
         Otherwise when ``HANDLE_EA_EL3_FIRST_NS=0``, these exceptions will be trapped in the current
         exception level (or in EL1 if the current exception level is EL0). So exceptions caused by
         U-Boot will be trapped in U-Boot, exceptions caused by Linux kernel (or user applications)
         will be trapped in Linux kernel.
 
-        Mentioned bug in pci-aardvark.c driver is fixed in U-Boot version v2021.07 and Linux kernel
+	In the ``HANDLE_EA_EL3_FIRST_NS=1`` case there is
+        a bug found in U-Boot and Linux kernel PCIe controller driver pci-aardvark.c
+        driver which is fixed in U-Boot version v2021.07 and Linux kernel
         version v5.13 (workarounded since Linux kernel version 5.9) and also backported in Linux
         kernel stable releases since versions v5.12.13, v5.10.46, v5.4.128, v4.19.198, v4.14.240.
-
-        If target system has already patched version of U-Boot and Linux kernel then it is strongly
-        recommended to not enable this workaround as it disallows propagating of all External Aborts
-        to running Linux kernel and makes correctable errors as fatal aborts.
+	TF-A versions up to and including v2.15 have a workaround for unpatched versions of U-Boot
+	or Linux.
 
         This option is now disabled by default. In past this option has different name "HANDLE_EA_EL3_FIRST" and
         was enabled by default in TF-A versions v2.2, v2.3, v2.4 and v2.5.
@@ -300,7 +299,8 @@ Armada37x0 specific build options for ``mrvl_flash`` and ``mrvl_uart`` targets:
         build process calls git commands.
 
         WTP build process uses also Marvell mv-ddr-marvell git repository
-        specified in MV_DDR_PATH option.
+        specified in MV_DDR_PATH option, or the in-tree ``contrib/mv-ddr``
+        submodule by default.
 
         Do not remove any parts of git checkout becuase build process and other
         applications need them for correct building and version determination.
@@ -347,8 +347,8 @@ line is as following
 
     > make DEBUG=1 USE_COHERENT_MEM=0 LOG_LEVEL=20 CLOCKSPRESET=CPU_1000_DDR_800 \
         MARVELL_SECURE_BOOT=0 DDR_TOPOLOGY=3 BOOTDEV=SPINOR PARTNUM=0 PLAT=a3700 \
-        MV_DDR_PATH=/path/to/mv-ddr-marvell/ WTP=/path/to/A3700-utils-marvell/ \
-        CRYPTOPP_PATH=/path/to/cryptopp/ BL33=/path/to/u-boot.bin \
+        WTP=/path/to/A3700-utils-marvell/ CRYPTOPP_PATH=/path/to/cryptopp/ \
+        BL33=/path/to/u-boot.bin \
         all fip mrvl_bootimage mrvl_flash mrvl_uart
 
 To build just TF-A without WTMI image (useful for A3720 Turris MOX board), run following command:
@@ -366,17 +366,17 @@ EspressoBin board (PLAT=a3700) with 1GHz CPU (CLOCKSPRESET=CPU_1000_DDR_800) and
 .. code:: shell
 
     > git clone https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git
+    > git -C trusted-firmware-a submodule update --init contrib/mv-ddr
     > git clone https://source.denx.de/u-boot/u-boot.git
     > git clone https://github.com/weidai11/cryptopp.git
-    > git clone https://github.com/MarvellEmbeddedProcessors/mv-ddr-marvell.git
     > git clone https://github.com/MarvellEmbeddedProcessors/A3700-utils-marvell.git
     > git clone https://gitlab.nic.cz/turris/mox-boot-builder.git
     > make -C u-boot CROSS_COMPILE=aarch64-linux-gnu- mvebu_espressobin-88f3720_defconfig u-boot.bin
     > make -C mox-boot-builder CROSS_CM3=arm-linux-gnueabi- wtmi_app.bin
     > make -C trusted-firmware-a CROSS_COMPILE=aarch64-linux-gnu- CROSS_CM3=arm-linux-gnueabi- \
         USE_COHERENT_MEM=0 PLAT=a3700 CLOCKSPRESET=CPU_1000_DDR_800 DDR_TOPOLOGY=5 \
-        MV_DDR_PATH=$PWD/mv-ddr-marvell/ WTP=$PWD/A3700-utils-marvell/ \
-        CRYPTOPP_PATH=$PWD/cryptopp/ BL33=$PWD/u-boot/u-boot.bin \
+        WTP=$PWD/A3700-utils-marvell/ CRYPTOPP_PATH=$PWD/cryptopp/ \
+        BL33=$PWD/u-boot/u-boot.bin \
         WTMI_IMG=$PWD/mox-boot-builder/wtmi_app.bin FIP_ALIGN=0x100 mrvl_flash
 
 Produced Marvell firmware flash image: ``trusted-firmware-a/build/a3700/release/flash-image.bin``
@@ -444,10 +444,9 @@ Armada37x0 Builds require installation of additional components
 
         > export CROSS_CM3=/opt/arm-cross/bin/arm-linux-gnueabi
 
-(2) DDR initialization library sources (mv_ddr) available at the following repository
-    (use the "master" branch):
-
-    https://github.com/MarvellEmbeddedProcessors/mv-ddr-marvell.git
+(2) DDR initialization library sources (mv_ddr) from the in-tree
+    ``contrib/mv-ddr`` submodule, or an external checkout specified via
+    ``MV_DDR_PATH``.
 
 (3) Armada3700 tools available at the following repository
     (use the "master" branch):
@@ -465,10 +464,9 @@ Armada37x0 Builds require installation of additional components
 Armada70x0, Armada80x0 and CN913x Builds require installation of additional components
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-(1) DDR initialization library sources (mv_ddr) available at the following repository
-    (use the "master" branch):
-
-    https://github.com/MarvellEmbeddedProcessors/mv-ddr-marvell.git
+(1) DDR initialization library sources (mv_ddr) from the in-tree
+    ``contrib/mv-ddr`` submodule, or an external checkout specified via
+    ``MV_DDR_PATH``.
 
 (2) MSS Management SubSystem Firmware available at the following repository
     (use the "binaries-marvell-armada-SDK10.0.1.0" branch):

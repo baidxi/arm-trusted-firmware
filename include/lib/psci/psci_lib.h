@@ -69,7 +69,7 @@ typedef struct psci_lib_args {
 		&& ((_p)->h.type == PARAM_PSCI_LIB_ARGS)	\
 		&& ((_p)->h.version == VERSION_1)		\
 		&& ((_p)->h.size == sizeof(*(_p)))		\
-		&& ((_p)->h.attr == 0)				\
+		&& ((_p)->h.attr == 0U)				\
 		&& ((_p)->mailbox_ep != NULL))
 
 /******************************************************************************
@@ -85,7 +85,7 @@ u_register_t psci_smc_handler(uint32_t smc_fid,
 			  u_register_t flags);
 int psci_setup(const psci_lib_args_t *lib_args);
 int psci_secondaries_brought_up(void);
-void psci_warmboot_entrypoint(void);
+void psci_warmboot_entrypoint(unsigned int cpu_idx);
 void psci_register_spd_pm_hook(const spd_pm_ops_t *pm);
 void psci_prepare_next_non_secure_ctx(
 			  entry_point_info_t *next_image_info);

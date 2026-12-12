@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2025, Arm Limited and Contributors. All rights reserved.
+ * Copyright (c) 2020-2026, Arm Limited and Contributors. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -10,16 +10,15 @@
 #include <tc_plat.h>
 
 #include <arch_helpers.h>
-#include <common/bl_common.h>
 #include <common/debug.h>
 #include <drivers/arm/css/css_mhu_doorbell.h>
 #include <drivers/arm/css/scmi.h>
 #include <drivers/arm/dsu.h>
 #include <drivers/arm/sbsa.h>
+#include <drivers/arm/sfcp.h>
 #include <lib/fconf/fconf.h>
 #include <lib/fconf/fconf_dyn_cfg_getter.h>
 #include <plat/arm/common/plat_arm.h>
-#include <plat/common/platform.h>
 
 #ifdef PLATFORM_TEST_TFM_TESTSUITE
 #include <psa/crypto_platform.h>
@@ -29,7 +28,6 @@
 #include <psa/error.h>
 
 #include <plat/common/platform.h>
-#include <tc_rse_comms.h>
 
 #ifdef PLATFORM_TEST_TFM_TESTSUITE
 /*
@@ -82,7 +80,6 @@ const dsu_driver_data_t plat_dsu_data = {
 	.clusterpwrctlr_funcret = CLUSTERPWRCTLR_FUNCRET_RESET
 };
 
-#if (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4)
 static void enable_ns_mcn_pmu(void)
 {
 	/*
@@ -94,52 +91,65 @@ static void enable_ns_mcn_pmu(void)
 		mmio_setbits_32(mcn_scr, 1 << MCN_SCR_PMU_BIT);
 	}
 }
-#endif	/* (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4) */
 
-#if TARGET_PLATFORM == 3
-static void set_mcn_slc_alloc_mode(void)
+#if defined(TARGET_FLAVOUR_FPGA)
+/*
+ * Configure MTU tag registers to initialize the MTE carveout.
+ * This isn't required for FVP builds, as FVPs do not emulate
+ * MTE in such a way that it requires a physical careveout.
+ */
+static void set_mcn_mtu_tag_addr(void)
 {
-	/*
-	 * SLC WRALLOCMODE and RDALLOCMODE are configured by default to
-	 * 0b01 (always alloc), configure both to 0b10 (use bus signal
-	 * attribute from interface).
-	 */
 	for (int i = 0; i < MCN_INSTANCES; i++) {
-		uintptr_t slccfg_ctl_ns = MCN_MPAM_NS_BASE_ADDR(i) +
-			MPAM_SLCCFG_CTL_OFFSET;
-		uintptr_t slccfg_ctl_s = MCN_MPAM_S_BASE_ADDR(i) +
-			MPAM_SLCCFG_CTL_OFFSET;
+		uintptr_t mtu_tag_addr_base_lo = MCN_MTU_BASE_ADDR(i) +
+			MTU_TAG_ADDR_BASE_OFFSET;
+		uintptr_t mtu_tag_addr_base_hi = MCN_MTU_BASE_ADDR(i) +
+			MTU_TAG_ADDR_BASE_OFFSET + 4;
 
-		mmio_clrsetbits_32(slccfg_ctl_ns,
-				   (SLC_RDALLOCMODE_MASK | SLC_WRALLOCMODE_MASK),
-				   (SLC_ALLOC_BUS_SIGNAL_ATTR << SLC_RDALLOCMODE_SHIFT) |
-				   (SLC_ALLOC_BUS_SIGNAL_ATTR << SLC_WRALLOCMODE_SHIFT));
-		mmio_clrsetbits_32(slccfg_ctl_s,
-				   (SLC_RDALLOCMODE_MASK | SLC_WRALLOCMODE_MASK),
-				   (SLC_ALLOC_BUS_SIGNAL_ATTR << SLC_RDALLOCMODE_SHIFT) |
-				   (SLC_ALLOC_BUS_SIGNAL_ATTR << SLC_WRALLOCMODE_SHIFT));
+		/* Enter MCN config state. */
+		mmio_write_32(MCN_CRP_BASE_ADDR(i) +
+			      MCN_CRP_ARCH_STATE_REQ_OFFSET, MCN_CONFIG_STATE);
+		while (mmio_read_32(MCN_CRP_BASE_ADDR(i) +
+				    MCN_CRP_ARCH_STATE_CUR_OFFSET) != MCN_CONFIG_STATE)
+			;
+
+		dsb();
+		isb();
+
+		mmio_write_32(mtu_tag_addr_base_lo,
+			      (uint32_t)(TC_MTU_TAG_ADDR_BASE & 0xFFFFFFFF));
+		mmio_write_32(mtu_tag_addr_base_hi,
+			      (uint32_t)((TC_MTU_TAG_ADDR_BASE >> 32) & 0xFFFFFFFF));
+
+		dsb();
+		isb();
+
+		/* Return to MCN run state. */
+		mmio_write_32(MCN_CRP_BASE_ADDR(i) +
+			      MCN_CRP_ARCH_STATE_REQ_OFFSET, MCN_RUN_STATE);
+		while (mmio_read_32(MCN_CRP_BASE_ADDR(i) +
+				    MCN_CRP_ARCH_STATE_CUR_OFFSET) != MCN_RUN_STATE)
+			;
 	}
 }
 #endif
 
 void bl31_platform_setup(void)
 {
-	psa_status_t status;
+	enum sfcp_error_t sfcp_err;
 
 	tc_bl31_common_platform_setup();
-#if (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4)
 	enable_ns_mcn_pmu();
-#endif	/* (TARGET_PLATFORM == 3) || (TARGET_PLATFORM == 4) */
-#if TARGET_PLATFORM == 3
-	set_mcn_slc_alloc_mode();
-	plat_arm_ni_setup(NCI_BASE_ADDR);
-#endif
 
-	/* Initialise RSE communication channel */
-	status = plat_rse_comms_init();
-	if (status != PSA_SUCCESS) {
-		ERROR("Failed to initialize RSE communication channel - psa_status = %d\n", status);
+	/* Initialize SFCP for communications between AP and RSE */
+	sfcp_err = sfcp_init();
+	if (sfcp_err != SFCP_ERROR_SUCCESS) {
+		ERROR("Unable to initialize SFCP: %d\n", sfcp_err);
+		plat_panic_handler();
 	}
+#if defined(TARGET_FLAVOUR_FPGA)
+	set_mcn_mtu_tag_addr();
+#endif
 }
 
 scmi_channel_plat_info_t *plat_css_get_scmi_info(unsigned int channel_id __unused)
@@ -172,8 +182,6 @@ static __dead2 void tc_run_platform_tests(void)
 
 #ifdef PLATFORM_TEST_NV_COUNTERS
 	tests_failed = nv_counter_test();
-#elif PLATFORM_TEST_ROTPK
-	tests_failed = rotpk_test();
 #elif PLATFORM_TEST_TFM_TESTSUITE
 	tests_failed = run_platform_tests();
 #endif
@@ -204,6 +212,8 @@ const plat_psci_ops_t *plat_arm_psci_override_pm_ops(plat_psci_ops_t *ops)
 void __init bl31_plat_arch_setup(void)
 {
 	arm_bl31_plat_arch_setup();
+
+	gic_set_gicr_frames(arm_gicr_base_addrs);
 
 	/*
 	 * When TRANSFER_LIST is enabled, HW_CONFIG is included in Transfer List

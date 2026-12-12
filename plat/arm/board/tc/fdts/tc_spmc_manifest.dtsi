@@ -13,7 +13,7 @@
 	attribute {
 		spmc_id = <0x8000>;
 		maj_ver = <0x1>;
-		min_ver = <0x2>;
+		min_ver = <0x3>;
 		exec_state = <0x0>;
 		load_address = <0x0 0xfd000000>;
 		entrypoint = <0x0 0xfd000000>;
@@ -101,7 +101,7 @@
 		device_type = "ns-memory";
 		reg = <0x0 TC_NS_DRAM1_BASE 0x0 TC_NS_DRAM1_SIZE>,
 		      <HI(PLAT_ARM_DRAM2_BASE) LO(PLAT_ARM_DRAM2_BASE)
-		       HI(TC_NS_DRAM2_SIZE) LO(TC_NS_DRAM2_SIZE)>;
+		       HI(PLAT_ARM_DRAM2_SIZE) LO(PLAT_ARM_DRAM2_SIZE)>;
 	};
 
 	memory@2 {
@@ -115,9 +115,19 @@
 	};
 
 #ifdef TS_SP_FW_CONFIG
-	ns_flash {
+	ns_flash_mm {
 		device_type = "ns-device-memory";
 		reg = <0x0 V2M_FLASH0_BASE 0x0 V2M_FLASH0_SIZE>;
 	};
+#ifdef TARGET_FLAVOUR_FPGA
+	ns_flash_reg {
+		device_type = "ns-device-memory";
+		reg = <0x0 QSPI_CONTROLLER_BASE_ADDR 0x0 QSPI_CONTROLLER_SIZE>;
+	};
+	ns_flash_mode_ctrl {
+		device_type = "ns-device-memory";
+		reg = <0x0 SCC_BASE_ADDR 0x0 SCC_SIZE>;
+	};
+#endif
 #endif
 };

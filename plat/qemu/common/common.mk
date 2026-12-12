@@ -1,5 +1,6 @@
 #
-# Copyright (c) 2023-2024, Linaro Limited and Contributors. All rights reserved.
+# Copyright (c) 2023-2025, Linaro Limited and Contributors. All rights reserved.
+# Copyright (c) 2025, Arm Limited and Contributors. All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -16,17 +17,25 @@ PLAT_INCLUDES		:=	-Iinclude/plat/arm/common/		\
 ifeq (${ARCH},aarch32)
 QEMU_CPU_LIBS		:=	lib/cpus/${ARCH}/cortex_a15.S
 else
+# Set to 1 to run AArch32 software at a lower EL, e.g. a 32-bit Secure-EL1
+# payload.
+CTX_INCLUDE_AARCH32_REGS := 0
+
 QEMU_CPU_LIBS		:=	lib/cpus/aarch64/aem_generic.S		\
 				lib/cpus/aarch64/cortex_a53.S		\
 				lib/cpus/aarch64/cortex_a55.S		\
 				lib/cpus/aarch64/cortex_a57.S		\
 				lib/cpus/aarch64/cortex_a72.S		\
-				lib/cpus/aarch64/cortex_a76.S		\
+				lib/cpus/aarch64/qemu_max.S
+
+# These cores are AArch64-only at EL1 and above.
+ifneq (${CTX_INCLUDE_AARCH32_REGS},1)
+QEMU_CPU_LIBS		+=	lib/cpus/aarch64/cortex_a76.S		\
 				lib/cpus/aarch64/cortex_a710.S		\
 				lib/cpus/aarch64/neoverse_n1.S		\
 				lib/cpus/aarch64/neoverse_v1.S		\
-				lib/cpus/aarch64/neoverse_n2.S		\
-				lib/cpus/aarch64/qemu_max.S
+				lib/cpus/aarch64/neoverse_n2.S
+endif
 
 PLAT_INCLUDES		+=	-Iinclude/plat/arm/common/${ARCH}
 endif
@@ -100,9 +109,7 @@ ENABLE_FEAT_PAN		:=	2
 ENABLE_FEAT_VHE		:=	2
 
 # 8.2
-# TF-A currently does not permit dynamic detection of FEAT_RAS
-# so this is the only safe setting
-ENABLE_FEAT_RAS		:=	0
+ENABLE_FEAT_RAS		:=	2
 
 # 8.4
 ENABLE_FEAT_SEL2	:=	2
@@ -111,9 +118,8 @@ ENABLE_TRF_FOR_NS	:=	2
 
 # 8.5
 ENABLE_FEAT_RNG		:=	2
-# TF-A currently does not do dynamic detection of FEAT_SB.
 # Compiler puts SB instruction when it is enabled.
-ENABLE_FEAT_SB		:=	0
+ENABLE_FEAT_SB		:=	2
 
 # 8.6
 ENABLE_FEAT_ECV		:=	2
@@ -122,16 +128,21 @@ ENABLE_FEAT_FGT		:=	2
 # 8.7
 ENABLE_FEAT_HCX		:=	2
 
-# SPM_MM is not compatible with ENABLE_SVE_FOR_NS (build breaks)
-ifeq (${SPM_MM},1)
-	ENABLE_SVE_FOR_NS	:= 0
-	ENABLE_SME_FOR_NS	:= 0
-else
-	ENABLE_SVE_FOR_NS	:= 2
-	ENABLE_SME_FOR_NS	:= 2
-endif
+# 8.8
+ENABLE_FEAT_TCR2	:=	2
+ENABLE_FEAT_SCTLR2	:=	2
+ENABLE_FEAT_S2PIE	:=	2
+ENABLE_FEAT_S1PIE	:=	2
+ENABLE_FEAT_S2POE	:=	2
+ENABLE_FEAT_S1POE	:=	2
 
-ifeq (${ENABLE_RME},1)
+# 9.3
+ENABLE_FEAT_GCS		:=	2
+
+ENABLE_SVE_FOR_NS	:=	2
+ENABLE_SME_FOR_NS	:=	2
+
+ifeq (${ENABLE_RMM},1)
 BL31_SOURCES			+= plat/qemu/common/qemu_plat_attest_token.c \
 				   plat/qemu/common/qemu_realm_attest_key.c
 endif
@@ -141,11 +152,6 @@ USE_COHERENT_MEM	:=	0
 
 # This can be overridden depending on CPU(s) used in the QEMU image
 HW_ASSISTED_COHERENCY	:=	1
-
-CTX_INCLUDE_AARCH32_REGS := 0
-ifeq (${CTX_INCLUDE_AARCH32_REGS}, 1)
-$(error "This is an AArch64-only port; CTX_INCLUDE_AARCH32_REGS must be disabled")
-endif
 
 # Pointer Authentication sources
 ifeq ($(BRANCH_PROTECTION),$(filter $(BRANCH_PROTECTION),1 2 3 5))

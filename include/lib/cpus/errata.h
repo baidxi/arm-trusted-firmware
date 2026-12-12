@@ -40,6 +40,7 @@
 	WORKAROUND_CVE_2024_7881)
 
 #ifndef __ASSEMBLER__
+#include <arch_helpers.h>
 #include <lib/cassert.h>
 
 void print_errata_status(void);
@@ -80,12 +81,38 @@ static inline bool errata_a75_764081_applies(void)
 #endif
 
 bool check_if_trbe_disable_affected_core(void);
-int check_wa_cve_2024_7881(void);
 bool errata_ich_vmcr_el2_applies(void);
 struct erratum_entry *find_erratum_entry(uint32_t errata_id);
 int check_erratum_applies(uint32_t cve, int errata_id);
 
+/*
+ * API to perform CPP RCTX instruction functionality in EL3
+ *
+ * Rather than trapping EL3 to EL3 if CPP RCTX is needed, it is simpler to just
+ * have an API that performs the workaround steps. TF-A does not support nested
+ * exceptions outside of specific circumstances, and enabling that generically
+ * is not trivial, so this is a simpler and faster solution.
+ *
+ * The workaround is not reliant on the config register passed to the CPP RCTX
+ * instruction, but the argument is included for compatibility in systems that
+ * might have some cores that need the workaround and some that do not. If the
+ * workaround is not needed, the argument will be used in a normal CPP RCTX call
+ * rather than the workaround procedure.
+ */
+#if WORKAROUND_CVE_2025_0647
+int cve_2025_0647_cpp_wa(uint32_t iss);
+int cve_2025_0647_cpp_no_gating_wa(uint32_t iss);
+#endif /* WORKAROUND_CVE_2025_0647 */
+
+#if WORKAROUND_CVE_2025_10263
+void apply_cve_2025_10263_wa(void);
 #else
+static inline void apply_cve_2025_10263_wa(void)
+{
+}
+#endif
+
+#else /* __ASSEMBLER__ */
 
 /*
  * errata framework macro helpers
@@ -99,13 +126,14 @@ int check_erratum_applies(uint32_t cve, int errata_id);
  */
 #define NO_ISB			1
 #define NO_ASSERT		0
-#define NO_APPLY_AT_RESET	0
-#define APPLY_AT_RESET		1
 #define GET_CPU_REV		1
 #define NO_GET_CPU_REV		0
 
 /* useful for errata that end up always being worked around */
 #define ERRATUM_ALWAYS_CHOSEN	1
+
+/* useful for errata without an EL3 workaround */
+#define ERRATUM_NO_EL3_WA	0
 
 #endif /* __ASSEMBLER__ */
 
@@ -115,7 +143,7 @@ int check_erratum_applies(uint32_t cve, int errata_id);
 /* Macro to get CPU revision code for checking errata version compatibility. */
 #define CPU_REV(r, p)		((r << 4) | p)
 
-/* Used for errata that have split workaround */
+/* Used for errata that need a workaround at EL3 and a lower EL simultaneously */
 #define SPLIT_WA			1
 
 /* chosen bitfield entries */

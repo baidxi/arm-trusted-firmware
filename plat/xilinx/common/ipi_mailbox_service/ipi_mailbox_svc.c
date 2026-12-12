@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2017-2019, Arm Limited and Contributors. All rights reserved.
- * Copyright (c) 2022-2025, Advanced Micro Devices, Inc. All rights reserved.
+ * Copyright (c) 2022-2026, Advanced Micro Devices, Inc. All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -54,7 +54,7 @@
  * @x4: Arguments.
  * @cookie: Unused.
  * @handle: Pointer to caller's context structure.
- * @flags: SECURE_FLAG or NON_SECURE_FLAG.
+ * @flags: SECURE or NON_SECURE.
  *
  * Return: Unused.
  *
@@ -71,7 +71,6 @@ uint64_t ipi_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 			 void *handle, uint64_t flags)
 {
 	(void) x4;
-	(void) flags;
 	(void) cookie;
 	int32_t ret;
 	uint32_t ipi_local_id;
@@ -81,12 +80,8 @@ uint64_t ipi_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 	ipi_local_id = (uint32_t)(x1 & UNSIGNED32_MASK);
 	ipi_remote_id = (uint32_t)(x2 & UNSIGNED32_MASK);
 
-	/* OEN Number 48 to 63 is for Trusted App and OS
-	 * GET_SMC_OEN limits the return value of OEN number to 63 by bitwise
-	 * AND operation with 0x3F.
-	 * Upper limit check for OEN value is not required.
-	 */
-	if (GET_SMC_OEN(smc_fid) >= OEN_TAP_START) {
+	/* Determine secure access based on the caller's security state. */
+	if (is_caller_secure(flags)) {
 		is_secure = 1;
 	} else {
 		is_secure = 0;
@@ -98,13 +93,13 @@ uint64_t ipi_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 		SMC_RET1(handle, ret);
 
 	switch (GET_SMC_NUM(smc_fid)) {
-	case IPI_MAILBOX_OPEN:
+	case (uint32_t)IPI_MAILBOX_OPEN:
 		ipi_mb_open(ipi_local_id, ipi_remote_id);
 		SMC_RET1(handle, 0);
-	case IPI_MAILBOX_RELEASE:
+	case (uint32_t)IPI_MAILBOX_RELEASE:
 		ipi_mb_release(ipi_local_id, ipi_remote_id);
 		SMC_RET1(handle, 0);
-	case IPI_MAILBOX_STATUS_ENQUIRY:
+	case (uint32_t)IPI_MAILBOX_STATUS_ENQUIRY:
 	{
 		bool disable_interrupt;
 
@@ -115,29 +110,29 @@ uint64_t ipi_smc_handler(uint32_t smc_fid, uint64_t x1, uint64_t x2,
 		}
 		SMC_RET1(handle, ret);
 	}
-	case IPI_MAILBOX_NOTIFY:
+	case (uint32_t)IPI_MAILBOX_NOTIFY:
 	{
 		uint32_t is_blocking;
 
-		is_blocking = ((x3 & IPI_SMC_NOTIFY_BLOCK_MASK) != 0U);
+		is_blocking = (uint32_t)((x3 & IPI_SMC_NOTIFY_BLOCK_MASK) != 0U);
 		ipi_mb_notify(ipi_local_id, ipi_remote_id, is_blocking);
 		SMC_RET1(handle, 0);
 	}
-	case IPI_MAILBOX_ACK:
+	case (uint32_t)IPI_MAILBOX_ACK:
 	{
 		bool enable_interrupt;
 
 		enable_interrupt = ((x3 & IPI_SMC_ACK_EIRQ_MASK) != 0U);
 		ipi_mb_ack(ipi_local_id, ipi_remote_id);
-		if (enable_interrupt != 0) {
+		if (enable_interrupt) {
 			ipi_mb_enable_irq(ipi_local_id, ipi_remote_id);
 		}
 		SMC_RET1(handle, 0);
 	}
-	case IPI_MAILBOX_ENABLE_IRQ:
+	case (uint32_t)IPI_MAILBOX_ENABLE_IRQ:
 		ipi_mb_enable_irq(ipi_local_id, ipi_remote_id);
 		SMC_RET1(handle, 0);
-	case IPI_MAILBOX_DISABLE_IRQ:
+	case (uint32_t)IPI_MAILBOX_DISABLE_IRQ:
 		ipi_mb_disable_irq(ipi_local_id, ipi_remote_id);
 		SMC_RET1(handle, 0);
 	default:
